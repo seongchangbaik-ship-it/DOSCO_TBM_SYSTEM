@@ -274,10 +274,9 @@ function handlePhotoFilesChange(e: React.ChangeEvent<HTMLInputElement>) {
           work_title: workTitle.trim(),
           leader_name: leaderName.trim(),
           health_status: healthStatus,
-          hazard_factors: hazardFactors,
+hazard_factors: hazardFactors,
           safety_measures: safetyMeasures,
           photo_path: photoPath,
-          photo_paths: uploadedPaths,
         })
         .select("id")
         .single();
