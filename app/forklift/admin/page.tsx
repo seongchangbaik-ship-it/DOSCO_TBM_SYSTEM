@@ -3,6 +3,16 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
 
+const FORKLIFT_TYPES = ["1공장 7톤", "1공장 14톤", "2공장 7톤"];
+const STATUS_OPTIONS = ["사용중", "반납완료", "확인완료"];
+const LOCATION_OPTIONS = [
+  "1공장 동아스틸 사무실",
+  "1공장 출하사무실",
+  "2공장 협력사 사무실",
+  "2공장 동아스틸 사무실",
+  "기타장소",
+];
+
 const PRE_WORK_LABELS: Record<string, { hazard: string; measure: string }> = {
   "1": { hazard: "지면 파손·미끄러움으로 전도 위험", measure: "작업 전 바닥 점검, 미끄럼 방지 조치" },
   "2": { hazard: "지게차 브레이크·타이어 불량", measure: "운행 전 일상 점검 후 발견 시 운행 금지" },
@@ -11,6 +21,36 @@ const PRE_WORK_LABELS: Record<string, { hazard: string; measure: string }> = {
   "5": { hazard: "경사로·장애물 확인", measure: "동선 사전 점검, 위험 구간 회피 계획 수립" },
   "6": { hazard: "지게차, 화물차량 사람 또는 타물체와 충돌 위험", measure: "보행통로 이동 및 주변 확인 철저" },
 };
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function formatDateTimeMinute(v?: string | null): string {
+  if (!v) return "-";
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return String(v);
+  return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${pad2(
+    d.getHours()
+  )}:${pad2(d.getMinutes())}`;
+}
+
+function splitIsoToParts(v?: string | null): { date: string; hour: string; minute: string } {
+  const d = v ? new Date(v) : new Date();
+  const safe = Number.isNaN(d.getTime()) ? new Date() : d;
+  return {
+    date: `${safe.getFullYear()}-${pad2(safe.getMonth() + 1)}-${pad2(safe.getDate())}`,
+    hour: pad2(safe.getHours()),
+    minute: pad2(safe.getMinutes()),
+  };
+}
+
+function buildIsoFromParts(dateYmd: string, hour: string, minute: string): string | null {
+  if (!dateYmd) return null;
+  const [y, m, d] = dateYmd.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d, Number(hour) || 0, Number(minute) || 0, 0, 0).toISOString();
+}
 
 function isReturnedStatus(status?: string | null) {
   return status === "반납완료" || status === "확인완료" || status === "반납확인";
@@ -36,6 +76,28 @@ export default function ForkliftAdminPage() {
   const [selectedLog, setSelectedLog] = useState<any | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
+
+  // 기록 수정 모달 상태
+  const [editingLog, setEditingLog] = useState<any | null>(null);
+  const [editStatus, setEditStatus] = useState("사용중");
+  const [editForkliftType, setEditForkliftType] = useState("1공장 7톤");
+  const [editCompanyName, setEditCompanyName] = useState("");
+  const [editUserName, setEditUserName] = useState("");
+  const [editHasLicense, setEditHasLicense] = useState("유");
+  const [editPickupLocation, setEditPickupLocation] = useState("1공장 동아스틸 사무실");
+  const [editPickupDate, setEditPickupDate] = useState("");
+  const [editPickupHour, setEditPickupHour] = useState("08");
+  const [editPickupMinute, setEditPickupMinute] = useState("00");
+  const [editReturnLocation, setEditReturnLocation] = useState("1공장 동아스틸 사무실");
+  const [hasReturnTime, setHasReturnTime] = useState(false);
+  const [editReturnDate, setEditReturnDate] = useState("");
+  const [editReturnHour, setEditReturnHour] = useState("17");
+  const [editReturnMinute, setEditReturnMinute] = useState("00");
+  const [editIssueStatus, setEditIssueStatus] = useState<"없음" | "있음">("없음");
+  const [editReturnNote, setEditReturnNote] = useState("");
+  const [editWorkRulesAgreed, setEditWorkRulesAgreed] = useState(true);
+  const [editChecklist, setEditChecklist] = useState<Record<string, string>>({});
+  const [savingEdit, setSavingEdit] = useState(false);
 
   async function verifyAdmin() {
     const {
@@ -108,6 +170,112 @@ export default function ForkliftAdminPage() {
     if (isAdmin) loadLogs();
   }, [isAdmin]);
 
+  function openEditModal(item: any) {
+    setMsg("");
+    setEditingLog(item);
+    setEditStatus(item.status || "사용중");
+    setEditForkliftType(item.forklift_type || "1공장 7톤");
+    setEditCompanyName(item.company_name || "");
+    setEditUserName(item.user_name || "");
+    setEditHasLicense(item.has_license || "유");
+    setEditPickupLocation(item.pickup_location || "1공장 동아스틸 사무실");
+
+    const pParts = splitIsoToParts(item.picked_up_at);
+    setEditPickupDate(pParts.date);
+    setEditPickupHour(pParts.hour);
+    setEditPickupMinute(pParts.minute);
+
+    setEditReturnLocation(item.return_location || "1공장 동아스틸 사무실");
+    if (item.returned_at) {
+      const rParts = splitIsoToParts(item.returned_at);
+      setHasReturnTime(true);
+      setEditReturnDate(rParts.date);
+      setEditReturnHour(rParts.hour);
+      setEditReturnMinute(rParts.minute);
+    } else {
+      const nowParts = splitIsoToParts(null);
+      setHasReturnTime(false);
+      setEditReturnDate(nowParts.date);
+      setEditReturnHour(nowParts.hour);
+      setEditReturnMinute(nowParts.minute);
+    }
+
+    setEditIssueStatus(item.return_issue_status === "있음" ? "있음" : "없음");
+    setEditReturnNote(item.return_note || "");
+
+    const chk = item.checklist || {};
+    setEditWorkRulesAgreed(Boolean(chk.work_rules_agreed));
+    const nextChk: Record<string, string> = {};
+    Object.keys(PRE_WORK_LABELS).forEach((k) => {
+      nextChk[k] = chk[k] || "적정 ○";
+    });
+    setEditChecklist(nextChk);
+  }
+
+  async function saveLogEdit() {
+    if (!editingLog || savingEdit) return;
+    if (!editUserName.trim()) {
+      alert("사용자 이름을 입력해 주세요.");
+      return;
+    }
+    if (!editPickupDate) {
+      alert("수령 날짜를 선택해 주세요.");
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const pickedIso = buildIsoFromParts(editPickupDate, editPickupHour, editPickupMinute);
+      const returnedIso = hasReturnTime
+        ? buildIsoFromParts(editReturnDate, editReturnHour, editReturnMinute)
+        : null;
+      const isNowReturned = isReturnedStatus(editStatus) || Boolean(returnedIso);
+
+      const mergedChecklist = {
+        ...(editingLog.checklist || {}),
+        ...editChecklist,
+        work_rules_agreed: editWorkRulesAgreed,
+      };
+
+      const updatePayload = {
+        status: editStatus,
+        forklift_type: editForkliftType,
+        company_name: editCompanyName.trim() || "동아스틸",
+        user_name: editUserName.trim(),
+        has_license: editHasLicense,
+        pickup_location: editPickupLocation.trim() || "1공장 동아스틸 사무실",
+        picked_up_at: pickedIso || editingLog.picked_up_at,
+        return_location: isNowReturned
+          ? editReturnLocation.trim() || "1공장 동아스틸 사무실"
+          : null,
+        returned_at: isNowReturned ? returnedIso : null,
+        return_issue_status: isNowReturned ? editIssueStatus : null,
+        return_note: editReturnNote.trim() || null,
+        checklist: mergedChecklist,
+      };
+
+      const { error } = await supabase
+        .from("forklift_logs")
+        .update(updatePayload)
+        .eq("id", editingLog.id);
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      if (selectedLog?.id === editingLog.id) {
+        setSelectedLog({ ...selectedLog, ...updatePayload });
+      }
+      setEditingLog(null);
+      setMsg("지게차 사용 기록이 수정되었습니다.");
+      await loadLogs();
+    } catch (err: any) {
+      alert("수정 실패: " + (err?.message || "저장 중 오류가 발생했습니다."));
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   async function deleteLog(id: string) {
     if (!window.confirm("이 지게차 사용 기록을 삭제하시겠습니까?")) return;
     const { error } = await supabase.from("forklift_logs").delete().eq("id", id);
@@ -116,6 +284,7 @@ export default function ForkliftAdminPage() {
       return;
     }
     if (selectedLog?.id === id) setSelectedLog(null);
+    if (editingLog?.id === id) setEditingLog(null);
     setMsg("지게차 사용 기록이 삭제되었습니다.");
     loadLogs();
   }
@@ -166,16 +335,13 @@ export default function ForkliftAdminPage() {
       .map((item, idx) => {
         const chk = item.checklist || {};
         const returned = isReturnedStatus(item.status);
-const fmtMin = (v: string) => {
-          const d = new Date(v);
-          if (Number.isNaN(d.getTime())) return v;
-          return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
-            d.getHours()
-          ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-        };
-        const pickedStr = item.picked_up_at ? fmtMin(item.picked_up_at) : "-";
+        const pickedStr = item.picked_up_at ? formatDateTimeMinute(item.picked_up_at) : "-";
         const returnedStr =
-          returned && item.returned_at ? fmtMin(item.returned_at) : returned ? "-" : "미반납";
+          returned && item.returned_at
+            ? formatDateTimeMinute(item.returned_at)
+            : returned
+            ? "-"
+            : "미반납";
 
         const photoCell = item.return_photo_data
           ? `<img src="${item.return_photo_data}" width="90" height="70" style="width:90px;height:70px;object-fit:cover;" />`
@@ -257,12 +423,10 @@ const fmtMin = (v: string) => {
 
     const chk = item.checklist || {};
     const returned = isReturnedStatus(item.status);
-    const pickedStr = item.picked_up_at
-      ? new Date(item.picked_up_at).toLocaleString("ko-KR")
-      : "-";
+    const pickedStr = item.picked_up_at ? formatDateTimeMinute(item.picked_up_at) : "-";
     const returnedStr =
       returned && item.returned_at
-        ? new Date(item.returned_at).toLocaleString("ko-KR")
+        ? formatDateTimeMinute(item.returned_at)
         : returned
         ? "-"
         : "미반납";
@@ -501,7 +665,7 @@ const fmtMin = (v: string) => {
       <div className="pagehead">
         <div>
           <h1>지게차 관리자 대시보드</h1>
-          <div className="muted">수령·반납 이력, 엑셀 다운로드(사진 포함), 건별 TBM 출력</div>
+          <div className="muted">수령·반납 기록 수정, 엑셀 다운로드(사진 포함), 건별 TBM 출력</div>
         </div>
         <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
           <button type="button" className="btn" onClick={downloadExcelWithPhotos}>
@@ -606,30 +770,14 @@ const fmtMin = (v: string) => {
                     <td>{item.has_license}</td>
                     <td>
                       <div>{item.pickup_location}</div>
-<small className="muted">
-                        {(() => {
-                          const d = new Date(item.picked_up_at);
-                          if (Number.isNaN(d.getTime())) return item.picked_up_at;
-                          return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
-                            d.getHours()
-                          ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-                        })()}
-                      </small>
+                      <small className="muted">{formatDateTimeMinute(item.picked_up_at)}</small>
                     </td>
                     <td>
                       {returned ? (
                         <>
                           <div>{item.return_location || "-"}</div>
                           <small className="muted">
-                            {item.returned_at
-                              ? (() => {
-                                  const d = new Date(item.returned_at);
-                                  if (Number.isNaN(d.getTime())) return item.returned_at;
-                                  return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
-                                    d.getHours()
-                                  ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-                                })()
-                              : "-"}
+                            {item.returned_at ? formatDateTimeMinute(item.returned_at) : "-"}
                           </small>
                         </>
                       ) : (
@@ -693,6 +841,13 @@ const fmtMin = (v: string) => {
                         <button
                           type="button"
                           className="btn secondary"
+                          onClick={() => openEditModal(item)}
+                        >
+                          수정
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary"
                           style={{
                             color: "#ef4444",
                             background: "#fee2e2",
@@ -718,6 +873,317 @@ const fmtMin = (v: string) => {
           </table>
         </div>
       </div>
+
+      {/* 기록 수정 모달 */}
+      {editingLog && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.6)",
+            zIndex: 1000,
+            overflowY: "auto",
+            padding: 16,
+          }}
+        >
+          <div className="card" style={{ maxWidth: 680, margin: "12px auto", background: "#fff" }}>
+            <div className="row between" style={{ marginBottom: 12, paddingBottom: 10, borderBottom: "1px solid #e5e7eb" }}>
+              <h3 style={{ margin: 0 }}>지게차 사용 기록 수정</h3>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={savingEdit}
+                onClick={() => setEditingLog(null)}
+              >
+                닫기
+              </button>
+            </div>
+
+            <div className="formgrid">
+              <div className="field">
+                <label>상태</label>
+                <select
+                  className="input"
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value)}
+                >
+                  {STATUS_OPTIONS.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label>지게차 종류</label>
+                <select
+                  className="input"
+                  value={editForkliftType}
+                  onChange={(e) => setEditForkliftType(e.target.value)}
+                >
+                  {FORKLIFT_TYPES.map((ft) => (
+                    <option key={ft} value={ft}>
+                      {ft}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label>소속업체</label>
+                <input
+                  className="input"
+                  value={editCompanyName}
+                  onChange={(e) => setEditCompanyName(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label>사용자 이름</label>
+                <input
+                  className="input"
+                  value={editUserName}
+                  onChange={(e) => setEditUserName(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label>자격유무</label>
+                <select
+                  className="input"
+                  value={editHasLicense}
+                  onChange={(e) => setEditHasLicense(e.target.value)}
+                >
+                  <option value="유">유</option>
+                  <option value="무">무</option>
+                </select>
+              </div>
+
+              <div className="field">
+                <label>수령장소</label>
+                <input
+                  className="input"
+                  list="forklift-pickup-presets"
+                  value={editPickupLocation}
+                  onChange={(e) => setEditPickupLocation(e.target.value)}
+                />
+                <datalist id="forklift-pickup-presets">
+                  {LOCATION_OPTIONS.map((loc) => (
+                    <option key={loc} value={loc} />
+                  ))}
+                </datalist>
+              </div>
+            </div>
+
+            <div className="field" style={{ marginTop: 12 }}>
+              <label>수령 일시 (날짜 · 시 · 분)</label>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <input
+                  type="date"
+                  className="input"
+                  value={editPickupDate}
+                  onChange={(e) => setEditPickupDate(e.target.value)}
+                  style={{ flex: "1 1 140px" }}
+                />
+                <select
+                  className="input"
+                  value={editPickupHour}
+                  onChange={(e) => setEditPickupHour(e.target.value)}
+                  style={{ width: 88 }}
+                >
+                  {Array.from({ length: 24 }, (_, h) => {
+                    const v = pad2(h);
+                    return (
+                      <option key={v} value={v}>
+                        {v}시
+                      </option>
+                    );
+                  })}
+                </select>
+                <select
+                  className="input"
+                  value={editPickupMinute}
+                  onChange={(e) => setEditPickupMinute(e.target.value)}
+                  style={{ width: 88 }}
+                >
+                  {Array.from({ length: 60 }, (_, m) => {
+                    const v = pad2(m);
+                    return (
+                      <option key={v} value={v}>
+                        {v}분
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            </div>
+
+            <div className="formgrid" style={{ marginTop: 12 }}>
+              <div className="field">
+                <label>반납장소</label>
+                <input
+                  className="input"
+                  list="forklift-return-presets"
+                  value={editReturnLocation}
+                  onChange={(e) => setEditReturnLocation(e.target.value)}
+                />
+                <datalist id="forklift-return-presets">
+                  {LOCATION_OPTIONS.map((loc) => (
+                    <option key={loc} value={loc} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div className="field">
+                <label>반납 특이사항 유무</label>
+                <select
+                  className="input"
+                  value={editIssueStatus}
+                  onChange={(e) =>
+                    setEditIssueStatus(e.target.value === "있음" ? "있음" : "없음")
+                  }
+                >
+                  <option value="없음">없음</option>
+                  <option value="있음">있음</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="field" style={{ marginTop: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <label style={{ margin: 0 }}>반납 일시 (날짜 · 시 · 분)</label>
+                <label className="checkrow" style={{ margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={hasReturnTime}
+                    onChange={(e) => setHasReturnTime(e.target.checked)}
+                  />
+                  <span>반납 시간 기록</span>
+                </label>
+              </div>
+              {hasReturnTime ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                  <input
+                    type="date"
+                    className="input"
+                    value={editReturnDate}
+                    onChange={(e) => setEditReturnDate(e.target.value)}
+                    style={{ flex: "1 1 140px" }}
+                  />
+                  <select
+                    className="input"
+                    value={editReturnHour}
+                    onChange={(e) => setEditReturnHour(e.target.value)}
+                    style={{ width: 88 }}
+                  >
+                    {Array.from({ length: 24 }, (_, h) => {
+                      const v = pad2(h);
+                      return (
+                        <option key={v} value={v}>
+                          {v}시
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <select
+                    className="input"
+                    value={editReturnMinute}
+                    onChange={(e) => setEditReturnMinute(e.target.value)}
+                    style={{ width: 88 }}
+                  >
+                    {Array.from({ length: 60 }, (_, m) => {
+                      const v = pad2(m);
+                      return (
+                        <option key={v} value={v}>
+                          {v}분
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              ) : (
+                <small className="muted" style={{ display: "block", marginTop: 4 }}>
+                  미기록 상태(미반납)입니다. 체크하면 반납 날짜·시·분을 입력할 수 있습니다.
+                </small>
+              )}
+            </div>
+
+            <div className="field" style={{ marginTop: 12 }}>
+              <label>특이사항 메모 / 확인 태그</label>
+              <textarea
+                value={editReturnNote}
+                onChange={(e) => setEditReturnNote(e.target.value)}
+                style={{ height: 70 }}
+                placeholder="특이사항 내용이나 반납 확인 메모를 입력하세요"
+              />
+            </div>
+
+            <div className="field" style={{ marginTop: 12 }}>
+              <label>작업 전 지게차 점검 (1~6번)</label>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+                {Object.keys(PRE_WORK_LABELS).map((num) => (
+                  <div
+                    key={num}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "6px 10px",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: 6,
+                      background: "#f8fafc",
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5 }}>
+                      <b>{num}.</b> {PRE_WORK_LABELS[num].hazard}
+                    </span>
+                    <select
+                      className="input"
+                      style={{ width: 112 }}
+                      value={editChecklist[num] || "적정 ○"}
+                      onChange={(e) =>
+                        setEditChecklist((prev) => ({ ...prev, [num]: e.target.value }))
+                      }
+                    >
+                      <option value="적정 ○">적정 ○</option>
+                      <option value="부적정 △">부적정 △</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+              <label className="checkrow" style={{ marginTop: 10 }}>
+                <input
+                  type="checkbox"
+                  checked={editWorkRulesAgreed}
+                  onChange={(e) => setEditWorkRulesAgreed(e.target.checked)}
+                />
+                <span>작업중 안전수칙 준수 동의</span>
+              </label>
+            </div>
+
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={savingEdit}
+                onClick={() => setEditingLog(null)}
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={savingEdit}
+                onClick={saveLogEdit}
+              >
+                {savingEdit ? "저장 중..." : "수정 내용 저장"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {previewPhoto && (
         <div
@@ -781,6 +1247,18 @@ const fmtMin = (v: string) => {
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button
                   type="button"
+                  className="btn secondary"
+                  style={{ padding: "7px 12px", fontSize: 13 }}
+                  onClick={() => {
+                    const target = selectedLog;
+                    setSelectedLog(null);
+                    openEditModal(target);
+                  }}
+                >
+                  수정
+                </button>
+                <button
+                  type="button"
                   className="btn"
                   style={{ padding: "7px 12px", fontSize: 13 }}
                   onClick={() => printSingleTbm(selectedLog)}
@@ -803,15 +1281,7 @@ const fmtMin = (v: string) => {
               <b>소속업체:</b> {selectedLog.company_name} / <b>사용자:</b> {selectedLog.user_name}{" "}
               (자격: {selectedLog.has_license})
               <br />
-<b>수령:</b> {selectedLog.pickup_location} (
-              {(() => {
-                const d = new Date(selectedLog.picked_up_at);
-                if (Number.isNaN(d.getTime())) return selectedLog.picked_up_at;
-                return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
-                  d.getHours()
-                ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-              })()}
-              )
+              <b>수령:</b> {selectedLog.pickup_location} ({formatDateTimeMinute(selectedLog.picked_up_at)})
               <br />
               <b>작업중 안전수칙 준수:</b>{" "}
               {selectedLog.checklist?.work_rules_agreed ? "준수 동의" : "미기록"}
@@ -819,15 +1289,7 @@ const fmtMin = (v: string) => {
               <b>반납:</b>{" "}
               {isReturnedStatus(selectedLog.status)
                 ? `${selectedLog.return_location || "-"} (${
-                    selectedLog.returned_at
-                      ? (() => {
-                          const d = new Date(selectedLog.returned_at);
-                          if (Number.isNaN(d.getTime())) return selectedLog.returned_at;
-                          return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
-                            d.getHours()
-                          ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-                        })()
-                      : "-"
+                    selectedLog.returned_at ? formatDateTimeMinute(selectedLog.returned_at) : "-"
                   })`
                 : "미반납"}
               {isReturnedStatus(selectedLog.status) && (
