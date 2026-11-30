@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "DOSCO TBM SYSTEM",
-  description: "동아스틸 TBM 교육 및 실시 이력 관리 시스템",
+  title: "DOSCO SAFETY SYSTEM",
+  description: "동아스틸-협력사 안전보건 통합 시스템",
   manifest: "/manifest.json",
   icons: {
     icon: "/icon-192.png",
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    title: "DOSCO 안전관리",
+    title: "동아스틸-협력사 안전보건 통합 시스템",
     statusBarStyle: "default",
   },
 };
