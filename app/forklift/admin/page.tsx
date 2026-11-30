@@ -166,15 +166,16 @@ export default function ForkliftAdminPage() {
       .map((item, idx) => {
         const chk = item.checklist || {};
         const returned = isReturnedStatus(item.status);
-        const pickedStr = item.picked_up_at
-          ? new Date(item.picked_up_at).toLocaleString("ko-KR")
-          : "-";
+const fmtMin = (v: string) => {
+          const d = new Date(v);
+          if (Number.isNaN(d.getTime())) return v;
+          return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
+            d.getHours()
+          ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        };
+        const pickedStr = item.picked_up_at ? fmtMin(item.picked_up_at) : "-";
         const returnedStr =
-          returned && item.returned_at
-            ? new Date(item.returned_at).toLocaleString("ko-KR")
-            : returned
-            ? "-"
-            : "미반납";
+          returned && item.returned_at ? fmtMin(item.returned_at) : returned ? "-" : "미반납";
 
         const photoCell = item.return_photo_data
           ? `<img src="${item.return_photo_data}" width="90" height="70" style="width:90px;height:70px;object-fit:cover;" />`
@@ -605,8 +606,14 @@ export default function ForkliftAdminPage() {
                     <td>{item.has_license}</td>
                     <td>
                       <div>{item.pickup_location}</div>
-                      <small className="muted">
-                        {new Date(item.picked_up_at).toLocaleString("ko-KR")}
+<small className="muted">
+                        {(() => {
+                          const d = new Date(item.picked_up_at);
+                          if (Number.isNaN(d.getTime())) return item.picked_up_at;
+                          return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
+                            d.getHours()
+                          ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+                        })()}
                       </small>
                     </td>
                     <td>
@@ -615,7 +622,13 @@ export default function ForkliftAdminPage() {
                           <div>{item.return_location || "-"}</div>
                           <small className="muted">
                             {item.returned_at
-                              ? new Date(item.returned_at).toLocaleString("ko-KR")
+                              ? (() => {
+                                  const d = new Date(item.returned_at);
+                                  if (Number.isNaN(d.getTime())) return item.returned_at;
+                                  return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
+                                    d.getHours()
+                                  ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+                                })()
                               : "-"}
                           </small>
                         </>
@@ -790,8 +803,15 @@ export default function ForkliftAdminPage() {
               <b>소속업체:</b> {selectedLog.company_name} / <b>사용자:</b> {selectedLog.user_name}{" "}
               (자격: {selectedLog.has_license})
               <br />
-              <b>수령:</b> {selectedLog.pickup_location} (
-              {new Date(selectedLog.picked_up_at).toLocaleString("ko-KR")})
+<b>수령:</b> {selectedLog.pickup_location} (
+              {(() => {
+                const d = new Date(selectedLog.picked_up_at);
+                if (Number.isNaN(d.getTime())) return selectedLog.picked_up_at;
+                return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
+                  d.getHours()
+                ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+              })()}
+              )
               <br />
               <b>작업중 안전수칙 준수:</b>{" "}
               {selectedLog.checklist?.work_rules_agreed ? "준수 동의" : "미기록"}
@@ -800,7 +820,13 @@ export default function ForkliftAdminPage() {
               {isReturnedStatus(selectedLog.status)
                 ? `${selectedLog.return_location || "-"} (${
                     selectedLog.returned_at
-                      ? new Date(selectedLog.returned_at).toLocaleString("ko-KR")
+                      ? (() => {
+                          const d = new Date(selectedLog.returned_at);
+                          if (Number.isNaN(d.getTime())) return selectedLog.returned_at;
+                          return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
+                            d.getHours()
+                          ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+                        })()
                       : "-"
                   })`
                 : "미반납"}

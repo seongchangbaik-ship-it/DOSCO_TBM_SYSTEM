@@ -45,8 +45,10 @@ export default function ForkliftStatusPage() {
     } else {
       setMsg("");
       setLogs(data || []);
-      setLastUpdated(new Date().toLocaleTimeString("ko-KR"));
-    }
+const now = new Date();
+      setLastUpdated(
+        `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`
+      );    }
     if (!silent) setLoading(false);
   }
 
@@ -224,10 +226,16 @@ export default function ForkliftStatusPage() {
                         {item.company_name} / <b>{item.user_name}</b>
                       </td>
                       <td>{item.has_license}</td>
-                      <td>
+<td>
                         <div>{item.pickup_location}</div>
                         <small className="muted">
-                          {new Date(item.picked_up_at).toLocaleString("ko-KR")}
+                          {(() => {
+                            const d = new Date(item.picked_up_at);
+                            if (Number.isNaN(d.getTime())) return item.picked_up_at;
+                            return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
+                              d.getHours()
+                            ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+                          })()}
                         </small>
                       </td>
                       <td>
@@ -236,7 +244,13 @@ export default function ForkliftStatusPage() {
                             <div>{item.return_location || "-"}</div>
                             <small className="muted">
                               {item.returned_at
-                                ? new Date(item.returned_at).toLocaleString("ko-KR")
+                                ? (() => {
+                                    const d = new Date(item.returned_at);
+                                    if (Number.isNaN(d.getTime())) return item.returned_at;
+                                    return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${String(
+                                      d.getHours()
+                                    ).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+                                  })()
                                 : "-"}
                             </small>
                           </>

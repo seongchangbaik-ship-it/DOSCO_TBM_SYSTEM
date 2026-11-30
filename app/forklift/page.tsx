@@ -22,6 +22,29 @@ const PICKUP_LOCATIONS = [
   "기타장소",
 ] as const;
 
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function getNowDateYmd(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function getNowHour(): string {
+  return pad2(new Date().getHours());
+}
+
+function getNowMinute(): string {
+  return pad2(new Date().getMinutes());
+}
+
+function buildIsoFromParts(dateYmd: string, hour: string, minute: string): string {
+  const [y, m, d] = dateYmd.split("-").map(Number);
+  if (!y || !m || !d) return new Date().toISOString();
+  return new Date(y, m - 1, d, Number(hour) || 0, Number(minute) || 0, 0, 0).toISOString();
+}
+
 type PreCheckItem = {
   no: number;
   hazard: string;
@@ -74,8 +97,12 @@ export default function ForkliftPage() {
   const [userName, setUserName] = useState("");
   const [hasLicense, setHasLicense] = useState<string>("유");
 
-  const [pickupType, setPickupType] = useState<string>("1공장 출하사무실");
+const [pickupType, setPickupType] = useState<string>("1공장 출하사무실");
   const [customPickupLocation, setCustomPickupLocation] = useState("");
+  const [manualPickupTime, setManualPickupTime] = useState(false);
+  const [pickupDate, setPickupDate] = useState<string>(() => getNowDateYmd());
+  const [pickupHour, setPickupHour] = useState<string>(() => getNowHour());
+  const [pickupMinute, setPickupMinute] = useState<string>(() => getNowMinute());
 
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [checklist, setChecklist] = useState<Record<string, "적정 ○" | "부적정 △" | "">>({});
@@ -111,8 +138,12 @@ export default function ForkliftPage() {
       setMsg("사용자 이름을 입력해 주세요.");
       return;
     }
-    if (pickupType === "기타장소" && !customPickupLocation.trim()) {
+if (pickupType === "기타장소" && !customPickupLocation.trim()) {
       setMsg("기타장소를 선택하셨습니다. 키 수령 장소를 입력해 주세요.");
+      return;
+    }
+    if (manualPickupTime && !pickupDate) {
+      setMsg("수동 시간 설정 시 날짜를 선택해 주세요.");
       return;
     }
     setChecklistOpen(true);
@@ -217,9 +248,11 @@ export default function ForkliftPage() {
 
     const finalCompanyName =
       companyType === "기타업체" ? customCompanyName.trim() : companyType;
-    const finalPickupLocation =
+const finalPickupLocation =
       pickupType === "기타장소" ? customPickupLocation.trim() : pickupType;
-    const pickedUpAt = new Date().toISOString();
+    const pickedUpAt = manualPickupTime
+      ? buildIsoFromParts(pickupDate, pickupHour, pickupMinute)
+      : buildIsoFromParts(getNowDateYmd(), getNowHour(), getNowMinute());
 
     const payloadChecklist = {
       ...checklist,
@@ -414,7 +447,7 @@ export default function ForkliftPage() {
               </div>
             </div>
 
-            {pickupType === "기타장소" && (
+{pickupType === "기타장소" && (
               <div className="field">
                 <label>기타 수령 장소 직접 입력</label>
                 <input
@@ -425,6 +458,71 @@ export default function ForkliftPage() {
                 />
               </div>
             )}
+
+            <div className="field" style={{ marginTop: 10 }}>
+              <label className="checkrow" style={{ margin: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={manualPickupTime}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setManualPickupTime(checked);
+                    if (checked) {
+                      setPickupDate(getNowDateYmd());
+                      setPickupHour(getNowHour());
+                      setPickupMinute(getNowMinute());
+                    }
+                  }}
+                />
+                <span>수령 시간 직접 입력 (날짜·시·분)</span>
+              </label>
+
+              {manualPickupTime ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                  <input
+                    type="date"
+                    className="input"
+                    value={pickupDate}
+                    onChange={(e) => setPickupDate(e.target.value)}
+                    style={{ flex: "1 1 140px" }}
+                  />
+                  <select
+                    className="input"
+                    value={pickupHour}
+                    onChange={(e) => setPickupHour(e.target.value)}
+                    style={{ width: 88 }}
+                  >
+                    {Array.from({ length: 24 }, (_, h) => {
+                      const val = pad2(h);
+                      return (
+                        <option key={val} value={val}>
+                          {val}시
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <select
+                    className="input"
+                    value={pickupMinute}
+                    onChange={(e) => setPickupMinute(e.target.value)}
+                    style={{ width: 88 }}
+                  >
+                    {Array.from({ length: 60 }, (_, m) => {
+                      const val = pad2(m);
+                      return (
+                        <option key={val} value={val}>
+                          {val}분
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              ) : (
+                <small className="muted" style={{ display: "block", marginTop: 4 }}>
+                  미체크 시 수령 제출 시점의 현재 시각(분 단위)으로 자동 기록됩니다.
+                </small>
+              )}
+            </div>
 
             <button
               type="button"
@@ -647,9 +745,13 @@ export default function ForkliftPage() {
                 setWorkRulesAgreed(false);
                 setPledgeChecked(false);
                 setHasDrawn(false);
-                setUserName("");
+setUserName("");
                 setCustomCompanyName("");
                 setCustomPickupLocation("");
+                setManualPickupTime(false);
+                setPickupDate(getNowDateYmd());
+                setPickupHour(getNowHour());
+                setPickupMinute(getNowMinute());
               }}
             >
               추가 신청

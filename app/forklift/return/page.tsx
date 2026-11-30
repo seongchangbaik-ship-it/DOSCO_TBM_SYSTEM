@@ -11,6 +11,38 @@ const RETURN_LOCATIONS = [
   "기타장소",
 ] as const;
 
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function getNowDateYmd(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function getNowHour(): string {
+  return pad2(new Date().getHours());
+}
+
+function getNowMinute(): string {
+  return pad2(new Date().getMinutes());
+}
+
+function buildIsoFromParts(dateYmd: string, hour: string, minute: string): string {
+  const [y, m, d] = dateYmd.split("-").map(Number);
+  if (!y || !m || !d) return new Date().toISOString();
+  return new Date(y, m - 1, d, Number(hour) || 0, Number(minute) || 0, 0, 0).toISOString();
+}
+
+function formatDateTimeMinute(isoOrStr?: string | null): string {
+  if (!isoOrStr) return "-";
+  const dt = new Date(isoOrStr);
+  if (Number.isNaN(dt.getTime())) return String(isoOrStr);
+  return `${dt.getFullYear()}. ${dt.getMonth() + 1}. ${dt.getDate()}. ${pad2(
+    dt.getHours()
+  )}:${pad2(dt.getMinutes())}`;
+}
+
 type ForkliftLog = {
   id: string;
   forklift_type: string;
@@ -42,13 +74,21 @@ export default function ForkliftReturnPage() {
   const [returnConfirmed, setReturnConfirmed] = useState(false);
 const [issueStatus, setIssueStatus] = useState<"없음" | "있음">("없음");
   const [returnNote, setReturnNote] = useState("");
-  const [returnPhotos, setReturnPhotos] = useState<string[]>([]);
+const [returnPhotos, setReturnPhotos] = useState<string[]>([]);
   const [returnPhotoInputKey, setReturnPhotoInputKey] = useState(0);
+  const [manualReturnTime, setManualReturnTime] = useState(false);
+  const [returnDate, setReturnDate] = useState<string>(() => getNowDateYmd());
+  const [returnHour, setReturnHour] = useState<string>(() => getNowHour());
+  const [returnMinute, setReturnMinute] = useState<string>(() => getNowMinute());
   const [savingReturn, setSavingReturn] = useState(false);
 
   // 반납 확인 모달 상태
   const [confirmTarget, setConfirmTarget] = useState<ForkliftLog | null>(null);
   const [confirmerName, setConfirmerName] = useState("");
+  const [manualConfirmTime, setManualConfirmTime] = useState(false);
+  const [confirmDate, setConfirmDate] = useState<string>(() => getNowDateYmd());
+  const [confirmHour, setConfirmHour] = useState<string>(() => getNowHour());
+  const [confirmMinute, setConfirmMinute] = useState<string>(() => getNowMinute());
   const [savingConfirm, setSavingConfirm] = useState(false);
 
   async function loadLogs() {
@@ -101,10 +141,14 @@ const firstPickup = targets[0].pickup_location;
     );
     setCustomReturnLocation("");
     setReturnConfirmed(false);
-setIssueStatus("없음");
+    setIssueStatus("없음");
     setReturnNote("");
     setReturnPhotos([]);
     setReturnPhotoInputKey((k) => k + 1);
+    setManualReturnTime(false);
+    setReturnDate(getNowDateYmd());
+    setReturnHour(getNowHour());
+    setReturnMinute(getNowMinute());
   }
 
   async function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -139,8 +183,12 @@ setIssueStatus("없음");
     if (!returningTargets.length || savingReturn) return;
     setMsg("");
 
-    if (returnType === "기타장소" && !customReturnLocation.trim()) {
+if (returnType === "기타장소" && !customReturnLocation.trim()) {
       setMsg("기타장소를 선택하셨습니다. 반납 장소를 직접 입력해 주세요.");
+      return;
+    }
+    if (manualReturnTime && !returnDate) {
+      setMsg("반납 시간 직접 입력 시 날짜를 선택해 주세요.");
       return;
     }
 
@@ -161,11 +209,15 @@ setIssueStatus("없음");
         returnType === "기타장소" ? customReturnLocation.trim() : returnType;
       const targetIds = returningTargets.map((t) => t.id);
 
+const returnedAtIso = manualReturnTime
+        ? buildIsoFromParts(returnDate, returnHour, returnMinute)
+        : buildIsoFromParts(getNowDateYmd(), getNowHour(), getNowMinute());
+
       const { error } = await supabase
         .from("forklift_logs")
         .update({
           status: "반납완료",
-          returned_at: new Date().toISOString(),
+          returned_at: returnedAtIso,
           return_location: finalReturnLocation,
           return_issue_status: issueStatus,
           return_note: returnNote.trim() || null,
@@ -189,10 +241,14 @@ setIssueStatus("없음");
     }
   }
 
-  function openConfirmModal(item: ForkliftLog) {
+function openConfirmModal(item: ForkliftLog) {
     setMsg("");
     setConfirmTarget(item);
     setConfirmerName("");
+    setManualConfirmTime(false);
+    setConfirmDate(getNowDateYmd());
+    setConfirmHour(getNowHour());
+    setConfirmMinute(getNowMinute());
   }
 
   async function submitConfirm() {
@@ -204,11 +260,18 @@ setIssueStatus("없음");
       setMsg("확인자 이름을 입력해 주세요.");
       return;
     }
+    if (manualConfirmTime && !confirmDate) {
+      setMsg("확인 시간 직접 입력 시 날짜를 선택해 주세요.");
+      return;
+    }
 
     setSavingConfirm(true);
 
     try {
-      const nowStr = new Date().toLocaleString("ko-KR");
+      const confirmIso = manualConfirmTime
+        ? buildIsoFromParts(confirmDate, confirmHour, confirmMinute)
+        : buildIsoFromParts(getNowDateYmd(), getNowHour(), getNowMinute());
+      const nowStr = formatDateTimeMinute(confirmIso);
       const confirmTag = `[반납확인: ${trimmedName} (${nowStr})]`;
       const baseNote = (confirmTarget.return_note || "").trim();
       const nextNote = /\[(대표확인|반납확인):[^\]]*\]/.test(baseNote)
@@ -350,9 +413,7 @@ setIssueStatus("없음");
                     </td>
                     <td>
                       <div>{item.pickup_location}</div>
-                      <small className="muted">
-                        {new Date(item.picked_up_at).toLocaleString("ko-KR")}
-                      </small>
+<small className="muted">{formatDateTimeMinute(item.picked_up_at)}</small>
                     </td>
                     <td>
                       <button
@@ -746,6 +807,71 @@ setIssueStatus("없음");
               )}
             </div>
 
+<div className="field" style={{ marginTop: 12 }}>
+              <label className="checkrow" style={{ margin: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={manualReturnTime}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setManualReturnTime(checked);
+                    if (checked) {
+                      setReturnDate(getNowDateYmd());
+                      setReturnHour(getNowHour());
+                      setReturnMinute(getNowMinute());
+                    }
+                  }}
+                />
+                <span>반납 시간 직접 입력 (날짜·시·분)</span>
+              </label>
+
+              {manualReturnTime ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                  <input
+                    type="date"
+                    className="input"
+                    value={returnDate}
+                    onChange={(e) => setReturnDate(e.target.value)}
+                    style={{ flex: "1 1 130px" }}
+                  />
+                  <select
+                    className="input"
+                    value={returnHour}
+                    onChange={(e) => setReturnHour(e.target.value)}
+                    style={{ width: 84 }}
+                  >
+                    {Array.from({ length: 24 }, (_, h) => {
+                      const val = pad2(h);
+                      return (
+                        <option key={val} value={val}>
+                          {val}시
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <select
+                    className="input"
+                    value={returnMinute}
+                    onChange={(e) => setReturnMinute(e.target.value)}
+                    style={{ width: 84 }}
+                  >
+                    {Array.from({ length: 60 }, (_, m) => {
+                      const val = pad2(m);
+                      return (
+                        <option key={val} value={val}>
+                          {val}분
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              ) : (
+                <small className="muted" style={{ display: "block", marginTop: 4 }}>
+                  미체크 시 반납 제출 시점의 현재 시각(분 단위)으로 자동 기록됩니다.
+                </small>
+              )}
+            </div>
+
             {msg && (
               <p style={{ color: "#dc2626", fontSize: 13, marginTop: 8, marginBottom: 0 }}>
                 {msg}
@@ -810,7 +936,7 @@ setIssueStatus("없음");
               {confirmTarget.return_note ? ` (${confirmTarget.return_note})` : ""}
             </p>
 
-            <div className="field">
+<div className="field">
               <label>확인자 이름</label>
               <input
                 className="input"
@@ -822,6 +948,71 @@ setIssueStatus("없음");
                   if (e.key === "Enter") submitConfirm();
                 }}
               />
+            </div>
+
+            <div className="field" style={{ marginTop: 10 }}>
+              <label className="checkrow" style={{ margin: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={manualConfirmTime}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setManualConfirmTime(checked);
+                    if (checked) {
+                      setConfirmDate(getNowDateYmd());
+                      setConfirmHour(getNowHour());
+                      setConfirmMinute(getNowMinute());
+                    }
+                  }}
+                />
+                <span>확인 시간 직접 입력 (날짜·시·분)</span>
+              </label>
+
+              {manualConfirmTime ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                  <input
+                    type="date"
+                    className="input"
+                    value={confirmDate}
+                    onChange={(e) => setConfirmDate(e.target.value)}
+                    style={{ flex: "1 1 130px" }}
+                  />
+                  <select
+                    className="input"
+                    value={confirmHour}
+                    onChange={(e) => setConfirmHour(e.target.value)}
+                    style={{ width: 84 }}
+                  >
+                    {Array.from({ length: 24 }, (_, h) => {
+                      const val = pad2(h);
+                      return (
+                        <option key={val} value={val}>
+                          {val}시
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <select
+                    className="input"
+                    value={confirmMinute}
+                    onChange={(e) => setConfirmMinute(e.target.value)}
+                    style={{ width: 84 }}
+                  >
+                    {Array.from({ length: 60 }, (_, m) => {
+                      const val = pad2(m);
+                      return (
+                        <option key={val} value={val}>
+                          {val}분
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              ) : (
+                <small className="muted" style={{ display: "block", marginTop: 4 }}>
+                  미체크 시 확인 처리 시점의 현재 시각(분 단위)으로 자동 기록됩니다.
+                </small>
+              )}
             </div>
 
             {msg && (
