@@ -110,9 +110,10 @@ export default function ForkliftReturnPage() {
   const [partialConfirmText, setPartialConfirmText] = useState<string | null>(null);
   const [returnType, setReturnType] = useState<string>("1공장 동아스틸 사무실");
   const [customReturnLocation, setCustomReturnLocation] = useState("");
-  const [returnConfirmed, setReturnConfirmed] = useState(false);
-  const [issueStatus, setIssueStatus] = useState<"없음" | "있음">("없음");
-  const [returnNote, setReturnNote] = useState("");
+const [returnConfirmed, setReturnConfirmed] = useState(false);
+  const [itemIssues, setItemIssues] = useState<
+    Record<string, { status: "없음" | "있음"; note: string }>
+  >({});
   const [returnPhotos, setReturnPhotos] = useState<string[]>([]);
   const [returnPhotoInputKey, setReturnPhotoInputKey] = useState(0);
   const [manualReturnTime, setManualReturnTime] = useState(false);
@@ -185,9 +186,12 @@ export default function ForkliftReturnPage() {
         : "1공장 동아스틸 사무실"
     );
     setCustomReturnLocation("");
-    setReturnConfirmed(false);
-    setIssueStatus("없음");
-    setReturnNote("");
+setReturnConfirmed(false);
+    const initialIssues: Record<string, { status: "없음" | "있음"; note: string }> = {};
+    for (const c of candidates) {
+      initialIssues[c.id] = { status: "없음", note: "" };
+    }
+    setItemIssues(initialIssues);
     setReturnPhotos([]);
     setReturnPhotoInputKey((k) => k + 1);
     setManualReturnTime(false);
@@ -235,7 +239,7 @@ export default function ForkliftReturnPage() {
     if (!selectedToReturn.length || savingReturn) return;
     setSavingReturn(true);
 
-    try {
+try {
       const finalReturnLocation =
         returnType === "기타장소" ? customReturnLocation.trim() : returnType;
       const targetIds = selectedToReturn.map((t) => t.id);
@@ -244,20 +248,23 @@ export default function ForkliftReturnPage() {
         ? buildIsoFromParts(returnDate, returnHour, returnMinute)
         : buildIsoFromParts(getNowDateYmd(), getNowHour(), getNowMinute());
 
-      const { error } = await supabase
-        .from("forklift_logs")
-        .update({
-          status: "반납완료",
-          returned_at: returnedAtIso,
-          return_location: finalReturnLocation,
-          return_issue_status: issueStatus,
-          return_note: returnNote.trim() || null,
-          return_photo_data: returnPhotos[0] || null,
-        })
-        .in("id", targetIds);
+      for (const item of selectedToReturn) {
+        const issue = itemIssues[item.id] || { status: "없음" as const, note: "" };
+        const { error } = await supabase
+          .from("forklift_logs")
+          .update({
+            status: "반납완료",
+            returned_at: returnedAtIso,
+            return_location: finalReturnLocation,
+            return_issue_status: issue.status,
+            return_note: issue.status === "있음" ? issue.note.trim() || null : null,
+            return_photo_data: returnPhotos[0] || null,
+          })
+          .eq("id", item.id);
 
-      if (error) {
-        throw new Error(error.message);
+        if (error) {
+          throw new Error(error.message);
+        }
       }
 
       const targetNames = selectedToReturn.map((t) => t.forklift_type).join(", ");
@@ -303,8 +310,14 @@ export default function ForkliftReturnPage() {
       return;
     }
 
-    if (issueStatus === "있음" && !returnNote.trim()) {
-      setMsg("특이사항 '있음'을 선택하셨습니다. 이상·고장·접촉 내용을 메모에 입력해 주세요.");
+const missingNoteItem = selectedToReturn.find((c) => {
+      const issue = itemIssues[c.id];
+      return issue?.status === "있음" && !issue.note.trim();
+    });
+    if (missingNoteItem) {
+      setMsg(
+        `${missingNoteItem.forklift_type}의 이상 사유를 입력해 주세요.`
+      );
       return;
     }
 
@@ -838,39 +851,74 @@ export default function ForkliftReturnPage() {
               </label>
             </div>
 
-            <div className="field" style={{ marginTop: 12 }}>
-              <label>운행중 이상·고장·접촉 등 특이사항 유무</label>
-              <div style={{ display: "flex", gap: 16, marginTop: 6 }}>
-                {(["없음", "있음"] as const).map((opt) => (
-                  <label key={opt} className="checkrow" style={{ margin: 0 }}>
-                    <input
-                      type="radio"
-                      name="issueStatus"
-                      checked={issueStatus === opt}
-                      onChange={() => setIssueStatus(opt)}
-                    />
-                    <span
-                      style={{
-                        fontWeight: 600,
-                        color: opt === "있음" ? "#dc2626" : "#0f172a",
-                      }}
-                    >
-                      {opt}
-                    </span>
-                  </label>
-                ))}
+<div className="field" style={{ marginTop: 12 }}>
+              <label>지게차별 운행중 이상·고장·접촉 등 특이사항 유무</label>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 6 }}>
+                {returnCandidates
+                  .filter((c) => checkedReturnIds.includes(c.id))
+                  .map((cand) => {
+                    const current = itemIssues[cand.id] || { status: "없음" as const, note: "" };
+                    return (
+                      <div
+                        key={cand.id}
+                        style={{
+                          padding: 10,
+                          borderRadius: 8,
+                          border: "1px solid #cbd5e1",
+                          background: "#f8fafc",
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>{cand.forklift_type}</div>
+                        <div style={{ display: "flex", gap: 16, marginTop: 6 }}>
+                          {(["없음", "있음"] as const).map((opt) => (
+                            <label key={opt} className="checkrow" style={{ margin: 0 }}>
+                              <input
+                                type="radio"
+                                name={`issueStatus_${cand.id}`}
+                                checked={current.status === opt}
+                                onChange={() =>
+                                  setItemIssues((prev) => ({
+                                    ...prev,
+                                    [cand.id]: {
+                                      status: opt,
+                                      note: opt === "없음" ? "" : prev[cand.id]?.note || "",
+                                    },
+                                  }))
+                                }
+                              />
+                              <span
+                                style={{
+                                  fontWeight: 600,
+                                  color: opt === "있음" ? "#dc2626" : "#0f172a",
+                                }}
+                              >
+                                {opt}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                        {current.status === "있음" && (
+                          <div style={{ marginTop: 8 }}>
+                            <input
+                              className="input"
+                              value={current.note}
+                              onChange={(e) =>
+                                setItemIssues((prev) => ({
+                                  ...prev,
+                                  [cand.id]: {
+                                    status: "있음",
+                                    note: e.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder={`${cand.forklift_type} 이상 사유를 입력해 주세요`}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
               </div>
-
-              {issueStatus === "있음" && (
-                <div style={{ marginTop: 8 }}>
-                  <input
-                    className="input"
-                    value={returnNote}
-                    onChange={(e) => setReturnNote(e.target.value)}
-                    placeholder="이상·고장·접촉 등 특이사항 메모를 입력해 주세요"
-                  />
-                </div>
-              )}
             </div>
 
             <div className="field" style={{ marginTop: 12 }}>
