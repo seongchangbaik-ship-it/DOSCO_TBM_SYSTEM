@@ -73,7 +73,7 @@ useEffect(() => {
 
         <div className="pagehead">
           <div>
-            <h1>동아스틸 안전보건 통합 시스템</h1>
+            <h1>동아스틸-협력사 안전보건 통합 시스템</h1>
             <div className="muted">이용하실 업무 시스템을 선택해 주세요.</div>
           </div>
         </div>
