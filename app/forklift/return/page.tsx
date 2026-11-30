@@ -43,6 +43,15 @@ function formatDateTimeMinute(isoOrStr?: string | null): string {
   )}:${pad2(dt.getMinutes())}`;
 }
 
+function getMinuteBucketKey(isoOrStr?: string | null): string {
+  if (!isoOrStr) return "none";
+  const dt = new Date(isoOrStr);
+  if (Number.isNaN(dt.getTime())) return String(isoOrStr);
+  return `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())} ${pad2(
+    dt.getHours()
+  )}:${pad2(dt.getMinutes())}`;
+}
+
 type ForkliftLog = {
   id: string;
   forklift_type: string;
@@ -60,6 +69,34 @@ type ForkliftLog = {
   return_photo_data: string | null;
 };
 
+type LogGroup = {
+  groupKey: string;
+  items: ForkliftLog[];
+  lead: ForkliftLog;
+};
+
+function groupLogs(list: ForkliftLog[], mode: "pickup" | "return"): LogGroup[] {
+  const map = new Map<string, ForkliftLog[]>();
+  for (const item of list) {
+    const timeKey =
+      mode === "pickup"
+        ? getMinuteBucketKey(item.picked_up_at)
+        : `${getMinuteBucketKey(item.returned_at)}__${item.return_location || ""}`;
+    const key = `${item.company_name}__${item.user_name}__${timeKey}`;
+    const bucket = map.get(key);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      map.set(key, [item]);
+    }
+  }
+  return Array.from(map.entries()).map(([groupKey, items]) => ({
+    groupKey,
+    items,
+    lead: items[0],
+  }));
+}
+
 export default function ForkliftReturnPage() {
   const [logs, setLogs] = useState<ForkliftLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,14 +104,16 @@ export default function ForkliftReturnPage() {
   const [msg, setMsg] = useState("");
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
 
-  // 반납 신청 모달 상태
-  const [returningTargets, setReturningTargets] = useState<ForkliftLog[]>([]);
-  const [returnType, setReturnType] = useState<string>("1공장 출하사무실");
+  // 반납 신청 모달 상태 (묶음 전체 후보 + 실제 반납 체크된 ID 목록)
+  const [returnCandidates, setReturnCandidates] = useState<ForkliftLog[]>([]);
+  const [checkedReturnIds, setCheckedReturnIds] = useState<string[]>([]);
+  const [partialConfirmText, setPartialConfirmText] = useState<string | null>(null);
+  const [returnType, setReturnType] = useState<string>("1공장 동아스틸 사무실");
   const [customReturnLocation, setCustomReturnLocation] = useState("");
   const [returnConfirmed, setReturnConfirmed] = useState(false);
-const [issueStatus, setIssueStatus] = useState<"없음" | "있음">("없음");
+  const [issueStatus, setIssueStatus] = useState<"없음" | "있음">("없음");
   const [returnNote, setReturnNote] = useState("");
-const [returnPhotos, setReturnPhotos] = useState<string[]>([]);
+  const [returnPhotos, setReturnPhotos] = useState<string[]>([]);
   const [returnPhotoInputKey, setReturnPhotoInputKey] = useState(0);
   const [manualReturnTime, setManualReturnTime] = useState(false);
   const [returnDate, setReturnDate] = useState<string>(() => getNowDateYmd());
@@ -82,8 +121,8 @@ const [returnPhotos, setReturnPhotos] = useState<string[]>([]);
   const [returnMinute, setReturnMinute] = useState<string>(() => getNowMinute());
   const [savingReturn, setSavingReturn] = useState(false);
 
-  // 반납 확인 모달 상태
-  const [confirmTarget, setConfirmTarget] = useState<ForkliftLog | null>(null);
+  // 반납 확인 모달 상태 (묶음 전체를 한 번에 확인)
+  const [confirmTargets, setConfirmTargets] = useState<ForkliftLog[]>([]);
   const [confirmerName, setConfirmerName] = useState("");
   const [manualConfirmTime, setManualConfirmTime] = useState(false);
   const [confirmDate, setConfirmDate] = useState<string>(() => getNowDateYmd());
@@ -120,17 +159,23 @@ const [returnPhotos, setReturnPhotos] = useState<string[]>([]);
     loadLogs();
   }, []);
 
-  function toggleSelect(id: string) {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
+  function toggleGroupSelect(groupItems: ForkliftLog[]) {
+    const ids = groupItems.map((i) => i.id);
+    const allChecked = ids.every((id) => selectedIds.includes(id));
+    if (allChecked) {
+      setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)));
+    } else {
+      setSelectedIds((prev) => Array.from(new Set([...prev, ...ids])));
+    }
   }
 
-  function openReturnModal(targets: ForkliftLog[]) {
-    if (!targets.length) return;
+  function openReturnModal(candidates: ForkliftLog[]) {
+    if (!candidates.length) return;
     setMsg("");
-    setReturningTargets(targets);
-const firstPickup = targets[0].pickup_location;
+    setPartialConfirmText(null);
+    setReturnCandidates(candidates);
+    setCheckedReturnIds(candidates.map((c) => c.id));
+    const firstPickup = candidates[0].pickup_location;
     setReturnType(
       firstPickup === "1공장 동아스틸 사무실" ||
         firstPickup === "1공장 출하사무실" ||
@@ -149,6 +194,13 @@ const firstPickup = targets[0].pickup_location;
     setReturnDate(getNowDateYmd());
     setReturnHour(getNowHour());
     setReturnMinute(getNowMinute());
+  }
+
+  function toggleReturnCandidate(id: string) {
+    setPartialConfirmText(null);
+    setCheckedReturnIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
   }
 
   async function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -179,37 +231,16 @@ const firstPickup = targets[0].pickup_location;
     setReturnPhotos((prev) => prev.filter((_, idx) => idx !== index));
   }
 
-  async function confirmReturn() {
-    if (!returningTargets.length || savingReturn) return;
-    setMsg("");
-
-if (returnType === "기타장소" && !customReturnLocation.trim()) {
-      setMsg("기타장소를 선택하셨습니다. 반납 장소를 직접 입력해 주세요.");
-      return;
-    }
-    if (manualReturnTime && !returnDate) {
-      setMsg("반납 시간 직접 입력 시 날짜를 선택해 주세요.");
-      return;
-    }
-
-    if (!returnConfirmed) {
-      setMsg('"지정된 반납장소에 반납하셨습니까?" 항목의 예에 체크해 주세요.');
-      return;
-    }
-
-    if (issueStatus === "있음" && !returnNote.trim()) {
-      setMsg("특이사항 '있음'을 선택하셨습니다. 이상·고장·접촉 내용을 메모에 입력해 주세요.");
-      return;
-    }
-
+  async function executeReturnUpdate(selectedToReturn: ForkliftLog[]) {
+    if (!selectedToReturn.length || savingReturn) return;
     setSavingReturn(true);
 
     try {
       const finalReturnLocation =
         returnType === "기타장소" ? customReturnLocation.trim() : returnType;
-      const targetIds = returningTargets.map((t) => t.id);
+      const targetIds = selectedToReturn.map((t) => t.id);
 
-const returnedAtIso = manualReturnTime
+      const returnedAtIso = manualReturnTime
         ? buildIsoFromParts(returnDate, returnHour, returnMinute)
         : buildIsoFromParts(getNowDateYmd(), getNowHour(), getNowMinute());
 
@@ -229,9 +260,16 @@ const returnedAtIso = manualReturnTime
         throw new Error(error.message);
       }
 
-      const targetNames = returningTargets.map((t) => t.forklift_type).join(", ");
-      setMsg(`${targetNames} (${returningTargets.length}건)이 [${finalReturnLocation}]에 반납완료 처리되었습니다.`);
-      setReturningTargets([]);
+      const targetNames = selectedToReturn.map((t) => t.forklift_type).join(", ");
+      const remainingCount = returnCandidates.length - selectedToReturn.length;
+      setMsg(
+        remainingCount > 0
+          ? `${targetNames} (${selectedToReturn.length}건)이 [${finalReturnLocation}]에 반납완료 처리되었습니다. 남은 ${remainingCount}건은 미반납(사용중)으로 유지됩니다.`
+          : `${targetNames} (${selectedToReturn.length}건)이 [${finalReturnLocation}]에 반납완료 처리되었습니다.`
+      );
+      setReturnCandidates([]);
+      setCheckedReturnIds([]);
+      setPartialConfirmText(null);
       setSelectedIds((prev) => prev.filter((id) => !targetIds.includes(id)));
       await loadLogs();
     } catch (err: any) {
@@ -241,9 +279,51 @@ const returnedAtIso = manualReturnTime
     }
   }
 
-function openConfirmModal(item: ForkliftLog) {
+  async function confirmReturn(skipPartialCheck = false) {
+    if (!returnCandidates.length || savingReturn) return;
     setMsg("");
-    setConfirmTarget(item);
+
+    const selectedToReturn = returnCandidates.filter((c) => checkedReturnIds.includes(c.id));
+    if (!selectedToReturn.length) {
+      setMsg("반납할 지게차를 1대 이상 체크해 주세요.");
+      return;
+    }
+
+    if (returnType === "기타장소" && !customReturnLocation.trim()) {
+      setMsg("기타장소를 선택하셨습니다. 반납 장소를 직접 입력해 주세요.");
+      return;
+    }
+    if (manualReturnTime && !returnDate) {
+      setMsg("반납 시간 직접 입력 시 날짜를 선택해 주세요.");
+      return;
+    }
+
+    if (!returnConfirmed) {
+      setMsg('"지정된 반납장소에 반납하셨습니까?" 항목의 예에 체크해 주세요.');
+      return;
+    }
+
+    if (issueStatus === "있음" && !returnNote.trim()) {
+      setMsg("특이사항 '있음'을 선택하셨습니다. 이상·고장·접촉 내용을 메모에 입력해 주세요.");
+      return;
+    }
+
+    const uncheckedItems = returnCandidates.filter((c) => !checkedReturnIds.includes(c.id));
+    if (!skipPartialCheck && uncheckedItems.length > 0) {
+      const uncheckedNames = uncheckedItems.map((u) => u.forklift_type).join(", ");
+      setPartialConfirmText(
+        `${uncheckedNames} (${uncheckedItems.length}건)은 미반납상태입니다. 그래도 반납하시겠습니까?`
+      );
+      return;
+    }
+
+    await executeReturnUpdate(selectedToReturn);
+  }
+
+  function openConfirmModal(groupItems: ForkliftLog[]) {
+    if (!groupItems.length) return;
+    setMsg("");
+    setConfirmTargets(groupItems);
     setConfirmerName("");
     setManualConfirmTime(false);
     setConfirmDate(getNowDateYmd());
@@ -252,7 +332,7 @@ function openConfirmModal(item: ForkliftLog) {
   }
 
   async function submitConfirm() {
-    if (!confirmTarget || savingConfirm) return;
+    if (!confirmTargets.length || savingConfirm) return;
     setMsg("");
 
     const trimmedName = confirmerName.trim();
@@ -273,27 +353,34 @@ function openConfirmModal(item: ForkliftLog) {
         : buildIsoFromParts(getNowDateYmd(), getNowHour(), getNowMinute());
       const nowStr = formatDateTimeMinute(confirmIso);
       const confirmTag = `[반납확인: ${trimmedName} (${nowStr})]`;
-      const baseNote = (confirmTarget.return_note || "").trim();
-      const nextNote = /\[(대표확인|반납확인):[^\]]*\]/.test(baseNote)
-        ? baseNote.replace(/\[(대표확인|반납확인):[^\]]*\]/, confirmTag)
-        : baseNote
-        ? `${baseNote} / ${confirmTag}`
-        : confirmTag;
 
-      const { error } = await supabase
-        .from("forklift_logs")
-        .update({
-          status: "확인완료",
-          return_note: nextNote,
-        })
-        .eq("id", confirmTarget.id);
+      for (const target of confirmTargets) {
+        const baseNote = (target.return_note || "").trim();
+        const nextNote = /\[(대표확인|반납확인):[^\]]*\]/.test(baseNote)
+          ? baseNote.replace(/\[(대표확인|반납확인):[^\]]*\]/, confirmTag)
+          : baseNote
+          ? `${baseNote} / ${confirmTag}`
+          : confirmTag;
 
-      if (error) {
-        throw new Error(error.message);
+        const { error } = await supabase
+          .from("forklift_logs")
+          .update({
+            status: "확인완료",
+            return_note: nextNote,
+          })
+          .eq("id", target.id);
+
+        if (error) {
+          throw new Error(error.message);
+        }
       }
 
-      setMsg(`${confirmTarget.forklift_type} (${confirmTarget.user_name}님) 건이 [${trimmedName}] 확인으로 [확인완료] 처리되었습니다.`);
-      setConfirmTarget(null);
+      const lead = confirmTargets[0];
+      const names = confirmTargets.map((t) => t.forklift_type).join(", ");
+      setMsg(
+        `${names} (${lead.user_name}님) 건이 [${trimmedName}] 확인으로 [확인완료] 처리되었습니다.`
+      );
+      setConfirmTargets([]);
       setConfirmerName("");
       await loadLogs();
     } catch (err: any) {
@@ -304,9 +391,13 @@ function openConfirmModal(item: ForkliftLog) {
   }
 
   const activeLogs = logs.filter((l) => l.status === "사용중");
+  const activeGroups = groupLogs(activeLogs, "pickup");
+
   const pendingConfirmLogs = logs.filter(
     (l) => l.status === "반납완료" || l.status === "반납확인"
   );
+  const pendingConfirmGroups = groupLogs(pendingConfirmLogs, "return");
+
   const selectedActiveLogs = activeLogs.filter((l) => selectedIds.includes(l.id));
   const allActiveSelected =
     activeLogs.length > 0 && activeLogs.every((l) => selectedIds.includes(l.id));
@@ -338,7 +429,7 @@ function openConfirmModal(item: ForkliftLog) {
         </div>
       </div>
 
-      {msg && returningTargets.length === 0 && !confirmTarget && (
+      {msg && returnCandidates.length === 0 && confirmTargets.length === 0 && (
         <div className="card section" style={{ padding: 12 }}>
           <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600 }}>{msg}</p>
         </div>
@@ -356,7 +447,9 @@ function openConfirmModal(item: ForkliftLog) {
             marginBottom: 12,
           }}
         >
-          <h2 style={{ margin: 0 }}>키 반납 신청 (사용중 {activeLogs.length}건)</h2>
+          <h2 style={{ margin: 0 }}>
+            키 반납 신청 (사용중 {activeGroups.length}건 · 총 {activeLogs.length}대)
+          </h2>
           {selectedActiveLogs.length > 0 && (
             <button
               type="button"
@@ -364,7 +457,7 @@ function openConfirmModal(item: ForkliftLog) {
               style={{ padding: "7px 14px", fontSize: 13 }}
               onClick={() => openReturnModal(selectedActiveLogs)}
             >
-              선택 반납 ({selectedActiveLogs.length}건)
+              선택 반납 ({selectedActiveLogs.length}대)
             </button>
           )}
         </div>
@@ -393,41 +486,51 @@ function openConfirmModal(item: ForkliftLog) {
                 </tr>
               </thead>
               <tbody>
-                {activeLogs.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(item.id)}
-                        onChange={() => toggleSelect(item.id)}
-                      />
-                    </td>
-                    <td>
-                      <span className="pill wait">{item.status}</span>
-                    </td>
-                    <td>
-                      <b>{item.forklift_type}</b>
-                    </td>
-                    <td>
-                      {item.company_name} / <b>{item.user_name}</b>
-                    </td>
-                    <td>
-                      <div>{item.pickup_location}</div>
-<small className="muted">{formatDateTimeMinute(item.picked_up_at)}</small>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ padding: "6px 12px", fontSize: 12.5 }}
-                        onClick={() => openReturnModal([item])}
-                      >
-                        반납
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {!activeLogs.length && (
+                {activeGroups.map((grp) => {
+                  const item = grp.lead;
+                  const grpIds = grp.items.map((i) => i.id);
+                  const isGrpChecked = grpIds.every((id) => selectedIds.includes(id));
+                  return (
+                    <tr key={grp.groupKey}>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={isGrpChecked}
+                          onChange={() => toggleGroupSelect(grp.items)}
+                        />
+                      </td>
+                      <td>
+                        <span className="pill wait">{item.status}</span>
+                      </td>
+                      <td>
+                        <b>{grp.items.map((i) => i.forklift_type).join(", ")}</b>
+                        {grp.items.length > 1 && (
+                          <small className="muted" style={{ display: "block" }}>
+                            ({grp.items.length}대 묶음)
+                          </small>
+                        )}
+                      </td>
+                      <td>
+                        {item.company_name} / <b>{item.user_name}</b>
+                      </td>
+                      <td>
+                        <div>{item.pickup_location}</div>
+                        <small className="muted">{formatDateTimeMinute(item.picked_up_at)}</small>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: "6px 12px", fontSize: 12.5 }}
+                          onClick={() => openReturnModal(grp.items)}
+                        >
+                          반납
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!activeGroups.length && (
                   <tr>
                     <td colSpan={6} className="empty">
                       현재 반납 대기 중인 사용중 건이 없습니다.
@@ -443,7 +546,7 @@ function openConfirmModal(item: ForkliftLog) {
       {/* 2. 반납 확인 대기 목록 (반납완료 -> 확인완료) */}
       <div className="section card">
         <div style={{ marginBottom: 12 }}>
-          <h2 style={{ margin: 0 }}>반납 확인 (확인 대기 {pendingConfirmLogs.length}건)</h2>
+          <h2 style={{ margin: 0 }}>반납 확인 (확인 대기 {pendingConfirmGroups.length}건)</h2>
           <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
             반납완료된 건의 확인 버튼을 누르고 확인자 이름을 입력하면 상태가 확인완료로 변경됩니다.
           </div>
@@ -466,15 +569,23 @@ function openConfirmModal(item: ForkliftLog) {
                 </tr>
               </thead>
               <tbody>
-                {pendingConfirmLogs.map((item) => {
-                  const hasIssue = item.return_issue_status === "있음";
+                {pendingConfirmGroups.map((grp) => {
+                  const item = grp.lead;
+                  const photo = grp.items.find((i) => i.return_photo_data)?.return_photo_data || null;
+                  const issueItem = grp.items.find((i) => i.return_issue_status === "있음") || item;
+                  const hasIssue = issueItem.return_issue_status === "있음";
                   return (
-                    <tr key={item.id}>
+                    <tr key={grp.groupKey}>
                       <td>
                         <span className="pill ok">반납완료</span>
                       </td>
                       <td>
-                        <b>{item.forklift_type}</b>
+                        <b>{grp.items.map((i) => i.forklift_type).join(", ")}</b>
+                        {grp.items.length > 1 && (
+                          <small className="muted" style={{ display: "block" }}>
+                            ({grp.items.length}대 묶음)
+                          </small>
+                        )}
                       </td>
                       <td>
                         {item.company_name} / <b>{item.user_name}</b>
@@ -482,9 +593,7 @@ function openConfirmModal(item: ForkliftLog) {
                       <td>
                         <div>{item.return_location || "-"}</div>
                         <small className="muted">
-                          {item.returned_at
-                            ? new Date(item.returned_at).toLocaleString("ko-KR")
-                            : "-"}
+                          {item.returned_at ? formatDateTimeMinute(item.returned_at) : "-"}
                         </small>
                       </td>
                       <td>
@@ -495,17 +604,17 @@ function openConfirmModal(item: ForkliftLog) {
                             color: hasIssue ? "#dc2626" : "#15803d",
                           }}
                         >
-                          {item.return_issue_status || "없음"}
+                          {issueItem.return_issue_status || "없음"}
                         </span>
-                        {item.return_note && (
-                          <div style={{ fontSize: 12, marginTop: 4 }}>{item.return_note}</div>
+                        {issueItem.return_note && (
+                          <div style={{ fontSize: 12, marginTop: 4 }}>{issueItem.return_note}</div>
                         )}
                       </td>
                       <td>
-                        {item.return_photo_data ? (
+                        {photo ? (
                           <button
                             type="button"
-                            onClick={() => setPreviewPhoto(item.return_photo_data)}
+                            onClick={() => setPreviewPhoto(photo)}
                             style={{
                               padding: 0,
                               border: "none",
@@ -515,7 +624,7 @@ function openConfirmModal(item: ForkliftLog) {
                             title="사진 크게 보기"
                           >
                             <img
-                              src={item.return_photo_data}
+                              src={photo}
                               alt="반납 사진"
                               style={{
                                 width: 48,
@@ -536,7 +645,7 @@ function openConfirmModal(item: ForkliftLog) {
                           type="button"
                           className="btn"
                           style={{ padding: "6px 12px", fontSize: 12.5, background: "#0f766e" }}
-                          onClick={() => openConfirmModal(item)}
+                          onClick={() => openConfirmModal(grp.items)}
                         >
                           확인
                         </button>
@@ -544,7 +653,7 @@ function openConfirmModal(item: ForkliftLog) {
                     </tr>
                   );
                 })}
-                {!pendingConfirmLogs.length && (
+                {!pendingConfirmGroups.length && (
                   <tr>
                     <td colSpan={7} className="empty">
                       확인 대기 중인 반납완료 건이 없습니다.
@@ -604,7 +713,7 @@ function openConfirmModal(item: ForkliftLog) {
       )}
 
       {/* 1단계: 키 반납 신청 모달 */}
-      {returningTargets.length > 0 && (
+      {returnCandidates.length > 0 && (
         <div
           style={{
             position: "fixed",
@@ -629,16 +738,44 @@ function openConfirmModal(item: ForkliftLog) {
             }}
           >
             <h3 style={{ marginTop: 0 }}>
-              지게차 키 반납 {returningTargets.length > 1 ? `(${returningTargets.length}건)` : ""}
+              지게차 키 반납{" "}
+              {returnCandidates.length > 1
+                ? `(${checkedReturnIds.length}/${returnCandidates.length}대 선택)`
+                : ""}
             </h3>
-            <p className="muted" style={{ marginTop: 4, lineHeight: 1.5 }}>
-              {returningTargets.map((t, idx) => (
-                <span key={t.id}>
-                  {idx > 0 && <br />}
-                  <b>{t.forklift_type}</b> · {t.company_name} {t.user_name}님
-                </span>
-              ))}
+            <p className="muted" style={{ marginTop: 4, lineHeight: 1.5, fontSize: 13 }}>
+              {returnCandidates[0].company_name} {returnCandidates[0].user_name}님 · 수령:{" "}
+              {formatDateTimeMinute(returnCandidates[0].picked_up_at)}
             </p>
+
+            <div className="field">
+              <label>반납할 지게차 선택</label>
+              <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
+                {returnCandidates.map((cand) => {
+                  const isChecked = checkedReturnIds.includes(cand.id);
+                  return (
+                    <label
+                      key={cand.id}
+                      className="checkrow"
+                      style={{
+                        margin: 0,
+                        padding: "9px 12px",
+                        borderRadius: 8,
+                        border: isChecked ? "1.5px solid #2563eb" : "1px solid #cbd5e1",
+                        background: isChecked ? "#eff6ff" : "#fff",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleReturnCandidate(cand.id)}
+                      />
+                      <b>{cand.forklift_type}</b>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="field">
               <label>반납장소 선택</label>
@@ -736,7 +873,7 @@ function openConfirmModal(item: ForkliftLog) {
               )}
             </div>
 
-<div className="field" style={{ marginTop: 12 }}>
+            <div className="field" style={{ marginTop: 12 }}>
               <label>반납 사진 첨부 (선택 · 여러 장 가능)</label>
               <input
                 key={returnPhotoInputKey}
@@ -807,7 +944,7 @@ function openConfirmModal(item: ForkliftLog) {
               )}
             </div>
 
-<div className="field" style={{ marginTop: 12 }}>
+            <div className="field" style={{ marginTop: 12 }}>
               <label className="checkrow" style={{ margin: 0 }}>
                 <input
                   type="checkbox"
@@ -872,6 +1009,42 @@ function openConfirmModal(item: ForkliftLog) {
               )}
             </div>
 
+            {partialConfirmText && (
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: 12,
+                  borderRadius: 8,
+                  background: "#fef2f2",
+                  border: "1px solid #fca5a5",
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#b91c1c", lineHeight: 1.45 }}>
+                  {partialConfirmText}
+                </div>
+                <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{ padding: "5px 12px", fontSize: 12.5 }}
+                    disabled={savingReturn}
+                    onClick={() => setPartialConfirmText(null)}
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: "5px 12px", fontSize: 12.5, background: "#dc2626" }}
+                    disabled={savingReturn}
+                    onClick={() => confirmReturn(true)}
+                  >
+                    {savingReturn ? "처리 중..." : "예"}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {msg && (
               <p style={{ color: "#dc2626", fontSize: 13, marginTop: 8, marginBottom: 0 }}>
                 {msg}
@@ -890,7 +1063,11 @@ function openConfirmModal(item: ForkliftLog) {
                 type="button"
                 className="btn secondary"
                 disabled={savingReturn}
-                onClick={() => setReturningTargets([])}
+                onClick={() => {
+                  setReturnCandidates([]);
+                  setCheckedReturnIds([]);
+                  setPartialConfirmText(null);
+                }}
               >
                 취소
               </button>
@@ -898,12 +1075,12 @@ function openConfirmModal(item: ForkliftLog) {
                 type="button"
                 className="btn"
                 disabled={savingReturn}
-                onClick={confirmReturn}
+                onClick={() => confirmReturn(false)}
               >
                 {savingReturn
                   ? "반납 처리 중..."
-                  : returningTargets.length > 1
-                  ? `반납 (${returningTargets.length}건)`
+                  : checkedReturnIds.length > 1
+                  ? `반납 (${checkedReturnIds.length}대)`
                   : "반납"}
               </button>
             </div>
@@ -912,7 +1089,7 @@ function openConfirmModal(item: ForkliftLog) {
       )}
 
       {/* 2단계: 반납 확인 모달 */}
-      {confirmTarget && (
+      {confirmTargets.length > 0 && (
         <div
           style={{
             position: "fixed",
@@ -928,15 +1105,24 @@ function openConfirmModal(item: ForkliftLog) {
           <div className="card" style={{ maxWidth: 420, width: "100%", background: "#fff" }}>
             <h3 style={{ marginTop: 0 }}>반납 확인</h3>
             <p className="muted" style={{ marginTop: 4, lineHeight: 1.55, fontSize: 13 }}>
-              <b>{confirmTarget.forklift_type}</b> · {confirmTarget.company_name} {confirmTarget.user_name}님
+              <b>{confirmTargets.map((t) => t.forklift_type).join(", ")}</b> ·{" "}
+              {confirmTargets[0].company_name} {confirmTargets[0].user_name}님
               <br />
-              반납장소: <b>{confirmTarget.return_location || "-"}</b>
+              반납장소: <b>{confirmTargets[0].return_location || "-"}</b>
               <br />
-              특이사항: <b>{confirmTarget.return_issue_status || "없음"}</b>
-              {confirmTarget.return_note ? ` (${confirmTarget.return_note})` : ""}
+              특이사항:{" "}
+              <b>
+                {confirmTargets.find((t) => t.return_issue_status === "있음")
+                  ?.return_issue_status ||
+                  confirmTargets[0].return_issue_status ||
+                  "없음"}
+              </b>
+              {confirmTargets.find((t) => t.return_note)?.return_note
+                ? ` (${confirmTargets.find((t) => t.return_note)?.return_note})`
+                : ""}
             </p>
 
-<div className="field">
+            <div className="field">
               <label>확인자 이름</label>
               <input
                 className="input"
@@ -1034,7 +1220,7 @@ function openConfirmModal(item: ForkliftLog) {
                 className="btn secondary"
                 disabled={savingConfirm}
                 onClick={() => {
-                  setConfirmTarget(null);
+                  setConfirmTargets([]);
                   setConfirmerName("");
                   setMsg("");
                 }}
