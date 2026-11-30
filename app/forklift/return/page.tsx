@@ -4,6 +4,7 @@ import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
 
 const RETURN_LOCATIONS = [
+  "1공장 동아스틸 사무실",
   "1공장 출하사무실",
   "2공장 협력사 사무실",
   "2공장 동아스틸 사무실",
@@ -89,13 +90,14 @@ const [issueStatus, setIssueStatus] = useState<"없음" | "있음">("없음");
     if (!targets.length) return;
     setMsg("");
     setReturningTargets(targets);
-    const firstPickup = targets[0].pickup_location;
+const firstPickup = targets[0].pickup_location;
     setReturnType(
-      firstPickup === "1공장 출하사무실" ||
+      firstPickup === "1공장 동아스틸 사무실" ||
+        firstPickup === "1공장 출하사무실" ||
         firstPickup === "2공장 협력사 사무실" ||
         firstPickup === "2공장 동아스틸 사무실"
         ? firstPickup
-        : "1공장 출하사무실"
+        : "1공장 동아스틸 사무실"
     );
     setCustomReturnLocation("");
     setReturnConfirmed(false);

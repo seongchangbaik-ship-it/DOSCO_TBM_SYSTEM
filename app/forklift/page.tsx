@@ -15,6 +15,7 @@ const COMPANY_OPTIONS = [
 ] as const;
 
 const PICKUP_LOCATIONS = [
+  "1공장 동아스틸 사무실",
   "1공장 출하사무실",
   "2공장 협력사 사무실",
   "2공장 동아스틸 사무실",
