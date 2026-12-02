@@ -74,6 +74,8 @@ export default function ForkliftStatusPage() {
     "전체" | "사용중" | "반납완료" | "확인완료"
   >("전체");
   const [page, setPage] = useState(1);
+  // key: dateKey, value: true면 펼침 / false 또는 undefined면 접힘
+  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
   const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string>("");
   const [msg, setMsg] = useState("");
@@ -94,10 +96,19 @@ export default function ForkliftStatusPage() {
       setMsg("현황 조회 오류: " + error.message);
     } else {
       setMsg("");
-      setLogs(data || []);
+      const nextLogs = data || [];
+      setLogs(nextLogs);
       const now = new Date();
       setLastUpdated(`${pad2(now.getHours())}:${pad2(now.getMinutes())}`);
-      if (!silent) setPage(1);
+      if (!silent) {
+        setPage(1);
+        const buckets = groupByLatestDate(nextLogs);
+        if (buckets[0]) {
+          setExpandedMap({ [buckets[0].dateKey]: true });
+        } else {
+          setExpandedMap({});
+        }
+      }
     }
     if (!silent) setLoading(false);
   }
@@ -127,10 +138,6 @@ export default function ForkliftStatusPage() {
     };
   }, []);
 
-  useEffect(() => {
-    setPage(1);
-  }, [filterStatus]);
-
   function countAbnormal(checklist: Record<string, any>) {
     if (!checklist) return 0;
     return Object.entries(checklist)
@@ -158,6 +165,37 @@ export default function ForkliftStatusPage() {
     safePage * PAGE_SIZE
   );
 
+  function handleSelectFilter(st: "전체" | "사용중" | "반납완료" | "확인완료") {
+    setFilterStatus(st);
+    setPage(1);
+    const nextFiltered = logs.filter((item) => {
+      if (st === "전체") return true;
+      if (st === "사용중") return item.status === "사용중";
+      if (st === "반납완료") return isReturnedOnly(item.status);
+      if (st === "확인완료") return isConfirmDone(item.status);
+      return true;
+    });
+    const nextBuckets = groupByLatestDate(nextFiltered);
+    setExpandedMap(nextBuckets[0] ? { [nextBuckets[0].dateKey]: true } : {});
+  }
+
+  function handleChangePage(nextPage: number) {
+    const clamped = Math.min(Math.max(1, nextPage), totalPages);
+    setPage(clamped);
+    const slice = dateBuckets.slice(
+      (clamped - 1) * PAGE_SIZE,
+      clamped * PAGE_SIZE
+    );
+    setExpandedMap(slice[0] ? { [slice[0].dateKey]: true } : {});
+  }
+
+  function toggleDateExpand(dateKey: string) {
+    setExpandedMap((prev) => ({
+      ...prev,
+      [dateKey]: !prev[dateKey],
+    }));
+  }
+
   const activeCount = logs.filter((l) => l.status === "사용중").length;
   const returnedCount = logs.filter((l) => isReturnedOnly(l.status)).length;
   const confirmDoneCount = logs.filter((l) => isConfirmDone(l.status)).length;
@@ -168,7 +206,7 @@ export default function ForkliftStatusPage() {
         <div>
           <h1>지게차 사용 현황</h1>
           <div className="muted">
-            일자별·지게차별 수령·반납·확인 현황 (최신순 · 일자 5개 단위 페이지)
+            일자별·지게차별 수령·반납·확인 현황 (최신일 펼침 · 나머지 접힘 · 일자 5개 단위)
             {lastUpdated ? ` · 최종 갱신: ${lastUpdated}` : ""}
           </div>
         </div>
@@ -210,291 +248,346 @@ export default function ForkliftStatusPage() {
         </div>
       )}
 
-      <div className="section" style={{ display: "flex", justifyContent: "flex-end", gap: 6, flexWrap: "wrap" }}>
-        {(["전체", "사용중", "반납완료", "확인완료"] as const).map((st) => (
-          <button
-            key={st}
-            type="button"
-            className="btn secondary"
-            style={{
-              background: filterStatus === st ? "#dbeafe" : "#fff",
-              fontWeight: filterStatus === st ? "bold" : "normal",
-            }}
-            onClick={() => setFilterStatus(st)}
-          >
-            {st}
-          </button>
-        ))}
-      </div>
-
-      {loading ? (
-        <div className="card section">
-          <div className="empty">불러오는 중...</div>
-        </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {pagedBuckets.map((bucket) => {
-            const knownSubgroups = FORKLIFT_SUBGROUPS.map((subName) => ({
-              subName,
-              items: bucket.items.filter((i) => i.forklift_type === subName),
-            })).filter((g) => g.items.length > 0);
-
-            const extraItems = bucket.items.filter(
-              (i) =>
-                !FORKLIFT_SUBGROUPS.includes(
-                  i.forklift_type as (typeof FORKLIFT_SUBGROUPS)[number]
-                )
-            );
-            const subgroups =
-              extraItems.length > 0
-                ? [...knownSubgroups, { subName: "기타 지게차", items: extraItems }]
-                : knownSubgroups;
-
-            return (
-              <div
-                key={bucket.dateKey}
-                style={{
-                  border: "1px solid #cbd5e1",
-                  borderRadius: 10,
-                  padding: 12,
-                  background: "#f8fafc",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    marginBottom: 10,
-                    paddingBottom: 6,
-                    borderBottom: "1px solid #e2e8f0",
-                  }}
-                >
-                  <b style={{ fontSize: 14.5, color: "#0f172a" }}>{bucket.dateKey}</b>
-                  <span className="muted" style={{ fontSize: 12.5 }}>
-                    총 {bucket.items.length}건
-                  </span>
-                </div>
-
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                  {subgroups.map((sub) => (
-                    <div
-                      key={sub.subName}
-                      style={{
-                        background: "#fff",
-                        border: "1px solid #e2e8f0",
-                        borderRadius: 8,
-                        padding: 10,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          marginBottom: 6,
-                        }}
-                      >
-                        <span style={{ fontWeight: 700, fontSize: 13.5, color: "#1e3a8a" }}>
-                          {sub.subName}
-                        </span>
-                        <span className="muted" style={{ fontSize: 12 }}>
-                          {sub.items.length}건
-                        </span>
-                      </div>
-
-                      <div className="tablewrap">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>상태</th>
-                              <th>소속 / 사용자</th>
-                              <th>자격</th>
-                              <th>수령장소 / 수령일시</th>
-                              <th>반납장소 / 반납일시</th>
-                              <th>특이사항</th>
-                              <th>반납사진</th>
-                              <th>점검</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {sub.items.map((item) => {
-                              const abnCnt = countAbnormal(item.checklist);
-                              const isActive = item.status === "사용중";
-                              const isDone = isConfirmDone(item.status);
-                              const isReturned =
-                                !isActive && (isDone || isReturnedOnly(item.status));
-                              const displayStatus = isDone
-                                ? "확인완료"
-                                : isReturnedOnly(item.status)
-                                ? "반납완료"
-                                : item.status;
-                              const hasIssue = item.return_issue_status === "있음";
-
-                              return (
-                                <tr key={item.id}>
-                                  <td>
-                                    <span
-                                      className={`pill ${isActive ? "wait" : "ok"}`}
-                                      style={
-                                        isDone
-                                          ? {
-                                              background: "#dcfce7",
-                                              color: "#15803d",
-                                              fontWeight: 700,
-                                            }
-                                          : undefined
-                                      }
-                                    >
-                                      {displayStatus}
-                                    </span>
-                                  </td>
-                                  <td>
-                                    {item.company_name} / <b>{item.user_name}</b>
-                                  </td>
-                                  <td>{item.has_license}</td>
-                                  <td>
-                                    <div>{item.pickup_location}</div>
-                                    <small className="muted">
-                                      {formatDateTimeMinute(item.picked_up_at)}
-                                    </small>
-                                  </td>
-                                  <td>
-                                    {isReturned ? (
-                                      <>
-                                        <div>{item.return_location || "-"}</div>
-                                        <small className="muted">
-                                          {item.returned_at
-                                            ? formatDateTimeMinute(item.returned_at)
-                                            : "-"}
-                                        </small>
-                                      </>
-                                    ) : (
-                                      <span className="muted">미반납</span>
-                                    )}
-                                  </td>
-                                  <td>
-                                    {isReturned ? (
-                                      <div>
-                                        <span
-                                          className="pill"
-                                          style={{
-                                            background: hasIssue ? "#fee2e2" : "#dcfce7",
-                                            color: hasIssue ? "#dc2626" : "#15803d",
-                                          }}
-                                        >
-                                          {item.return_issue_status || "없음"}
-                                        </span>
-                                        {item.return_note && (
-                                          <div style={{ fontSize: 12, marginTop: 4 }}>
-                                            {item.return_note}
-                                          </div>
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <span className="muted">-</span>
-                                    )}
-                                  </td>
-                                  <td>
-                                    {item.return_photo_data ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => setPreviewPhoto(item.return_photo_data)}
-                                        style={{
-                                          padding: 0,
-                                          border: "none",
-                                          background: "transparent",
-                                          cursor: "pointer",
-                                        }}
-                                        title="사진 크게 보기"
-                                      >
-                                        <img
-                                          src={item.return_photo_data}
-                                          alt="반납 사진"
-                                          style={{
-                                            width: 44,
-                                            height: 44,
-                                            objectFit: "cover",
-                                            borderRadius: 6,
-                                            border: "1px solid #cbd5e1",
-                                            display: "block",
-                                          }}
-                                        />
-                                      </button>
-                                    ) : (
-                                      <span className="muted">-</span>
-                                    )}
-                                  </td>
-                                  <td>
-                                    {abnCnt > 0 ? (
-                                      <span
-                                        className="pill"
-                                        style={{ background: "#fee2e2", color: "#dc2626" }}
-                                      >
-                                        부적정 {abnCnt}건
-                                      </span>
-                                    ) : (
-                                      <span className="pill ok">양호</span>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {dateBuckets.length > 0 && (
+      <div className="section card">
         <div
           style={{
             display: "flex",
-            justifyContent: "center",
+            justifyContent: "space-between",
             alignItems: "center",
-            gap: 6,
-            marginTop: 16,
             flexWrap: "wrap",
+            gap: 8,
+            marginBottom: 14,
           }}
         >
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={safePage <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          <h2 style={{ margin: 0 }}>
+            일자별 사용 / 반납 현황 ({dateBuckets.length}일)
+          </h2>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {(["전체", "사용중", "반납완료", "확인완료"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                className="btn secondary"
+                style={{
+                  background: filterStatus === st ? "#dbeafe" : undefined,
+                  fontWeight: filterStatus === st ? "bold" : "normal",
+                }}
+                onClick={() => handleSelectFilter(st)}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="empty">불러오는 중...</div>
+        ) : pagedBuckets.length === 0 ? (
+          <div className="empty">표시할 지게차 사용 기록이 없습니다.</div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {pagedBuckets.map((bucket) => {
+              const isExpanded = !!expandedMap[bucket.dateKey];
+
+              const knownSubgroups = FORKLIFT_SUBGROUPS.map((subName) => ({
+                subName,
+                items: bucket.items.filter((i) => i.forklift_type === subName),
+              })).filter((g) => g.items.length > 0);
+
+              const extraItems = bucket.items.filter(
+                (i) =>
+                  !FORKLIFT_SUBGROUPS.includes(
+                    i.forklift_type as (typeof FORKLIFT_SUBGROUPS)[number]
+                  )
+              );
+              const subgroups =
+                extraItems.length > 0
+                  ? [...knownSubgroups, { subName: "기타 지게차", items: extraItems }]
+                  : knownSubgroups;
+
+              return (
+                <div
+                  key={bucket.dateKey}
+                  style={{
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 10,
+                    padding: 12,
+                    background: "#f8fafc",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                      paddingBottom: isExpanded ? 10 : 0,
+                      borderBottom: isExpanded ? "1px solid #e2e8f0" : "none",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <b style={{ fontSize: 14.5, color: "#0f172a" }}>{bucket.dateKey}</b>
+                      <span className="muted" style={{ fontSize: 12.5 }}>
+                        총 {bucket.items.length}건
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => toggleDateExpand(bucket.dateKey)}
+                      style={{
+                        padding: "5px 12px",
+                        fontSize: 12.5,
+                        fontWeight: 700,
+                        background: isExpanded ? "#e2e8f0" : "#dbeafe",
+                        color: "#0f172a",
+                      }}
+                    >
+                      {isExpanded ? "접기 ▲" : "펼쳐보기 ▼"}
+                    </button>
+                  </div>
+
+                  {isExpanded && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 12,
+                        marginTop: 10,
+                      }}
+                    >
+                      {subgroups.map((sub) => (
+                        <div
+                          key={sub.subName}
+                          style={{
+                            background: "#fff",
+                            border: "1px solid #e2e8f0",
+                            borderRadius: 8,
+                            padding: 10,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              marginBottom: 6,
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontWeight: 700,
+                                fontSize: 13.5,
+                                color: "#1e3a8a",
+                              }}
+                            >
+                              {sub.subName}
+                            </span>
+                            <span className="muted" style={{ fontSize: 12 }}>
+                              {sub.items.length}건
+                            </span>
+                          </div>
+
+                          <div className="tablewrap">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>상태</th>
+                                  <th>소속 / 사용자</th>
+                                  <th>자격</th>
+                                  <th>수령장소 / 수령일시</th>
+                                  <th>반납장소 / 반납일시</th>
+                                  <th>특이사항</th>
+                                  <th>반납사진</th>
+                                  <th>점검</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {sub.items.map((item) => {
+                                  const abnCnt = countAbnormal(item.checklist);
+                                  const isActive = item.status === "사용중";
+                                  const isDone = isConfirmDone(item.status);
+                                  const isReturned =
+                                    !isActive && (isDone || isReturnedOnly(item.status));
+                                  const displayStatus = isDone
+                                    ? "확인완료"
+                                    : isReturnedOnly(item.status)
+                                    ? "반납완료"
+                                    : item.status;
+                                  const hasIssue = item.return_issue_status === "있음";
+
+                                  return (
+                                    <tr key={item.id}>
+                                      <td>
+                                        <span
+                                          className={`pill ${isActive ? "wait" : "ok"}`}
+                                          style={
+                                            isDone
+                                              ? {
+                                                  background: "#dcfce7",
+                                                  color: "#15803d",
+                                                  fontWeight: 700,
+                                                }
+                                              : undefined
+                                          }
+                                        >
+                                          {displayStatus}
+                                        </span>
+                                      </td>
+                                      <td>
+                                        {item.company_name} / <b>{item.user_name}</b>
+                                      </td>
+                                      <td>{item.has_license}</td>
+                                      <td>
+                                        <div>{item.pickup_location}</div>
+                                        <small className="muted">
+                                          {formatDateTimeMinute(item.picked_up_at)}
+                                        </small>
+                                      </td>
+                                      <td>
+                                        {isReturned ? (
+                                          <>
+                                            <div>{item.return_location || "-"}</div>
+                                            <small className="muted">
+                                              {item.returned_at
+                                                ? formatDateTimeMinute(item.returned_at)
+                                                : "-"}
+                                            </small>
+                                          </>
+                                        ) : (
+                                          <span className="muted">미반납</span>
+                                        )}
+                                      </td>
+                                      <td>
+                                        {isReturned ? (
+                                          <div>
+                                            <span
+                                              className="pill"
+                                              style={{
+                                                background: hasIssue ? "#fee2e2" : "#dcfce7",
+                                                color: hasIssue ? "#dc2626" : "#15803d",
+                                              }}
+                                            >
+                                              {item.return_issue_status || "없음"}
+                                            </span>
+                                            {item.return_note && (
+                                              <div style={{ fontSize: 12, marginTop: 4 }}>
+                                                {item.return_note}
+                                              </div>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <span className="muted">-</span>
+                                        )}
+                                      </td>
+                                      <td>
+                                        {item.return_photo_data ? (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setPreviewPhoto(item.return_photo_data)
+                                            }
+                                            style={{
+                                              padding: 0,
+                                              border: "none",
+                                              background: "transparent",
+                                              cursor: "pointer",
+                                            }}
+                                            title="사진 크게 보기"
+                                          >
+                                            <img
+                                              src={item.return_photo_data}
+                                              alt="반납 사진"
+                                              style={{
+                                                width: 44,
+                                                height: 44,
+                                                objectFit: "cover",
+                                                borderRadius: 6,
+                                                border: "1px solid #cbd5e1",
+                                                display: "block",
+                                              }}
+                                            />
+                                          </button>
+                                        ) : (
+                                          <span className="muted">-</span>
+                                        )}
+                                      </td>
+                                      <td>
+                                        {abnCnt > 0 ? (
+                                          <span
+                                            className="pill"
+                                            style={{
+                                              background: "#fee2e2",
+                                              color: "#dc2626",
+                                            }}
+                                          >
+                                            부적정 {abnCnt}건
+                                          </span>
+                                        ) : (
+                                          <span className="pill ok">양호</span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {dateBuckets.length > 0 && (
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              gap: 6,
+              marginTop: 16,
+              flexWrap: "wrap",
+            }}
           >
-            이전
-          </button>
-          {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((num) => (
             <button
-              key={num}
               type="button"
               className="btn secondary"
-              style={{
-                background: safePage === num ? "#dbeafe" : undefined,
-                fontWeight: safePage === num ? 700 : 400,
-              }}
-              onClick={() => setPage(num)}
+              disabled={safePage <= 1}
+              onClick={() => handleChangePage(safePage - 1)}
             >
-              {num}
+              이전
             </button>
-          ))}
-          <button
-            type="button"
-            className="btn secondary"
-            disabled={safePage >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-          >
-            다음
-          </button>
-        </div>
-      )}
+            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((num) => (
+              <button
+                key={num}
+                type="button"
+                className="btn secondary"
+                style={{
+                  background: safePage === num ? "#dbeafe" : undefined,
+                  fontWeight: safePage === num ? 700 : 400,
+                }}
+                onClick={() => handleChangePage(num)}
+              >
+                {num}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={safePage >= totalPages}
+              onClick={() => handleChangePage(safePage + 1)}
+            >
+              다음
+            </button>
+          </div>
+        )}
+      </div>
 
       {previewPhoto && (
         <div
