@@ -1,561 +1,616 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
 
-const FORKLIFT_SUBGROUPS = ["1공장 7톤", "1공장 14톤", "2공장 7톤"] as const;
-const PAGE_SIZE = 5;
+const FORKLIFT_TYPES = ["1공장 7톤", "1공장 14톤", "2공장 7톤"] as const;
 
-type ForkliftLog = {
-  id: string;
-  forklift_type: string;
-  company_name: string;
-  user_name: string;
-  has_license: string;
-  pickup_location: string;
-  checklist: Record<string, any>;
-  status: string;
-  picked_up_at: string;
-  returned_at: string | null;
-  return_location: string | null;
-  return_issue_status: string | null;
-  return_note: string | null;
-  return_photo_data: string | null;
-};
+const PICKUP_LOCATIONS = [
+  "1공장 동아스틸 사무실",
+  "1공장 출하사무실",
+  "2공장 협력사 사무실",
+  "2공장 동아스틸 사무실",
+  "기타장소",
+] as const;
 
-type DateBucket = {
-  dateKey: string;
-  items: ForkliftLog[];
-};
+const COMPANIES = [
+  "동아스틸",
+  "다인스틸",
+  "나로스틸",
+  "세현스틸",
+  "에스로지스",
+  "기타협력사",
+] as const;
+
+const CHECKLIST_ITEMS: { key: string; label: string }[] = [
+  { key: "1", label: "마스트·포크·체인 상태 및 유압유 누유 이상 유무" },
+  { key: "2", label: "제동장치(브레이크)·주차브레이크·조향장치 작동 상태" },
+  { key: "3", label: "전조등·후미등·경광등·후진경보기·백미러 작동 상태" },
+  { key: "4", label: "타이어 마모·손상·공기압 및 휠볼트 체결 상태" },
+  { key: "5", label: "운전석·안전벨트·헤드가드·사다리/발판 안전 상태" },
+  { key: "6", label: "작업반경 내 출입통제·신호수 배치 및 개인보호구 착용" },
+];
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function formatDateTimeMinute(v?: string | null): string {
-  if (!v) return "-";
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return String(v);
-  return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}. ${pad2(
-    d.getHours()
-  )}:${pad2(d.getMinutes())}`;
-}
-
-function getDateKey(v?: string | null): string {
-  if (!v) return "0000-00-00";
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return "0000-00-00";
+function getNowDateYmd(): string {
+  const d = new Date();
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
-function groupByLatestDate(list: ForkliftLog[]): DateBucket[] {
-  const sorted = [...list].sort(
-    (a, b) => new Date(b.picked_up_at).getTime() - new Date(a.picked_up_at).getTime()
-  );
-  const map = new Map<string, ForkliftLog[]>();
-  for (const item of sorted) {
-    const dk = getDateKey(item.picked_up_at);
-    const bucket = map.get(dk);
-    if (bucket) bucket.push(item);
-    else map.set(dk, [item]);
-  }
-  return Array.from(map.entries())
-    .sort(([dateA], [dateB]) => dateB.localeCompare(dateA))
-    .map(([dateKey, items]) => ({
-      dateKey: dateKey === "0000-00-00" ? "날짜 미상" : dateKey,
-      items,
-    }));
+function getNowHour(): string {
+  return pad2(new Date().getHours());
 }
 
-export default function ForkliftStatusPage() {
-  const [logs, setLogs] = useState<ForkliftLog[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [filterStatus, setFilterStatus] = useState<
-    "전체" | "사용중" | "반납완료" | "확인완료"
-  >("전체");
-  const [page, setPage] = useState(1);
-  const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<string>("");
-  const [msg, setMsg] = useState("");
+function getNowMinute(): string {
+  return pad2(new Date().getMinutes());
+}
 
-  async function loadLogs(silent = false) {
+function buildIsoFromParts(dateYmd: string, hour: string, minute: string): string {
+  const [y, m, d] = dateYmd.split("-").map(Number);
+  if (!y || !m || !d) return new Date().toISOString();
+  return new Date(
+    y,
+    m - 1,
+    d,
+    Number(hour) || 0,
+    Number(minute) || 0,
+    0,
+    0
+  ).toISOString();
+}
+
+export default function ForkliftApplyPage() {
+  const [forkliftType, setForkliftType] = useState<string>("1공장 7톤");
+  const [companyName, setCompanyName] = useState<string>("에스로지스");
+  const [userName, setUserName] = useState<string>("");
+  const [hasLicense, setHasLicense] = useState<string>("유");
+
+  const [pickupLocationType, setPickupLocationType] = useState<string>(
+    "1공장 동아스틸 사무실"
+  );
+  const [customPickupLocation, setCustomPickupLocation] = useState<string>("");
+
+  const [manualPickupTime, setManualPickupTime] = useState<boolean>(false);
+  const [pickupDate, setPickupDate] = useState<string>(() => getNowDateYmd());
+  const [pickupHour, setPickupHour] = useState<string>(() => getNowHour());
+  const [pickupMinute, setPickupMinute] = useState<string>(() => getNowMinute());
+
+  const [checklist, setChecklist] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const item of CHECKLIST_ITEMS) {
+      init[item.key] = "적정 ○";
+    }
+    return init;
+  });
+  const [abnormalNote, setAbnormalNote] = useState<string>("");
+
+  const [signatureData, setSignatureData] = useState<string>("");
+  const [hasDrawn, setHasDrawn] = useState<boolean>(false);
+  const [isDrawing, setIsDrawing] = useState<boolean>(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [submittedRecord, setSubmittedRecord] = useState<{
+    id: string;
+    forklift_type: string;
+    user_name: string;
+    pickup_location: string;
+    picked_up_at: string;
+  } | null>(null);
+  const [msg, setMsg] = useState<string>("");
+
+  useEffect(() => {
+    if (!manualPickupTime) {
+      setPickupDate(getNowDateYmd());
+      setPickupHour(getNowHour());
+      setPickupMinute(getNowMinute());
+    }
+  }, [manualPickupTime]);
+
+  function getCoords(
+    e: React.MouseEvent | React.TouchEvent,
+    canvas: HTMLCanvasElement
+  ) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    if ("touches" in e && e.touches.length > 0) {
+      return {
+        x: (e.touches[0].clientX - rect.left) * scaleX,
+        y: (e.touches[0].clientY - rect.top) * scaleY,
+      };
+    }
+    const me = e as React.MouseEvent;
+    return {
+      x: (me.clientX - rect.left) * scaleX,
+      y: (me.clientY - rect.top) * scaleY,
+    };
+  }
+
+  function startDrawing(e: React.MouseEvent | React.TouchEvent) {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const { x, y } = getCoords(e, canvas);
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    setIsDrawing(true);
+    setHasDrawn(true);
+  }
+
+  function draw(e: React.MouseEvent | React.TouchEvent) {
+    if (!isDrawing || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const { x, y } = getCoords(e, canvas);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  }
+
+  function stopDrawing() {
+    if (!isDrawing) return;
+    setIsDrawing(false);
+    if (canvasRef.current && hasDrawn) {
+      setSignatureData(canvasRef.current.toDataURL("image/png"));
+    }
+  }
+
+  function clearSignature() {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (canvas && ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    setHasDrawn(false);
+    setSignatureData("");
+  }
+
+  function setCheckValue(key: string, val: string) {
+    setChecklist((prev) => ({
+      ...prev,
+      [key]: val,
+    }));
+  }
+
+  const abnormalCount = Object.values(checklist).filter(
+    (v) => v === "부적정 △"
+  ).length;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (submitting) return;
+    setMsg("");
+
     if (!configured) {
-      setLoading(false);
+      setMsg("Supabase 환경변수가 설정되지 않았습니다.");
       return;
     }
-    if (!silent) setLoading(true);
-    const { data, error } = await supabase
-      .from("forklift_logs")
-      .select("*")
-      .order("picked_up_at", { ascending: false })
-      .limit(300);
-
-    if (error) {
-      setMsg("현황 조회 오류: " + error.message);
-    } else {
-      setMsg("");
-      setLogs(data || []);
-      const now = new Date();
-      setLastUpdated(`${pad2(now.getHours())}:${pad2(now.getMinutes())}`);
-      if (!silent) setPage(1);
+    if (!userName.trim()) {
+      setMsg("사용자 성명을 입력해 주세요.");
+      return;
     }
-    if (!silent) setLoading(false);
+    const finalPickupLocation =
+      pickupLocationType === "기타장소"
+        ? customPickupLocation.trim()
+        : pickupLocationType;
+    if (!finalPickupLocation) {
+      setMsg("키 수령 장소를 선택하거나 기타장소를 입력해 주세요.");
+      return;
+    }
+    if (abnormalCount > 0 && !abnormalNote.trim()) {
+      setMsg("점검 항목 중 '부적정 △'가 있습니다. 조치 또는 특이사항을 입력해 주세요.");
+      return;
+    }
+
+    const sigToSave =
+      signatureData ||
+      (hasDrawn && canvasRef.current ? canvasRef.current.toDataURL("image/png") : "");
+    if (!sigToSave) {
+      setMsg("수령자 서명을 입력해 주세요.");
+      return;
+    }
+
+    const pickedUpIso = manualPickupTime
+      ? buildIsoFromParts(pickupDate, pickupHour, pickupMinute)
+      : buildIsoFromParts(getNowDateYmd(), getNowHour(), getNowMinute());
+
+    setSubmitting(true);
+    try {
+      const { data, error } = await supabase
+        .from("forklift_logs")
+        .insert({
+          forklift_type: forkliftType,
+          company_name: companyName,
+          user_name: userName.trim(),
+          has_license: hasLicense,
+          pickup_location: finalPickupLocation,
+          picked_up_at: pickedUpIso,
+          checklist: {
+            ...checklist,
+            note: abnormalNote.trim() || null,
+          },
+          signature_data: sigToSave,
+          status: "사용중",
+        })
+        .select("id, forklift_type, user_name, pickup_location, picked_up_at")
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || "저장 실패");
+      }
+
+      setSubmittedRecord(data);
+    } catch (err: any) {
+      setMsg("신청 저장 오류: " + (err?.message || "알 수 없는 오류"));
+    } finally {
+      setSubmitting(false);
+    }
   }
 
-  useEffect(() => {
-    loadLogs(false);
-    if (!configured) return;
-
-    const channel = supabase
-      .channel("forklift-logs-realtime")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "forklift_logs" },
-        () => {
-          loadLogs(true);
-        }
-      )
-      .subscribe();
-
-    const timer = setInterval(() => {
-      loadLogs(true);
-    }, 10000);
-
-    return () => {
-      clearInterval(timer);
-      supabase.removeChannel(channel);
-    };
-  }, []);
-
-  useEffect(() => {
-    setPage(1);
-  }, [filterStatus]);
-
-  function countAbnormal(checklist: Record<string, any>) {
-    if (!checklist) return 0;
-    return Object.entries(checklist)
-      .filter(([key]) => ["1", "2", "3", "4", "5", "6"].includes(key))
-      .filter(([, val]) => val === "부적정 △").length;
+  function resetFormForNew() {
+    setSubmittedRecord(null);
+    setUserName("");
+    setCustomPickupLocation("");
+    setAbnormalNote("");
+    setManualPickupTime(false);
+    setPickupDate(getNowDateYmd());
+    setPickupHour(getNowHour());
+    setPickupMinute(getNowMinute());
+    const init: Record<string, string> = {};
+    for (const item of CHECKLIST_ITEMS) {
+      init[item.key] = "적정 ○";
+    }
+    setChecklist(init);
+    clearSignature();
+    setMsg("");
   }
 
-  const isReturnedOnly = (status: string) =>
-    status === "반납완료" || status === "반납확인";
-  const isConfirmDone = (status: string) => status === "확인완료";
-
-  const filteredLogs = logs.filter((item) => {
-    if (filterStatus === "전체") return true;
-    if (filterStatus === "사용중") return item.status === "사용중";
-    if (filterStatus === "반납완료") return isReturnedOnly(item.status);
-    if (filterStatus === "확인완료") return isConfirmDone(item.status);
-    return true;
-  });
-
-  const dateBuckets = groupByLatestDate(filteredLogs);
-  const totalPages = Math.max(1, Math.ceil(dateBuckets.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pagedBuckets = dateBuckets.slice(
-    (safePage - 1) * PAGE_SIZE,
-    safePage * PAGE_SIZE
-  );
-
-  const activeCount = logs.filter((l) => l.status === "사용중").length;
-  const returnedCount = logs.filter((l) => isReturnedOnly(l.status)).length;
-  const confirmDoneCount = logs.filter((l) => isConfirmDone(l.status)).length;
+  if (submittedRecord) {
+    return (
+      <main className="shell">
+        <div className="card" style={{ maxWidth: 560, margin: "24px auto", textAlign: "center" }}>
+          <div className="pill ok" style={{ marginBottom: 10 }}>
+            키 수령 및 사용 신청 완료
+          </div>
+          <h2 style={{ margin: "8px 0" }}>지게차 사용 신청이 등록되었습니다.</h2>
+          <p className="muted" style={{ fontSize: 13.5 }}>
+            차량: <b>{submittedRecord.forklift_type}</b> · 사용자:{" "}
+            <b>{submittedRecord.user_name}</b>
+            <br />
+            수령장소: <b>{submittedRecord.pickup_location}</b>
+          </p>
+          <div style={{ display: "flex", gap: 8, marginTop: 18, justifyContent: "center", flexWrap: "wrap" }}>
+            <button type="button" className="btn secondary" onClick={resetFormForNew}>
+              추가 신청하기
+            </button>
+            <Link href="/forklift/status" className="btn">
+              지게차 사용 현황 보기
+            </Link>
+            <Link href="/forklift/return" className="btn secondary">
+              키 반납 화면
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="shell">
       <div className="pagehead">
         <div>
-          <h1>지게차 사용 현황</h1>
+          <h1>지게차 키 수령 및 사용 신청</h1>
           <div className="muted">
-            일자별·지게차별 수령·반납·확인 현황 (최신순 · 일자 5개 단위 페이지)
-            {lastUpdated ? ` · 최종 갱신: ${lastUpdated}` : ""}
+            작업 전 안전점검 체크리스트 작성 후 지게차 키를 수령해 주세요.
           </div>
         </div>
-        <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <Link href="/forklift-main" className="btn secondary">
             ← 지게차 메뉴
           </Link>
-          <Link href="/forklift/return" className="btn">
-            키 반납 신청 및 확인
+          <Link href="/forklift/status" className="btn secondary">
+            사용 현황
           </Link>
-          <button
-            type="button"
-            className="btn secondary"
-            onClick={() => loadLogs(false)}
-          >
-            새로고침
-          </button>
+          <Link href="/forklift/return" className="btn">
+            키 반납 신청
+          </Link>
         </div>
       </div>
 
-      <div className="grid section">
-        <div className="card">
-          <div className="muted">사용중</div>
-          <div className="metric">{activeCount}</div>
-        </div>
-        <div className="card">
-          <div className="muted">반납완료</div>
-          <div className="metric">{returnedCount}</div>
-        </div>
-        <div className="card">
-          <div className="muted">확인완료</div>
-          <div className="metric green">{confirmDoneCount}</div>
-        </div>
-      </div>
+      <form onSubmit={handleSubmit}>
+        <div className="card section">
+          <h2 style={{ marginTop: 0 }}>1. 지게차 및 사용자 정보</h2>
 
-      {msg && (
-        <div className="card section" style={{ padding: 12 }}>
-          <p style={{ margin: 0, fontSize: 13.5, fontWeight: 600 }}>{msg}</p>
-        </div>
-      )}
+          <div className="field">
+            <label>지게차 선택</label>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
+              {FORKLIFT_TYPES.map((ft) => {
+                const active = forkliftType === ft;
+                return (
+                  <button
+                    key={ft}
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => setForkliftType(ft)}
+                    style={{
+                      background: active ? "#1e3a8a" : "#fff",
+                      color: active ? "#fff" : "#0f172a",
+                      borderColor: active ? "#1e3a8a" : "#cbd5e1",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {ft}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-      <div className="section card">
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 8,
-            marginBottom: 14,
-          }}
-        >
-          <h2 style={{ margin: 0 }}>
-            일자별 사용 / 반납 현황 ({dateBuckets.length}일)
-          </h2>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {(["전체", "사용중", "반납완료", "확인완료"] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                className="btn secondary"
-                style={{
-                  background: filterStatus === st ? "#dbeafe" : undefined,
-                  fontWeight: filterStatus === st ? "bold" : "normal",
-                }}
-                onClick={() => setFilterStatus(st)}
-              >
-                {st}
-              </button>
-            ))}
+          <div className="field">
+            <label>소속 회사</label>
+            <select
+              className="input"
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+            >
+              {COMPANIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label>사용자 성명</label>
+            <input
+              className="input"
+              value={userName}
+              onChange={(e) => setUserName(e.target.value)}
+              placeholder="성명 입력"
+            />
+          </div>
+
+          <div className="field">
+            <label>운전면허 / 건설기계조종사면허 유무</label>
+            <div style={{ display: "flex", gap: 16, marginTop: 6 }}>
+              {["유", "무"].map((opt) => (
+                <label key={opt} className="checkrow" style={{ margin: 0 }}>
+                  <input
+                    type="radio"
+                    name="hasLicense"
+                    checked={hasLicense === opt}
+                    onChange={() => setHasLicense(opt)}
+                  />
+                  <span>{opt}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="field">
+            <label>키 수령 장소</label>
+            <select
+              className="input"
+              value={pickupLocationType}
+              onChange={(e) => setPickupLocationType(e.target.value)}
+            >
+              {PICKUP_LOCATIONS.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+            {pickupLocationType === "기타장소" && (
+              <input
+                className="input"
+                style={{ marginTop: 8 }}
+                value={customPickupLocation}
+                onChange={(e) => setCustomPickupLocation(e.target.value)}
+                placeholder="기타 수령 장소를 입력해 주세요"
+              />
+            )}
+          </div>
+
+          <div className="field">
+            <label className="checkrow" style={{ margin: 0 }}>
+              <input
+                type="checkbox"
+                checked={manualPickupTime}
+                onChange={(e) => setManualPickupTime(e.target.checked)}
+              />
+              <span>수령 일시 직접 입력(기본: 현재 시각 자동 기록)</span>
+            </label>
+            {manualPickupTime && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                <input
+                  type="date"
+                  className="input"
+                  style={{ width: "auto" }}
+                  value={pickupDate}
+                  onChange={(e) => setPickupDate(e.target.value)}
+                />
+                <select
+                  className="input"
+                  style={{ width: "auto" }}
+                  value={pickupHour}
+                  onChange={(e) => setPickupHour(e.target.value)}
+                >
+                  {Array.from({ length: 24 }, (_, h) => pad2(h)).map((h) => (
+                    <option key={h} value={h}>
+                      {h}시
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="input"
+                  style={{ width: "auto" }}
+                  value={pickupMinute}
+                  onChange={(e) => setPickupMinute(e.target.value)}
+                >
+                  {Array.from({ length: 60 }, (_, m) => pad2(m)).map((m) => (
+                    <option key={m} value={m}>
+                      {m}분
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </div>
 
-        {loading ? (
-          <div className="empty">불러오는 중...</div>
-        ) : pagedBuckets.length === 0 ? (
-          <div className="empty">표시할 지게차 사용 기록이 없습니다.</div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {pagedBuckets.map((bucket) => {
-              const knownSubgroups = FORKLIFT_SUBGROUPS.map((subName) => ({
-                subName,
-                items: bucket.items.filter((i) => i.forklift_type === subName),
-              })).filter((g) => g.items.length > 0);
+        <div className="card section">
+          <div className="row between" style={{ marginBottom: 10 }}>
+            <h2 style={{ margin: 0 }}>2. 작업 전 안전점검 체크리스트</h2>
+            <span
+              className="pill"
+              style={{
+                background: abnormalCount > 0 ? "#fee2e2" : "#dcfce7",
+                color: abnormalCount > 0 ? "#dc2626" : "#15803d",
+              }}
+            >
+              {abnormalCount > 0 ? `부적정 ${abnormalCount}건` : "전 항목 적정"}
+            </span>
+          </div>
 
-              const extraItems = bucket.items.filter(
-                (i) =>
-                  !FORKLIFT_SUBGROUPS.includes(
-                    i.forklift_type as (typeof FORKLIFT_SUBGROUPS)[number]
-                  )
-              );
-              const subgroups =
-                extraItems.length > 0
-                  ? [...knownSubgroups, { subName: "기타 지게차", items: extraItems }]
-                  : knownSubgroups;
-
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {CHECKLIST_ITEMS.map((item) => {
+              const val = checklist[item.key] || "적정 ○";
               return (
                 <div
-                  key={bucket.dateKey}
+                  key={item.key}
                   style={{
-                    border: "1px solid #cbd5e1",
-                    borderRadius: 10,
-                    padding: 12,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 12,
+                    flexWrap: "wrap",
+                    padding: 10,
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 8,
                     background: "#f8fafc",
                   }}
                 >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      marginBottom: 10,
-                      paddingBottom: 6,
-                      borderBottom: "1px solid #e2e8f0",
-                    }}
-                  >
-                    <b style={{ fontSize: 14.5, color: "#0f172a" }}>{bucket.dateKey}</b>
-                    <span className="muted" style={{ fontSize: 12.5 }}>
-                      총 {bucket.items.length}건
-                    </span>
+                  <div style={{ fontSize: 13.5, flex: "1 1 260px" }}>
+                    <b>{item.key}.</b> {item.label}
                   </div>
-
-                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    {subgroups.map((sub) => (
-                      <div
-                        key={sub.subName}
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {["적정 ○", "부적정 △"].map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => setCheckValue(item.key, opt)}
                         style={{
-                          background: "#fff",
-                          border: "1px solid #e2e8f0",
-                          borderRadius: 8,
-                          padding: 10,
+                          padding: "6px 12px",
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          background:
+                            val === opt
+                              ? opt === "부적정 △"
+                                ? "#fee2e2"
+                                : "#dcfce7"
+                              : "#fff",
+                          color:
+                            val === opt
+                              ? opt === "부적정 △"
+                                ? "#dc2626"
+                                : "#15803d"
+                              : "#475569",
+                          borderColor:
+                            val === opt
+                              ? opt === "부적정 △"
+                                ? "#fca5a5"
+                                : "#86efac"
+                              : "#cbd5e1",
                         }}
                       >
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            marginBottom: 6,
-                          }}
-                        >
-                          <span style={{ fontWeight: 700, fontSize: 13.5, color: "#1e3a8a" }}>
-                            {sub.subName}
-                          </span>
-                          <span className="muted" style={{ fontSize: 12 }}>
-                            {sub.items.length}건
-                          </span>
-                        </div>
-
-                        <div className="tablewrap">
-                          <table>
-                            <thead>
-                              <tr>
-                                <th>상태</th>
-                                <th>소속 / 사용자</th>
-                                <th>자격</th>
-                                <th>수령장소 / 수령일시</th>
-                                <th>반납장소 / 반납일시</th>
-                                <th>특이사항</th>
-                                <th>반납사진</th>
-                                <th>점검</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {sub.items.map((item) => {
-                                const abnCnt = countAbnormal(item.checklist);
-                                const isActive = item.status === "사용중";
-                                const isDone = isConfirmDone(item.status);
-                                const isReturned =
-                                  !isActive && (isDone || isReturnedOnly(item.status));
-                                const displayStatus = isDone
-                                  ? "확인완료"
-                                  : isReturnedOnly(item.status)
-                                  ? "반납완료"
-                                  : item.status;
-                                const hasIssue = item.return_issue_status === "있음";
-
-                                return (
-                                  <tr key={item.id}>
-                                    <td>
-                                      <span
-                                        className={`pill ${isActive ? "wait" : "ok"}`}
-                                        style={
-                                          isDone
-                                            ? {
-                                                background: "#dcfce7",
-                                                color: "#15803d",
-                                                fontWeight: 700,
-                                              }
-                                            : undefined
-                                        }
-                                      >
-                                        {displayStatus}
-                                      </span>
-                                    </td>
-                                    <td>
-                                      {item.company_name} / <b>{item.user_name}</b>
-                                    </td>
-                                    <td>{item.has_license}</td>
-                                    <td>
-                                      <div>{item.pickup_location}</div>
-                                      <small className="muted">
-                                        {formatDateTimeMinute(item.picked_up_at)}
-                                      </small>
-                                    </td>
-                                    <td>
-                                      {isReturned ? (
-                                        <>
-                                          <div>{item.return_location || "-"}</div>
-                                          <small className="muted">
-                                            {item.returned_at
-                                              ? formatDateTimeMinute(item.returned_at)
-                                              : "-"}
-                                          </small>
-                                        </>
-                                      ) : (
-                                        <span className="muted">미반납</span>
-                                      )}
-                                    </td>
-                                    <td>
-                                      {isReturned ? (
-                                        <div>
-                                          <span
-                                            className="pill"
-                                            style={{
-                                              background: hasIssue ? "#fee2e2" : "#dcfce7",
-                                              color: hasIssue ? "#dc2626" : "#15803d",
-                                            }}
-                                          >
-                                            {item.return_issue_status || "없음"}
-                                          </span>
-                                          {item.return_note && (
-                                            <div style={{ fontSize: 12, marginTop: 4 }}>
-                                              {item.return_note}
-                                            </div>
-                                          )}
-                                        </div>
-                                      ) : (
-                                        <span className="muted">-</span>
-                                      )}
-                                    </td>
-                                    <td>
-                                      {item.return_photo_data ? (
-                                        <button
-                                          type="button"
-                                          onClick={() => setPreviewPhoto(item.return_photo_data)}
-                                          style={{
-                                            padding: 0,
-                                            border: "none",
-                                            background: "transparent",
-                                            cursor: "pointer",
-                                          }}
-                                          title="사진 크게 보기"
-                                        >
-                                          <img
-                                            src={item.return_photo_data}
-                                            alt="반납 사진"
-                                            style={{
-                                              width: 44,
-                                              height: 44,
-                                              objectFit: "cover",
-                                              borderRadius: 6,
-                                              border: "1px solid #cbd5e1",
-                                              display: "block",
-                                            }}
-                                          />
-                                        </button>
-                                      ) : (
-                                        <span className="muted">-</span>
-                                      )}
-                                    </td>
-                                    <td>
-                                      {abnCnt > 0 ? (
-                                        <span
-                                          className="pill"
-                                          style={{ background: "#fee2e2", color: "#dc2626" }}
-                                        >
-                                          부적정 {abnCnt}건
-                                        </span>
-                                      ) : (
-                                        <span className="pill ok">양호</span>
-                                      )}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
+                        {opt}
+                      </button>
                     ))}
                   </div>
                 </div>
               );
             })}
           </div>
-        )}
 
-        {dateBuckets.length > 0 && (
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              gap: 6,
-              marginTop: 16,
-              flexWrap: "wrap",
-            }}
-          >
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              이전
-            </button>
-            {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((num) => (
-              <button
-                key={num}
-                type="button"
-                className="btn secondary"
-                style={{
-                  background: safePage === num ? "#dbeafe" : undefined,
-                  fontWeight: safePage === num ? 700 : 400,
-                }}
-                onClick={() => setPage(num)}
-              >
-                {num}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              다음
-            </button>
-          </div>
-        )}
-      </div>
-
-      {previewPhoto && (
-        <div
-          onClick={() => setPreviewPhoto(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.72)",
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div
-            className="card"
-            onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: 640, width: "100%", background: "#fff" }}
-          >
-            <div className="row between" style={{ marginBottom: 10 }}>
-              <h3 style={{ margin: 0 }}>반납 사진</h3>
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => setPreviewPhoto(null)}
-              >
-                닫기
-              </button>
-            </div>
-            <img
-              src={previewPhoto}
-              alt="반납 사진 확대"
-              style={{
-                width: "100%",
-                maxHeight: "75vh",
-                objectFit: "contain",
-                borderRadius: 8,
-                border: "1px solid #cbd5e1",
-                display: "block",
-              }}
+          <div className="field" style={{ marginTop: 12 }}>
+            <label>점검 특이사항 및 조치내용</label>
+            <input
+              className="input"
+              value={abnormalNote}
+              onChange={(e) => setAbnormalNote(e.target.value)}
+              placeholder="부적정 항목이 있거나 전달할 특이사항이 있으면 입력해 주세요"
             />
           </div>
         </div>
-      )}
+
+        <div className="card section">
+          <div className="row between" style={{ marginBottom: 8 }}>
+            <h2 style={{ margin: 0 }}>3. 수령자 서명</h2>
+            <button
+              type="button"
+              className="btn secondary"
+              style={{ fontSize: 12.5 }}
+              onClick={clearSignature}
+            >
+              서명 지우기
+            </button>
+          </div>
+          <div
+            style={{
+              border: "2px dashed #cbd5e1",
+              borderRadius: 8,
+              background: "#fafafa",
+              overflow: "hidden",
+            }}
+          >
+            <canvas
+              ref={canvasRef}
+              width={480}
+              height={150}
+              style={{
+                width: "100%",
+                height: 150,
+                touchAction: "none",
+                display: "block",
+              }}
+              onMouseDown={startDrawing}
+              onMouseMove={draw}
+              onMouseUp={stopDrawing}
+              onMouseLeave={stopDrawing}
+              onTouchStart={startDrawing}
+              onTouchMove={draw}
+              onTouchEnd={stopDrawing}
+            />
+          </div>
+          <small className="muted">위 칸에 서명해 주세요.</small>
+        </div>
+
+        {msg && (
+          <div className="card section" style={{ padding: 12, borderColor: "#fca5a5" }}>
+            <p style={{ margin: 0, color: "#dc2626", fontWeight: 700, fontSize: 13.5 }}>
+              {msg}
+            </p>
+          </div>
+        )}
+
+        <button
+          type="submit"
+          className="btn"
+          style={{ width: "100%", padding: 15, fontSize: 16 }}
+          disabled={submitting}
+        >
+          {submitting ? "등록 중..." : "지게차 키 수령 신청 완료"}
+        </button>
+      </form>
     </main>
   );
 }
