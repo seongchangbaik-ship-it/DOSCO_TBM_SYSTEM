@@ -4,7 +4,10 @@ import Link from "next/link";
 import { CalendarCheck, Wrench, ClipboardCheck, ClipboardList, QrCode } from "lucide-react";
 
 export default function TBMMainPage() {
-  const [showRegularGuide, setShowRegularGuide] = useState(false);
+  const [guideModal, setGuideModal] = useState<{
+    title: string;
+    imageSrc: string;
+  } | null>(null);
 
   return (
     <>
@@ -19,11 +22,21 @@ export default function TBMMainPage() {
           display: flex;
           flex-direction: column;
         }
-        .tbm-main-card .btn {
-          margin-top: auto;
+.tbm-main-card .btn {
+          margin-top: 0;
           text-align: center;
           text-decoration: none;
           justify-content: center;
+        }
+        .tbm-card-actions {
+          margin-top: auto;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .tbm-card-spacer {
+          visibility: hidden;
+          pointer-events: none;
         }
         @media (max-width: 768px) {
           .tbm-main-grid {
@@ -35,6 +48,9 @@ export default function TBMMainPage() {
           }
           .tbm-main-card .btn {
             width: 100%;
+          }
+          .tbm-card-spacer {
+            display: none;
           }
         }
       `}</style>
@@ -63,26 +79,30 @@ export default function TBMMainPage() {
           </div>
         </div>
 
-        <div className="tbm-main-grid section">
-<div className="card tbm-main-card">
+<div className="tbm-main-grid section">
+          <div className="card tbm-main-card">
             <CalendarCheck />
             <h3>정기 TBM</h3>
             <p className="muted">누적 교육자료 열람 현황판 및 우측 실시등록(조장등록·근로자등록)</p>
-            <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
-              <Link className="btn" href="/tbm/regular" style={{ marginTop: 0 }}>
+            <div className="tbm-card-actions">
+              <Link className="btn" href="/tbm/regular">
                 정기 TBM 입장
               </Link>
               <button
                 type="button"
                 className="btn secondary"
                 style={{
-                  marginTop: 0,
                   background: "#eff6ff",
                   color: "#1e40af",
                   borderColor: "#bfdbfe",
                   fontWeight: 700,
                 }}
-                onClick={() => setShowRegularGuide(true)}
+                onClick={() =>
+                  setGuideModal({
+                    title: "정기 TBM 작성 가이드",
+                    imageSrc: "/regular-tbm-guide.png",
+                  })
+                }
               >
                 작성 가이드
               </button>
@@ -96,34 +116,74 @@ export default function TBMMainPage() {
             <Wrench color="#0f766e" />
             <h3 style={{ color: "#0f766e" }}>수시 작업 TBM 작성</h3>
             <p className="muted">R/C(롤 교체)·설비 정비·돌발작업 전 현장 TBM 일지 및 서명</p>
-            <Link
-              className="btn"
-              href="/tbm/spot"
-              style={{
-                background: "#0f766e",
-                borderColor: "#0f766e",
-              }}
-            >
-              수시 TBM 작성
-            </Link>
+            <div className="tbm-card-actions">
+              <Link
+                className="btn"
+                href="/tbm/spot"
+                style={{
+                  background: "#0f766e",
+                  borderColor: "#0f766e",
+                }}
+              >
+                수시 TBM 작성
+              </Link>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{
+                  background: "#ffffff",
+                  color: "#0f766e",
+                  borderColor: "#99f6e4",
+                  fontWeight: 700,
+                }}
+                onClick={() =>
+                  setGuideModal({
+                    title: "수시 작업 TBM 작성 가이드",
+                    imageSrc: "/spot-tbm-guide.png",
+                  })
+                }
+              >
+                작성 가이드
+              </button>
+            </div>
           </div>
 
           <div className="card tbm-main-card">
             <ClipboardCheck />
             <h3>TBM 실시 현황</h3>
             <p className="muted">정기·수시 TBM 통합 현황 조회 및 A4 일지 출력</p>
-            <Link className="btn secondary" href="/tbm/status">
-              실시 현황 보기
-            </Link>
+            <div className="tbm-card-actions">
+              <Link className="btn secondary" href="/tbm/status">
+                실시 현황 보기
+              </Link>
+              <button
+                type="button"
+                className="btn secondary tbm-card-spacer"
+                aria-hidden="true"
+                tabIndex={-1}
+              >
+                작성 가이드
+              </button>
+            </div>
           </div>
 
           <div className="card tbm-main-card">
             <ClipboardList />
             <h3>교육자료 및 실적 관리</h3>
             <p className="muted">주간 교육자료 게시, 라인별 QR 액자 및 교육실적 출력</p>
-            <Link className="btn secondary" href="/admin">
-              관리자 대시보드
-            </Link>
+            <div className="tbm-card-actions">
+              <Link className="btn secondary" href="/admin">
+                관리자 대시보드
+              </Link>
+              <button
+                type="button"
+                className="btn secondary tbm-card-spacer"
+                aria-hidden="true"
+                tabIndex={-1}
+              >
+                작성 가이드
+              </button>
+            </div>
           </div>
         </div>
 
@@ -140,9 +200,9 @@ export default function TBMMainPage() {
 <div className="footer">DOSCO TBM SYSTEM · 동아스틸(주)</div>
       </main>
 
-      {showRegularGuide && (
+{guideModal && (
         <div
-          onClick={() => setShowRegularGuide(false)}
+          onClick={() => setGuideModal(null)}
           style={{
             position: "fixed",
             inset: 0,
@@ -178,14 +238,14 @@ export default function TBMMainPage() {
               }}
             >
               <div>
-                <b style={{ fontSize: 16, color: "#0f172a" }}>정기 TBM 작성 가이드</b>
+                <b style={{ fontSize: 16, color: "#0f172a" }}>{guideModal.title}</b>
                 <div className="muted" style={{ fontSize: 12.5 }}>
                   모바일에서는 이미지를 좌우로 밀거나 두 손가락으로 확대해 크게 보실 수 있습니다.
                 </div>
               </div>
               <div style={{ display: "flex", gap: 6 }}>
                 <a
-                  href="/regular-tbm-guide.png"
+                  href={guideModal.imageSrc}
                   target="_blank"
                   rel="noreferrer"
                   className="btn secondary"
@@ -197,7 +257,7 @@ export default function TBMMainPage() {
                   type="button"
                   className="btn"
                   style={{ padding: "6px 14px", fontSize: 12.5 }}
-                  onClick={() => setShowRegularGuide(false)}
+                  onClick={() => setGuideModal(null)}
                 >
                   닫기
                 </button>
@@ -206,8 +266,8 @@ export default function TBMMainPage() {
 
             <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
               <img
-                src="/regular-tbm-guide.png"
-                alt="정기 TBM 작성 가이드"
+                src={guideModal.imageSrc}
+                alt={guideModal.title}
                 style={{
                   width: "100%",
                   minWidth: 640,
