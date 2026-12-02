@@ -63,7 +63,9 @@ function buildIsoFromParts(dateYmd: string, hour: string, minute: string): strin
 }
 
 export default function ForkliftApplyPage() {
-  const [forkliftType, setForkliftType] = useState<string>("1공장 7톤");
+  const [selectedForklifts, setSelectedForklifts] = useState<string[]>([
+    "1공장 7톤",
+  ]);
   const [companyName, setCompanyName] = useState<string>("에스로지스");
   const [userName, setUserName] = useState<string>("");
   const [hasLicense, setHasLicense] = useState<string>("유");
@@ -93,13 +95,15 @@ export default function ForkliftApplyPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [submittedRecord, setSubmittedRecord] = useState<{
-    id: string;
-    forklift_type: string;
-    user_name: string;
-    pickup_location: string;
-    picked_up_at: string;
-  } | null>(null);
+  const [submittedRecords, setSubmittedRecords] = useState<
+    {
+      id: string;
+      forklift_type: string;
+      user_name: string;
+      pickup_location: string;
+      picked_up_at: string;
+    }[]
+  >([]);
   const [msg, setMsg] = useState<string>("");
 
   useEffect(() => {
@@ -109,6 +113,12 @@ export default function ForkliftApplyPage() {
       setPickupMinute(getNowMinute());
     }
   }, [manualPickupTime]);
+
+  function toggleForklift(ft: string) {
+    setSelectedForklifts((prev) =>
+      prev.includes(ft) ? prev.filter((x) => x !== ft) : [...prev, ft]
+    );
+  }
 
   function getCoords(
     e: React.MouseEvent | React.TouchEvent,
@@ -192,6 +202,10 @@ export default function ForkliftApplyPage() {
       setMsg("Supabase 환경변수가 설정되지 않았습니다.");
       return;
     }
+    if (selectedForklifts.length === 0) {
+      setMsg("사용할 지게차를 1대 이상 선택해 주세요.");
+      return;
+    }
     if (!userName.trim()) {
       setMsg("사용자 성명을 입력해 주세요.");
       return;
@@ -205,7 +219,9 @@ export default function ForkliftApplyPage() {
       return;
     }
     if (abnormalCount > 0 && !abnormalNote.trim()) {
-      setMsg("점검 항목 중 '부적정 △'가 있습니다. 조치 또는 특이사항을 입력해 주세요.");
+      setMsg(
+        "점검 항목 중 '부적정 △'가 있습니다. 조치 또는 특이사항을 입력해 주세요."
+      );
       return;
     }
 
@@ -221,35 +237,37 @@ export default function ForkliftApplyPage() {
       ? buildIsoFromParts(pickupDate, pickupHour, pickupMinute)
       : buildIsoFromParts(getNowDateYmd(), getNowHour(), getNowMinute());
 
+    const companyType = companyName === "동아스틸" ? "동아스틸" : "협력사";
+
+    const rowsToInsert = selectedForklifts.map((ft) => ({
+      forklift_type: ft,
+      company_type: companyType,
+      company_name: companyName,
+      user_name: userName.trim(),
+      has_license: hasLicense,
+      pickup_location_type: pickupLocationType,
+      pickup_location: finalPickupLocation,
+      picked_up_at: pickedUpIso,
+      checklist: {
+        ...checklist,
+        note: abnormalNote.trim() || null,
+      },
+      signature_data: sigToSave,
+      status: "사용중",
+    }));
+
     setSubmitting(true);
     try {
-const companyType = companyName === "동아스틸" ? "동아스틸" : "협력사";
-
       const { data, error } = await supabase
         .from("forklift_logs")
-        .insert({
-          forklift_type: forkliftType,
-          company_type: companyType,
-          company_name: companyName,
-          user_name: userName.trim(),
-          has_license: hasLicense,
-          pickup_location: finalPickupLocation,
-          picked_up_at: pickedUpIso,
-          checklist: {
-            ...checklist,
-            note: abnormalNote.trim() || null,
-          },
-          signature_data: sigToSave,
-          status: "사용중",
-        })
-        .select("id, forklift_type, user_name, pickup_location, picked_up_at")
-        .single();
+        .insert(rowsToInsert)
+        .select("id, forklift_type, user_name, pickup_location, picked_up_at");
 
-      if (error || !data) {
+      if (error || !data || data.length === 0) {
         throw new Error(error?.message || "저장 실패");
       }
 
-      setSubmittedRecord(data);
+      setSubmittedRecords(data);
     } catch (err: any) {
       setMsg("신청 저장 오류: " + (err?.message || "알 수 없는 오류"));
     } finally {
@@ -258,7 +276,8 @@ const companyType = companyName === "동아스틸" ? "동아스틸" : "협력사
   }
 
   function resetFormForNew() {
-    setSubmittedRecord(null);
+    setSubmittedRecords([]);
+    setSelectedForklifts(["1공장 7톤"]);
     setUserName("");
     setCustomPickupLocation("");
     setAbnormalNote("");
@@ -275,22 +294,38 @@ const companyType = companyName === "동아스틸" ? "동아스틸" : "협력사
     setMsg("");
   }
 
-  if (submittedRecord) {
+  if (submittedRecords.length > 0) {
     return (
       <main className="shell">
-        <div className="card" style={{ maxWidth: 560, margin: "24px auto", textAlign: "center" }}>
+        <div
+          className="card"
+          style={{ maxWidth: 560, margin: "24px auto", textAlign: "center" }}
+        >
           <div className="pill ok" style={{ marginBottom: 10 }}>
-            키 수령 및 사용 신청 완료
+            키 수령 및 사용 신청 완료 ({submittedRecords.length}건)
           </div>
           <h2 style={{ margin: "8px 0" }}>지게차 사용 신청이 등록되었습니다.</h2>
           <p className="muted" style={{ fontSize: 13.5 }}>
-            차량: <b>{submittedRecord.forklift_type}</b> · 사용자:{" "}
-            <b>{submittedRecord.user_name}</b>
+            차량:{" "}
+            <b>{submittedRecords.map((r) => r.forklift_type).join(", ")}</b> ·
+            사용자: <b>{submittedRecords[0].user_name}</b>
             <br />
-            수령장소: <b>{submittedRecord.pickup_location}</b>
+            수령장소: <b>{submittedRecords[0].pickup_location}</b>
           </p>
-          <div style={{ display: "flex", gap: 8, marginTop: 18, justifyContent: "center", flexWrap: "wrap" }}>
-            <button type="button" className="btn secondary" onClick={resetFormForNew}>
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              marginTop: 18,
+              justifyContent: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={resetFormForNew}
+            >
               추가 신청하기
             </button>
             <Link href="/forklift/status" className="btn">
@@ -332,16 +367,16 @@ const companyType = companyName === "동아스틸" ? "동아스틸" : "협력사
           <h2 style={{ marginTop: 0 }}>1. 지게차 및 사용자 정보</h2>
 
           <div className="field">
-            <label>지게차 선택</label>
+            <label>지게차 선택 (복수 선택 가능)</label>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
               {FORKLIFT_TYPES.map((ft) => {
-                const active = forkliftType === ft;
+                const active = selectedForklifts.includes(ft);
                 return (
                   <button
                     key={ft}
                     type="button"
                     className="btn secondary"
-                    onClick={() => setForkliftType(ft)}
+                    onClick={() => toggleForklift(ft)}
                     style={{
                       background: active ? "#1e3a8a" : "#fff",
                       color: active ? "#fff" : "#0f172a",
@@ -349,7 +384,7 @@ const companyType = companyName === "동아스틸" ? "동아스틸" : "협력사
                       fontWeight: 700,
                     }}
                   >
-                    {ft}
+                    {active ? `✓ ${ft}` : ft}
                   </button>
                 );
               })}
@@ -432,7 +467,9 @@ const companyType = companyName === "동아스틸" ? "동아스틸" : "협력사
               <span>수령 일시 직접 입력(기본: 현재 시각 자동 기록)</span>
             </label>
             {manualPickupTime && (
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+              <div
+                style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}
+              >
                 <input
                   type="date"
                   className="input"
@@ -598,8 +635,18 @@ const companyType = companyName === "동아스틸" ? "동아스틸" : "협력사
         </div>
 
         {msg && (
-          <div className="card section" style={{ padding: 12, borderColor: "#fca5a5" }}>
-            <p style={{ margin: 0, color: "#dc2626", fontWeight: 700, fontSize: 13.5 }}>
+          <div
+            className="card section"
+            style={{ padding: 12, borderColor: "#fca5a5" }}
+          >
+            <p
+              style={{
+                margin: 0,
+                color: "#dc2626",
+                fontWeight: 700,
+                fontSize: 13.5,
+              }}
+            >
               {msg}
             </p>
           </div>
