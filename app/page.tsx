@@ -11,7 +11,7 @@ export default function Home() {
   );
   const [showShortcutGuide, setShowShortcutGuide] = useState(false);
 
-useEffect(() => {
+  useEffect(() => {
     try {
       const savedPoint = window.localStorage.getItem("dosco_main_safety_point");
       if (savedPoint && savedPoint.trim()) {
@@ -47,7 +47,7 @@ useEffect(() => {
           flex-shrink: 0;
           letter-spacing: 0.3px;
         }
-.safety-point-text {
+        .safety-point-text {
           font-size: 13.5px;
           font-weight: 600;
           line-height: 1.45;
@@ -91,6 +91,7 @@ useEffect(() => {
           <small>동아스틸 안전보건 통합 관리</small>
         </div>
       </header>
+
       <main className="shell" style={{ maxWidth: 1080, paddingTop: 28 }}>
         <div
           className="safety-point-bar"
@@ -190,7 +191,6 @@ useEffect(() => {
               지게차 키 수령·반납, 작업전/중/후 TBM 체크리스트 및 사용 현황·관리자 조회
             </p>
             <Link
-<Link
               className="btn"
               href="/forklift-main"
               style={{
