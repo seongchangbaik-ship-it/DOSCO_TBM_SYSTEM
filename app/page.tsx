@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ClipboardList, FileText, Truck } from "lucide-react";
+import { ClipboardList, FileText, Truck, Smartphone } from "lucide-react";
 import { supabase, configured } from "@/lib/supabase";
 
 export default function Home() {
   const [safetyPoint, setSafetyPoint] = useState(
     "설비 점검·정비 전 반드시 정지 및 전원 차단(LOTO)을 확인하고, 작업 전 주변 인원 안전을 살피세요."
   );
+  const [showShortcutGuide, setShowShortcutGuide] = useState(false);
 
 useEffect(() => {
     try {
@@ -46,12 +47,41 @@ useEffect(() => {
           flex-shrink: 0;
           letter-spacing: 0.3px;
         }
-        .safety-point-text {
+.safety-point-text {
           font-size: 13.5px;
           font-weight: 600;
           line-height: 1.45;
           color: #f8fafc;
           min-width: 0;
+        }
+        .shortcut-banner {
+          margin-top: 18px;
+          padding: 16px 20px;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 14px;
+          border: 1.5px solid #bfdbfe;
+          background: #f8fbff;
+          border-radius: 12px;
+          cursor: pointer;
+          transition: background 0.15s ease, border-color 0.15s ease;
+        }
+        .shortcut-banner:hover {
+          background: #eff6ff;
+          border-color: #93c5fd;
+        }
+        @media (max-width: 640px) {
+          .shortcut-banner {
+            flex-direction: column;
+            align-items: stretch;
+            padding: 15px 16px;
+          }
+          .shortcut-banner-btn {
+            width: 100%;
+            text-align: center;
+            justify-content: center;
+          }
         }
       `}</style>
 
@@ -160,6 +190,7 @@ useEffect(() => {
               지게차 키 수령·반납, 작업전/중/후 TBM 체크리스트 및 사용 현황·관리자 조회
             </p>
             <Link
+<Link
               className="btn"
               href="/forklift-main"
               style={{
@@ -176,10 +207,154 @@ useEffect(() => {
           </div>
         </div>
 
+        <div
+          className="shortcut-banner"
+          role="button"
+          tabIndex={0}
+          onClick={() => setShowShortcutGuide(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setShowShortcutGuide(true);
+            }
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+            <div
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 10,
+                background: "#dbeafe",
+                color: "#1d4ed8",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                flexShrink: 0,
+                marginTop: 2,
+              }}
+            >
+              <Smartphone size={20} />
+            </div>
+            <div>
+              <div style={{ fontSize: 15.5, fontWeight: 800, color: "#0f172a" }}>
+                휴대폰 바탕화면에 아이콘 설정 방법
+              </div>
+              <div className="muted" style={{ fontSize: 13.5, marginTop: 3 }}>
+                편리하게 이용할 수 있도록 휴대폰 바탕화면에 아이콘을 설정하여 이용해 보세요.
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn secondary shortcut-banner-btn"
+            style={{
+              whiteSpace: "nowrap",
+              background: "#1e40af",
+              color: "#ffffff",
+              borderColor: "#1e40af",
+              fontWeight: 700,
+              padding: "9px 16px",
+              fontSize: 13.5,
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowShortcutGuide(true);
+            }}
+          >
+            설정 방법 보기
+          </button>
+        </div>
+
         <div className="footer" style={{ marginTop: 44 }}>
           DOSCO SAFETY SYSTEM · 동아스틸(주)
         </div>
       </main>
+
+      {showShortcutGuide && (
+        <div
+          onClick={() => setShowShortcutGuide(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.72)",
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 12,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: 980,
+              width: "100%",
+              maxHeight: "92vh",
+              overflowY: "auto",
+              padding: 16,
+              background: "#ffffff",
+              borderRadius: 14,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                marginBottom: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <b style={{ fontSize: 16, color: "#0f172a" }}>
+                  휴대폰 바탕화면에 아이콘 설정 방법
+                </b>
+                <div className="muted" style={{ fontSize: 12.5 }}>
+                  모바일에서는 이미지를 좌우로 밀거나 두 손가락으로 확대해 크게 보실 수 있습니다.
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <a
+                  href="/shortcut-guide.png"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn secondary"
+                  style={{ padding: "6px 12px", fontSize: 12.5, textDecoration: "none" }}
+                >
+                  원본 크게 보기
+                </a>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "6px 14px", fontSize: 12.5 }}
+                  onClick={() => setShowShortcutGuide(false)}
+                >
+                  닫기
+                </button>
+              </div>
+            </div>
+
+            <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+              <img
+                src="/shortcut-guide.png"
+                alt="갤럭시와 아이폰 홈 화면 바로가기 설정 방법"
+                style={{
+                  width: "100%",
+                  minWidth: 640,
+                  height: "auto",
+                  display: "block",
+                  borderRadius: 10,
+                  border: "1px solid #e2e8f0",
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
