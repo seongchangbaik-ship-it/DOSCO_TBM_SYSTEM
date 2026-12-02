@@ -1,8 +1,11 @@
 "use client";
+import { useState } from "react";
 import Link from "next/link";
 import { CalendarCheck, Wrench, ClipboardCheck, ClipboardList, QrCode } from "lucide-react";
 
 export default function TBMMainPage() {
+  const [showRegularGuide, setShowRegularGuide] = useState(false);
+
   return (
     <>
       <style>{`
@@ -61,13 +64,29 @@ export default function TBMMainPage() {
         </div>
 
         <div className="tbm-main-grid section">
-          <div className="card tbm-main-card">
+<div className="card tbm-main-card">
             <CalendarCheck />
             <h3>정기 TBM</h3>
             <p className="muted">누적 교육자료 열람 현황판 및 우측 실시등록(조장등록·근로자등록)</p>
-            <Link className="btn" href="/tbm/regular">
-              정기 TBM 입장
-            </Link>
+            <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+              <Link className="btn" href="/tbm/regular" style={{ marginTop: 0 }}>
+                정기 TBM 입장
+              </Link>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{
+                  marginTop: 0,
+                  background: "#eff6ff",
+                  color: "#1e40af",
+                  borderColor: "#bfdbfe",
+                  fontWeight: 700,
+                }}
+                onClick={() => setShowRegularGuide(true)}
+              >
+                작성 가이드
+              </button>
+            </div>
           </div>
 
           <div
@@ -118,8 +137,90 @@ export default function TBMMainPage() {
           </p>
         </div>
 
-        <div className="footer">DOSCO TBM SYSTEM · 동아스틸(주)</div>
+<div className="footer">DOSCO TBM SYSTEM · 동아스틸(주)</div>
       </main>
+
+      {showRegularGuide && (
+        <div
+          onClick={() => setShowRegularGuide(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.72)",
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 12,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: 980,
+              width: "100%",
+              maxHeight: "92vh",
+              overflowY: "auto",
+              padding: 16,
+              background: "#ffffff",
+              borderRadius: 14,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                marginBottom: 10,
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <b style={{ fontSize: 16, color: "#0f172a" }}>정기 TBM 작성 가이드</b>
+                <div className="muted" style={{ fontSize: 12.5 }}>
+                  모바일에서는 이미지를 좌우로 밀거나 두 손가락으로 확대해 크게 보실 수 있습니다.
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <a
+                  href="/regular-tbm-guide.png"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn secondary"
+                  style={{ padding: "6px 12px", fontSize: 12.5, textDecoration: "none" }}
+                >
+                  원본 크게 보기
+                </a>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "6px 14px", fontSize: 12.5 }}
+                  onClick={() => setShowRegularGuide(false)}
+                >
+                  닫기
+                </button>
+              </div>
+            </div>
+
+            <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+              <img
+                src="/regular-tbm-guide.png"
+                alt="정기 TBM 작성 가이드"
+                style={{
+                  width: "100%",
+                  minWidth: 640,
+                  height: "auto",
+                  display: "block",
+                  borderRadius: 10,
+                  border: "1px solid #e2e8f0",
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
