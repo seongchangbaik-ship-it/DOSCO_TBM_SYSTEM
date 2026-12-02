@@ -223,10 +223,13 @@ export default function ForkliftApplyPage() {
 
     setSubmitting(true);
     try {
+const companyType = companyName === "동아스틸" ? "동아스틸" : "협력사";
+
       const { data, error } = await supabase
         .from("forklift_logs")
         .insert({
           forklift_type: forkliftType,
+          company_type: companyType,
           company_name: companyName,
           user_name: userName.trim(),
           has_license: hasLicense,
