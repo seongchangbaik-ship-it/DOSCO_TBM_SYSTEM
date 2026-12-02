@@ -76,8 +76,7 @@ export default function ForkliftStatusPage() {
   const [page, setPage] = useState(1);
   // key: dateKey, value: true면 펼침 / false 또는 undefined면 접힘
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
-  const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<string>("");
+const [previewPhoto, setPreviewPhoto] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
 
   async function loadLogs(silent = false) {
@@ -96,10 +95,8 @@ export default function ForkliftStatusPage() {
       setMsg("현황 조회 오류: " + error.message);
     } else {
       setMsg("");
-      const nextLogs = data || [];
+const nextLogs = data || [];
       setLogs(nextLogs);
-      const now = new Date();
-      setLastUpdated(`${pad2(now.getHours())}:${pad2(now.getMinutes())}`);
       if (!silent) {
         setPage(1);
         const buckets = groupByLatestDate(nextLogs);
@@ -203,12 +200,9 @@ export default function ForkliftStatusPage() {
   return (
     <main className="shell">
       <div className="pagehead">
-        <div>
+<div>
           <h1>지게차 사용 현황</h1>
-          <div className="muted">
-            일자별·지게차별 수령·반납·확인 현황 (최신일 펼침 · 나머지 접힘 · 일자 5개 단위)
-            {lastUpdated ? ` · 최종 갱신: ${lastUpdated}` : ""}
-          </div>
+          <div className="muted">일자별·지게차별 수령·반납·확인 현황</div>
         </div>
         <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
           <Link href="/forklift-main" className="btn secondary">
@@ -259,9 +253,7 @@ export default function ForkliftStatusPage() {
             marginBottom: 14,
           }}
         >
-          <h2 style={{ margin: 0 }}>
-            일자별 사용 / 반납 현황 ({dateBuckets.length}일)
-          </h2>
+<h2 style={{ margin: 0 }}>일자별 사용 현황</h2>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {(["전체", "사용중", "반납완료", "확인완료"] as const).map((st) => (
               <button
