@@ -360,25 +360,35 @@ export default function RegularTBMPage() {
               >
                 {selectedMaterial.content}
               </div>
-              {materialPhotos.length > 0 && (
+{materialPhotos.length > 0 && (
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-                    gap: 10,
+                    gridTemplateColumns: "1fr",
+                    gap: 12,
                     marginTop: 12,
                   }}
                 >
                   {materialPhotos.map((url, i) => (
-                    <a key={i} href={url} target="_blank" rel="noreferrer">
+                    <a
+                      key={i}
+                      href={url}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ display: "block" }}
+                    >
                       <img
                         src={url}
                         alt={`교육자료 사진 ${i + 1}`}
                         style={{
                           width: "100%",
-                          height: 150,
-                          objectFit: "cover",
+                          height: "auto",
+                          maxHeight: "75vh",
+                          objectFit: "contain",
+                          display: "block",
                           borderRadius: 8,
+                          border: "1px solid #cbd5e1",
+                          background: "#ffffff",
                         }}
                       />
                     </a>

@@ -388,14 +388,14 @@ function TBMForm() {
 
             <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.8, fontSize: 14 }}>{week.content}</div>
 
-            {photoUrls.length > 0 && (
+{photoUrls.length > 0 && (
               <div style={{ marginTop: 20 }}>
                 <h3>교육 사진</h3>
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(2,minmax(0,1fr))",
-                    gap: 10,
+                    gridTemplateColumns: "1fr",
+                    gap: 12,
                   }}
                 >
                   {photoUrls.map((url, index) => (
@@ -405,15 +405,19 @@ function TBMForm() {
                         alt={`교육 사진 ${index + 1}`}
                         style={{
                           width: "100%",
-                          height: 160,
-                          objectFit: "cover",
+                          height: "auto",
+                          maxHeight: "75vh",
+                          objectFit: "contain",
                           borderRadius: 8,
+                          border: "1px solid #cbd5e1",
+                          background: "#ffffff",
+                          display: "block",
                         }}
                       />
                     </a>
                   ))}
                 </div>
-                <p className="muted" style={{ fontSize: 12 }}>
+                <p className="muted" style={{ fontSize: 12, marginTop: 6 }}>
                   사진을 누르면 크게 볼 수 있습니다.
                 </p>
               </div>

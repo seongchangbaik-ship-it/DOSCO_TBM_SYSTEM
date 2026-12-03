@@ -573,7 +573,7 @@ setLeader("");
               {selectedWeekObj.content}
             </div>
           )}
-          {weekPhotoUrls.length > 0 && (
+{weekPhotoUrls.length > 0 && (
             <div style={{ marginTop: 12 }}>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1e3a8a", marginBottom: 6 }}>
                 교육 사진
@@ -581,8 +581,8 @@ setLeader("");
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                  gap: 8,
+                  gridTemplateColumns: "1fr",
+                  gap: 10,
                 }}
               >
                 {weekPhotoUrls.map((url, index) => (
@@ -592,10 +592,12 @@ setLeader("");
                       alt={`교육 사진 ${index + 1}`}
                       style={{
                         width: "100%",
-                        height: 140,
-                        objectFit: "cover",
+                        height: "auto",
+                        maxHeight: "75vh",
+                        objectFit: "contain",
                         borderRadius: 8,
                         border: "1px solid #cbd5e1",
+                        background: "#ffffff",
                         display: "block",
                       }}
                     />
