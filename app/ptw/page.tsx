@@ -16,12 +16,7 @@ export default function PtwHubPage() {
   const [showPtwGuide, setShowPtwGuide] = useState(false);
   const [guideIndex, setGuideIndex] = useState(0);
 
-  useEffect(() => {
-    if (!configured) return;
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setLoggedIn(!!session);
-    });
-  }, []);
+
 
   async function handleLogout() {
     await supabase.auth.signOut();
@@ -109,7 +104,7 @@ return (
                   setShowPtwGuide(true);
                 }}
               >
-                작성 가이드 (4장)
+                작성 가이드
               </button>
             </div>
           </div>
