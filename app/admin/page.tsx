@@ -76,10 +76,11 @@ export default function Admin() {
   const [spotLogs, setSpotLogs] = useState<any[]>([]);
   const [msg, setMsg] = useState("");
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
-  const [detailModal, setDetailModal] = useState<{
+const [detailModal, setDetailModal] = useState<{
     type: "regular" | "spot";
     data: any;
     photoUrl: string;
+    photoUrls: string[];
     eduPhotoUrls: string[];
   } | null>(null);
 
@@ -408,17 +409,36 @@ const DEFAULT_SAFETY_POINT =
     load();
   }
 
-  async function openAdminTbmDetail(type: "regular" | "spot", data: any) {
-    let url = "";
-    const path = type === "regular" ? data.leaderSubmission?.photo_path : data.photo_path;
-    if (type === "regular" && data.leaderSubmission?.photo_url) {
-      url = data.leaderSubmission.photo_url;
-    } else if (path) {
-      const { data: signed } = await supabase.storage
-        .from("tbm-photos")
-        .createSignedUrl(path, 3600);
-      url = signed?.signedUrl || "";
+async function openAdminTbmDetail(type: "regular" | "spot", data: any) {
+    const rawPaths: string[] =
+      type === "regular"
+        ? Array.isArray(data.leaderSubmission?.photo_paths) &&
+          data.leaderSubmission.photo_paths.length > 0
+          ? data.leaderSubmission.photo_paths
+          : data.leaderSubmission?.photo_path
+          ? [data.leaderSubmission.photo_path]
+          : []
+        : Array.isArray(data.photo_paths) && data.photo_paths.length > 0
+        ? data.photo_paths
+        : data.photo_path
+        ? [data.photo_path]
+        : [];
+
+    const photoUrls: string[] = [];
+    for (let i = 0; i < rawPaths.length; i++) {
+      const p = rawPaths[i];
+      if (i === 0 && type === "regular" && data.leaderSubmission?.photo_url) {
+        photoUrls.push(data.leaderSubmission.photo_url);
+      } else if (p) {
+        const { data: signed } = await supabase.storage
+          .from("tbm-photos")
+          .createSignedUrl(p, 3600);
+        if (signed?.signedUrl) {
+          photoUrls.push(signed.signedUrl);
+        }
+      }
     }
+    const url = photoUrls[0] || "";
 
     const eduPhotoUrls: string[] = [];
     if (type === "regular" && data.weekId) {
@@ -434,7 +454,7 @@ const DEFAULT_SAFETY_POINT =
       }
     }
 
-    setDetailModal({ type, data, photoUrl: url, eduPhotoUrls });
+    setDetailModal({ type, data, photoUrl: url, photoUrls, eduPhotoUrls });
   }
 
   async function deleteSpotLog(id: string) {
@@ -2106,15 +2126,41 @@ setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기�
                       {detailModal.data.safety_measures || "-"}
                     </td>
                   </tr>
-                  {detailModal.photoUrl && (
+{(detailModal.photoUrls?.length > 0 || detailModal.photoUrl) && (
                     <tr>
-                      <th className="admin-sheet-label">현장 실시 사진</th>
+                      <th className="admin-sheet-label">
+                        현장 실시 사진
+                        {detailModal.photoUrls?.length > 1
+                          ? ` (${detailModal.photoUrls.length}장)`
+                          : ""}
+                      </th>
                       <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
-                        <img
-                          src={detailModal.photoUrl}
-                          alt="현장 사진"
-                          style={{ maxHeight: 220, border: "1px solid #ccc" }}
-                        />
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: 8,
+                            justifyContent: "center",
+                          }}
+                        >
+                          {(detailModal.photoUrls?.length > 0
+                            ? detailModal.photoUrls
+                            : [detailModal.photoUrl]
+                          ).map((pUrl, idx) => (
+                            <img
+                              key={idx}
+                              src={pUrl}
+                              alt={`현장 사진 ${idx + 1}`}
+                              style={{
+                                maxHeight: 220,
+                                maxWidth:
+                                  (detailModal.photoUrls?.length || 1) > 1 ? "48%" : "100%",
+                                objectFit: "contain",
+                                border: "1px solid #ccc",
+                              }}
+                            />
+                          ))}
+                        </div>
                       </td>
                     </tr>
                   )}
@@ -2243,15 +2289,41 @@ setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기�
                       )}
                     </td>
                   </tr>
-                  {detailModal.photoUrl && (
+{(detailModal.photoUrls?.length > 0 || detailModal.photoUrl) && (
                     <tr>
-                      <th className="admin-sheet-label">TBM 실시 사진</th>
+                      <th className="admin-sheet-label">
+                        TBM 실시 사진
+                        {detailModal.photoUrls?.length > 1
+                          ? ` (${detailModal.photoUrls.length}장)`
+                          : ""}
+                      </th>
                       <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
-                        <img
-                          src={detailModal.photoUrl}
-                          alt="조별 사진"
-                          style={{ maxHeight: 220, border: "1px solid #ccc" }}
-                        />
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: 8,
+                            justifyContent: "center",
+                          }}
+                        >
+                          {(detailModal.photoUrls?.length > 0
+                            ? detailModal.photoUrls
+                            : [detailModal.photoUrl]
+                          ).map((pUrl, idx) => (
+                            <img
+                              key={idx}
+                              src={pUrl}
+                              alt={`조별 사진 ${idx + 1}`}
+                              style={{
+                                maxHeight: 220,
+                                maxWidth:
+                                  (detailModal.photoUrls?.length || 1) > 1 ? "48%" : "100%",
+                                objectFit: "contain",
+                                border: "1px solid #ccc",
+                              }}
+                            />
+                          ))}
+                        </div>
                       </td>
                     </tr>
                   )}

@@ -14,12 +14,13 @@ type RegularMergedItem = {
   companyName: string;
   teamId: string;
   teamName: string;
-  leaderSubmission?: {
+leaderSubmission?: {
     id: string;
     leader_name: string;
     health_status?: string;
     daily_hazard?: string;
     photo_path?: string;
+    photo_paths?: string[];
     submitted_at: string;
   };
   workers: {
@@ -39,9 +40,10 @@ type SpotLogItem = {
   work_title: string;
   leader_name: string;
   health_status?: string;
-  hazard_factors?: string;
+hazard_factors?: string;
   safety_measures?: string;
   photo_path?: string | null;
+  photo_paths?: string[] | null;
   created_at: string;
   companies?: { name: string } | null;
   teams?: { name: string } | null;
@@ -69,10 +71,11 @@ export default function TbmStatusPage() {
   const [onlyUnfinished, setOnlyUnfinished] = useState<boolean>(false);
   const [missingCopyMsg, setMissingCopyMsg] = useState<string>("");
 
-  // 상세 모달 상태
+// 상세 모달 상태
   const [selectedRegular, setSelectedRegular] = useState<RegularMergedItem | null>(null);
   const [selectedSpot, setSelectedSpot] = useState<SpotLogItem | null>(null);
   const [detailPhotoUrl, setDetailPhotoUrl] = useState("");
+  const [detailPhotoUrls, setDetailPhotoUrls] = useState<string[]>([]);
   const [detailEduPhotoUrls, setDetailEduPhotoUrls] = useState<string[]>([]);
   const [copyMsg, setCopyMsg] = useState("");
 
@@ -316,20 +319,35 @@ export default function TbmStatusPage() {
     setTimeout(() => setMissingCopyMsg(""), 4000);
   }
 
-  async function getPhotoUrl(path?: string | null) {
-    if (!path) return "";
-    const { data } = await supabase.storage.from("tbm-photos").createSignedUrl(path, 3600);
-    return data?.signedUrl || "";
+async function getPhotoUrls(paths: string[]) {
+    const urls: string[] = [];
+    for (const p of paths) {
+      if (!p) continue;
+      const { data } = await supabase.storage.from("tbm-photos").createSignedUrl(p, 3600);
+      if (data?.signedUrl) urls.push(data.signedUrl);
+    }
+    return urls;
   }
 
   async function openRegularModal(item: RegularMergedItem) {
     setSelectedSpot(null);
     setSelectedRegular(item);
     setDetailPhotoUrl("");
+    setDetailPhotoUrls([]);
     setDetailEduPhotoUrls([]);
 
-    if (item.leaderSubmission?.photo_path) {
-      setDetailPhotoUrl(await getPhotoUrl(item.leaderSubmission.photo_path));
+    const rawPaths =
+      Array.isArray(item.leaderSubmission?.photo_paths) &&
+      item.leaderSubmission.photo_paths.length > 0
+        ? item.leaderSubmission.photo_paths
+        : item.leaderSubmission?.photo_path
+        ? [item.leaderSubmission.photo_path]
+        : [];
+
+    if (rawPaths.length > 0) {
+      const urls = await getPhotoUrls(rawPaths);
+      setDetailPhotoUrls(urls);
+      setDetailPhotoUrl(urls[0] || "");
     }
 
     if (item.photoPaths && item.photoPaths.length > 0) {
@@ -350,12 +368,23 @@ export default function TbmStatusPage() {
     setSelectedRegular(null);
     setSelectedSpot(item);
     setDetailPhotoUrl("");
+    setDetailPhotoUrls([]);
     setDetailEduPhotoUrls([]);
     setCopyMsg("");
     setAddSignName("");
     setAddHasDrawn(false);
-    if (item.photo_path) {
-      setDetailPhotoUrl(await getPhotoUrl(item.photo_path));
+
+    const rawPaths =
+      Array.isArray(item.photo_paths) && item.photo_paths.length > 0
+        ? item.photo_paths
+        : item.photo_path
+        ? [item.photo_path]
+        : [];
+
+    if (rawPaths.length > 0) {
+      const urls = await getPhotoUrls(rawPaths);
+      setDetailPhotoUrls(urls);
+      setDetailPhotoUrl(urls[0] || "");
     }
   }
 
@@ -1005,11 +1034,29 @@ export default function TbmStatusPage() {
                       {selectedSpot.safety_measures || "-"}
                     </td>
                   </tr>
-                  {detailPhotoUrl && (
+{(detailPhotoUrls.length > 0 || detailPhotoUrl) && (
                     <tr>
-                      <th className="tbm-sheet-label" style={{ background: "#f9fafb" }}>현장 실시 사진</th>
+                      <th className="tbm-sheet-label" style={{ background: "#f9fafb" }}>
+                        현장 실시 사진
+                        {detailPhotoUrls.length > 1 ? ` (${detailPhotoUrls.length}장)` : ""}
+                      </th>
                       <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
-                        <img src={detailPhotoUrl} alt="현장 TBM 사진" className="tbm-sheet-img" style={{ maxHeight: 220, maxWidth: "100%", border: "1px solid #ccc" }} />
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+                          {(detailPhotoUrls.length > 0 ? detailPhotoUrls : [detailPhotoUrl]).map((pUrl, idx) => (
+                            <img
+                              key={idx}
+                              src={pUrl}
+                              alt={`현장 TBM 사진 ${idx + 1}`}
+                              className="tbm-sheet-img"
+                              style={{
+                                maxHeight: 220,
+                                maxWidth: detailPhotoUrls.length > 1 ? "48%" : "100%",
+                                objectFit: "contain",
+                                border: "1px solid #ccc",
+                              }}
+                            />
+                          ))}
+                        </div>
                       </td>
                     </tr>
                   )}
@@ -1149,11 +1196,29 @@ export default function TbmStatusPage() {
                       )}
                     </td>
                   </tr>
-                  {detailPhotoUrl && (
+{(detailPhotoUrls.length > 0 || detailPhotoUrl) && (
                     <tr>
-                      <th className="tbm-sheet-label" style={{ background: "#f9fafb" }}>TBM 실시 사진</th>
+                      <th className="tbm-sheet-label" style={{ background: "#f9fafb" }}>
+                        TBM 실시 사진
+                        {detailPhotoUrls.length > 1 ? ` (${detailPhotoUrls.length}장)` : ""}
+                      </th>
                       <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
-                        <img src={detailPhotoUrl} alt="조별 TBM 사진" className="tbm-sheet-img" style={{ maxHeight: 220, maxWidth: "100%", border: "1px solid #ccc" }} />
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+                          {(detailPhotoUrls.length > 0 ? detailPhotoUrls : [detailPhotoUrl]).map((pUrl, idx) => (
+                            <img
+                              key={idx}
+                              src={pUrl}
+                              alt={`조별 TBM 사진 ${idx + 1}`}
+                              className="tbm-sheet-img"
+                              style={{
+                                maxHeight: 220,
+                                maxWidth: detailPhotoUrls.length > 1 ? "48%" : "100%",
+                                objectFit: "contain",
+                                border: "1px solid #ccc",
+                              }}
+                            />
+                          ))}
+                        </div>
                       </td>
                     </tr>
                   )}
