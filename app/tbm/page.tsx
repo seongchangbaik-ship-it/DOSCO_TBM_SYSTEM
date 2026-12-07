@@ -27,8 +27,9 @@ function getProcessByTeamName(teamName: string): string {
   if (["P5", "P9", "P10", "C1", "P1", "P7", "P8"].includes(teamName)) return "조관";
   if (["SL2", "SL5"].includes(teamName)) return "슬리터";
   if (["SCP1", "SCP2"].includes(teamName)) return "도장";
-  if (["1출하", "2출하"].includes(teamName)) return "출하";
-  if (["1공무", "2공무", "전기파트"].includes(teamName)) return "공무";
+if (["1출하", "2출하"].includes(teamName)) return "출하";
+  if (["1공무", "2공무"].includes(teamName)) return "공무";
+  if (["전기파트"].includes(teamName)) return "전기";
   if (["1품질", "2품질", "품질파트"].includes(teamName)) return "품질";
   return "전사공통";
 }

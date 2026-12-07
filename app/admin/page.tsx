@@ -17,7 +17,7 @@ type Week = {
   photo_paths?: string[];
 };
 
-const PROCESS_LIST = ["조관", "슬리터", "도장", "출하", "공무", "품질", "전사공통"];
+const PROCESS_LIST = ["조관", "슬리터", "도장", "출하", "공무", "전기", "품질", "전사공통"];
 
 export default function Admin() {
   const [weeks, setWeeks] = useState<Week[]>([]);
