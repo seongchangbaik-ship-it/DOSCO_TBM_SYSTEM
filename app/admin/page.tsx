@@ -19,6 +19,56 @@ type Week = {
 
 const PROCESS_LIST = ["조관", "슬리터", "도장", "출하", "공무", "전기", "품질", "전사공통"];
 
+function pad2Admin(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function getTodayYmdAdmin(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2Admin(d.getMonth() + 1)}-${pad2Admin(d.getDate())}`;
+}
+
+function extractDateTimePartsAdmin(iso?: string | null) {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) {
+    return {
+      date: getTodayYmdAdmin(),
+      startHour: "08",
+      startMinute: "00",
+      endHour: "08",
+      endMinute: "30",
+    };
+  }
+  const startH = d.getHours();
+  const startM = d.getMinutes();
+  const endTotal = Math.min(23 * 60 + 59, startH * 60 + startM + 30);
+  const endH = Math.floor(endTotal / 60);
+  const endM = endTotal % 60;
+
+  return {
+    date: `${d.getFullYear()}-${pad2Admin(d.getMonth() + 1)}-${pad2Admin(d.getDate())}`,
+    startHour: pad2Admin(startH),
+    startMinute: pad2Admin(startM),
+    endHour: pad2Admin(endH),
+    endMinute: pad2Admin(endM),
+  };
+}
+
+function buildAdminEduIso(dateYmd: string, hour: string, minute: string): string {
+  const [y, m, d] = dateYmd.split("-").map(Number);
+  if (!y || !m || !d) return new Date().toISOString();
+  return new Date(y, m - 1, d, Number(hour) || 0, Number(minute) || 0, 0, 0).toISOString();
+}
+
+function formatAdminEduDateTime(iso?: string | null): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "-";
+  return `${d.getFullYear()}-${pad2Admin(d.getMonth() + 1)}-${pad2Admin(d.getDate())} ${pad2Admin(
+    d.getHours()
+  )}:${pad2Admin(d.getMinutes())}`;
+}
+
 export default function Admin() {
   const [weeks, setWeeks] = useState<Week[]>([]);
   const [acks, setAcks] = useState<any[]>([]);
@@ -32,6 +82,17 @@ export default function Admin() {
     photoUrl: string;
     eduPhotoUrls: string[];
   } | null>(null);
+
+  const [editRegularModal, setEditRegularModal] = useState<any | null>(null);
+  const [editRegDate, setEditRegDate] = useState<string>(() => getTodayYmdAdmin());
+  const [editRegStartHour, setEditRegStartHour] = useState<string>("08");
+  const [editRegStartMinute, setEditRegStartMinute] = useState<string>("00");
+  const [editRegEndHour, setEditRegEndHour] = useState<string>("08");
+  const [editRegEndMinute, setEditRegEndMinute] = useState<string>("30");
+  const [editRegLeader, setEditRegLeader] = useState<string>("");
+  const [editRegHealth, setEditRegHealth] = useState<string>("이상없음");
+  const [editRegHazard, setEditRegHazard] = useState<string>("");
+  const [savingRegularEdit, setSavingRegularEdit] = useState<boolean>(false);
 
   const [processRules, setProcessRules] = useState<any[]>([]);
   const [selectedProcess, setSelectedProcess] = useState("조관");
@@ -431,12 +492,92 @@ const DEFAULT_SAFETY_POINT =
         setDetailModal(null);
       }
 
-      setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기록이 삭제되었습니다.`);
+setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기록이 삭제되었습니다.`);
       await load();
     } catch (err: any) {
       setMsg("삭제 오류: " + (err?.message || "삭제 중 문제가 발생했습니다."));
     } finally {
       setDeletingKey(null);
+    }
+  }
+
+  function openEditRegularModal(item: any) {
+    const rawIso =
+      item.leaderSubmission?.submitted_at || item.workers?.[0]?.acknowledged_at || "";
+    const parts = extractDateTimePartsAdmin(rawIso);
+    setEditRegDate(parts.date);
+    setEditRegStartHour(parts.startHour);
+    setEditRegStartMinute(parts.startMinute);
+    setEditRegEndHour(parts.endHour);
+    setEditRegEndMinute(parts.endMinute);
+    setEditRegLeader(item.leaderSubmission?.leader_name || "");
+    setEditRegHealth(item.leaderSubmission?.health_status || "이상없음");
+    setEditRegHazard(item.leaderSubmission?.daily_hazard || "");
+    setEditRegularModal(item);
+  }
+
+  async function saveEditRegularRecord() {
+    if (!editRegularModal || savingRegularEdit) return;
+    if (!editRegDate) {
+      alert("교육 일자를 선택해 주세요.");
+      return;
+    }
+    const startTotal = Number(editRegStartHour) * 60 + Number(editRegStartMinute);
+    const endTotal = Number(editRegEndHour) * 60 + Number(editRegEndMinute);
+    if (endTotal < startTotal) {
+      alert("종료 시간은 시작 시간 이후로 선택해 주세요.");
+      return;
+    }
+
+    const newIso = buildAdminEduIso(editRegDate, editRegStartHour, editRegStartMinute);
+    setSavingRegularEdit(true);
+    setMsg("");
+
+    try {
+      if (editRegularModal.leaderSubmission?.id) {
+        const { error: subErr } = await supabase
+          .from("tbm_team_submissions")
+          .update({
+            submitted_at: newIso,
+            leader_name:
+              editRegLeader.trim() || editRegularModal.leaderSubmission.leader_name,
+            health_status: editRegHealth,
+            daily_hazard: editRegHazard.trim() || "특이사항 없음",
+          })
+          .eq("id", editRegularModal.leaderSubmission.id);
+
+        if (subErr) {
+          throw new Error("조장 기록 수정 실패: " + subErr.message);
+        }
+      }
+
+      if (editRegularModal.workers && editRegularModal.workers.length > 0) {
+        const completedIds = editRegularModal.workers
+          .filter((w: any) => w.acknowledged_at || w.status === "완료")
+          .map((w: any) => w.id);
+
+        if (completedIds.length > 0) {
+          const { error: ackErr } = await supabase
+            .from("tbm_acknowledgements")
+            .update({ acknowledged_at: newIso })
+            .in("id", completedIds);
+
+          if (ackErr) {
+            throw new Error("근로자 교육 일시 수정 실패: " + ackErr.message);
+          }
+        }
+      }
+
+      const targetLabel = `${editRegularModal.companyName} - ${editRegularModal.teamName}`;
+      setEditRegularModal(null);
+      setMsg(
+        `[${targetLabel}] 교육 일시(${editRegDate} ${editRegStartHour}:${editRegStartMinute}~${editRegEndHour}:${editRegEndMinute}) 및 내용이 수정되었습니다.`
+      );
+      await load();
+    } catch (err: any) {
+      alert("수정 오류: " + (err?.message || "저장 중 문제가 발생했습니다."));
+    } finally {
+      setSavingRegularEdit(false);
     }
   }
 
@@ -1281,52 +1422,74 @@ const DEFAULT_SAFETY_POINT =
                 </tr>
               </thead>
               <tbody>
-                {pagedRegular.map((m: any) => (
-                  <tr key={m.key}>
-                    <td>{m.weekLabel}</td>
-                    <td>
-                      <b>{m.companyName}</b>
-                    </td>
-                    <td>{m.teamName}</td>
-                    <td>
-                      {m.leaderSubmission ? (
-                        <span className="pill ok">
-                          제출완료 ({m.leaderSubmission.leader_name})
+{pagedRegular.map((m: any) => {
+                  const eduIso =
+                    m.leaderSubmission?.submitted_at || m.workers?.[0]?.acknowledged_at;
+                  return (
+                    <tr key={m.key}>
+                      <td>
+                        <div>{m.weekLabel}</div>
+                        <small className="muted" style={{ fontSize: 12 }}>
+                          일시: {formatAdminEduDateTime(eduIso)}
+                        </small>
+                      </td>
+                      <td>
+                        <b>{m.companyName}</b>
+                      </td>
+                      <td>{m.teamName}</td>
+                      <td>
+                        {m.leaderSubmission ? (
+                          <span className="pill ok">
+                            제출완료 ({m.leaderSubmission.leader_name})
+                          </span>
+                        ) : (
+                          <span className="pill wait">조장 미제출</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className="pill" style={{ background: "#eff6ff", color: "#1d4ed8" }}>
+                          {m.workers.length}명 서명완료
                         </span>
-                      ) : (
-                        <span className="pill wait">조장 미제출</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className="pill" style={{ background: "#eff6ff", color: "#1d4ed8" }}>
-                        {m.workers.length}명 서명완료
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        <button
-                          className="btn secondary"
-                          onClick={() => openAdminTbmDetail("regular", m)}
-                        >
-                          상세 / 일지출력
-                        </button>
-                        <button
-                          type="button"
-                          className="btn secondary"
-                          style={{
-                            color: "#ef4444",
-                            background: "#fee2e2",
-                            borderColor: "#fca5a5",
-                          }}
-                          disabled={deletingKey === m.key}
-                          onClick={() => deleteRegularTeamRecord(m)}
-                        >
-                          {deletingKey === m.key ? "삭제 중..." : "삭제"}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{
+                              color: "#1d4ed8",
+                              background: "#eff6ff",
+                              borderColor: "#93c5fd",
+                              fontWeight: 700,
+                            }}
+                            onClick={() => openEditRegularModal(m)}
+                          >
+                            수정
+                          </button>
+                          <button
+                            className="btn secondary"
+                            onClick={() => openAdminTbmDetail("regular", m)}
+                          >
+                            상세 / 일지출력
+                          </button>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{
+                              color: "#ef4444",
+                              background: "#fee2e2",
+                              borderColor: "#fca5a5",
+                            }}
+                            disabled={deletingKey === m.key}
+                            onClick={() => deleteRegularTeamRecord(m)}
+                          >
+                            {deletingKey === m.key ? "삭제 중..." : "삭제"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {!mergedRegular.length && (
                   <tr>
                     <td colSpan={6} className="empty">
@@ -1671,6 +1834,184 @@ const DEFAULT_SAFETY_POINT =
         </div>
       </main>
 
+{/* 정기 안전교육 일시 및 내역 수정 모달 */}
+      {editRegularModal && (
+        <div
+          className="no-print"
+          onClick={() => setEditRegularModal(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.65)",
+            zIndex: 1000,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: 500,
+              width: "100%",
+              background: "#fff",
+              borderRadius: 14,
+              padding: 20,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                paddingBottom: 10,
+                marginBottom: 14,
+                borderBottom: "1px solid #e2e8f0",
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16.5 }}>정기 안전교육 일시·내역 수정</h3>
+                <div className="muted" style={{ fontSize: 12.5 }}>
+                  {editRegularModal.weekLabel} · {editRegularModal.companyName} (
+                  {editRegularModal.teamName})
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ padding: "5px 10px", fontSize: 12 }}
+                onClick={() => setEditRegularModal(null)}
+              >
+                닫기
+              </button>
+            </div>
+
+            <div className="field" style={{ marginTop: 0 }}>
+              <label>교육 일시 (연·월·일 / 시작 시·분 ~ 종료 시·분)</label>
+              <input
+                type="date"
+                className="input"
+                value={editRegDate}
+                onChange={(e) => setEditRegDate(e.target.value)}
+                style={{ marginBottom: 8 }}
+              />
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr auto 1fr 1fr",
+                  gap: 6,
+                  alignItems: "center",
+                }}
+              >
+                <select
+                  value={editRegStartHour}
+                  onChange={(e) => setEditRegStartHour(e.target.value)}
+                >
+                  {Array.from({ length: 24 }, (_, h) => pad2Admin(h)).map((h) => (
+                    <option key={h} value={h}>
+                      {h}시
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={editRegStartMinute}
+                  onChange={(e) => setEditRegStartMinute(e.target.value)}
+                >
+                  {Array.from({ length: 60 }, (_, m) => pad2Admin(m)).map((m) => (
+                    <option key={m} value={m}>
+                      {m}분
+                    </option>
+                  ))}
+                </select>
+                <span style={{ textAlign: "center", fontWeight: 700, color: "#475569" }}>~</span>
+                <select
+                  value={editRegEndHour}
+                  onChange={(e) => setEditRegEndHour(e.target.value)}
+                >
+                  {Array.from({ length: 24 }, (_, h) => pad2Admin(h)).map((h) => (
+                    <option key={h} value={h}>
+                      {h}시
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={editRegEndMinute}
+                  onChange={(e) => setEditRegEndMinute(e.target.value)}
+                >
+                  {Array.from({ length: 60 }, (_, m) => pad2Admin(m)).map((m) => (
+                    <option key={m} value={m}>
+                      {m}분
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="muted" style={{ fontSize: 12, marginTop: 5 }}>
+                저장 시 조장 제출 일시와 참여 근로자({editRegularModal.workers?.length || 0}명)의 확인 일시가 함께 변경됩니다.
+              </div>
+            </div>
+
+            {editRegularModal.leaderSubmission && (
+              <>
+                <div className="field">
+                  <label>제출자(조장) 이름</label>
+                  <input
+                    className="input"
+                    value={editRegLeader}
+                    onChange={(e) => setEditRegLeader(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label>작업자 건강 및 보호구 상태</label>
+                  <select
+                    value={editRegHealth}
+                    onChange={(e) => setEditRegHealth(e.target.value)}
+                  >
+                    <option value="이상없음">
+                      전원 이상없음 (보호구 착용 및 건강 양호)
+                    </option>
+                    <option value="보호구 보완 조치 완료">
+                      보호구 미비자 보완 조치 후 작업 투입
+                    </option>
+                    <option value="건강 이상자 작업 조정">
+                      건강 이상자(음주·피로 등) 작업 제외/조정
+                    </option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>금주 중점 위험요인 및 안전대책</label>
+                  <input
+                    className="input"
+                    value={editRegHazard}
+                    onChange={(e) => setEditRegHazard(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+
+            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 1 }}
+                disabled={savingRegularEdit}
+                onClick={saveEditRegularRecord}
+              >
+                {savingRegularEdit ? "저장 중..." : "수정 내용 저장"}
+              </button>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setEditRegularModal(null)}
+              >
+                취소
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 관리자용 통합 TBM 일지 상세 및 A4 출력 모달 */}
       {detailModal && (
         <div
@@ -1817,12 +2158,21 @@ const DEFAULT_SAFETY_POINT =
                       정 기 안 전 교 육 및 T B M 일 지
                     </th>
                   </tr>
-                  <tr>
+<tr>
                     <th className="admin-sheet-label">교육 회차</th>
                     <td>{detailModal.data.weekLabel}</td>
                     <th className="admin-sheet-label">소속 / 조</th>
                     <td>
                       {detailModal.data.companyName} / {detailModal.data.teamName}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="admin-sheet-label">교육 일시</th>
+                    <td colSpan={3}>
+                      {formatAdminEduDateTime(
+                        detailModal.data.leaderSubmission?.submitted_at ||
+                          detailModal.data.workers?.[0]?.acknowledged_at
+                      )}
                     </td>
                   </tr>
                   <tr>
