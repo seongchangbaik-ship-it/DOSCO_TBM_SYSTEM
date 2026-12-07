@@ -203,8 +203,8 @@ export default function ForkliftAdminPage() {
     setEditIssueStatus(item.return_issue_status === "있음" ? "있음" : "없음");
     setEditReturnNote(item.return_note || "");
 
-    const chk = item.checklist || {};
-    setEditWorkRulesAgreed(Boolean(chk.work_rules_agreed));
+const chk = item.checklist || {};
+    setEditWorkRulesAgreed(Boolean(chk.agreed_safety_rules || chk.work_rules_agreed));
     const nextChk: Record<string, string> = {};
     Object.keys(PRE_WORK_LABELS).forEach((k) => {
       nextChk[k] = chk[k] || "적정 ○";
@@ -231,9 +231,10 @@ export default function ForkliftAdminPage() {
         : null;
       const isNowReturned = isReturnedStatus(editStatus) || Boolean(returnedIso);
 
-      const mergedChecklist = {
+const mergedChecklist = {
         ...(editingLog.checklist || {}),
         ...editChecklist,
+        agreed_safety_rules: editWorkRulesAgreed,
         work_rules_agreed: editWorkRulesAgreed,
       };
 
@@ -361,8 +362,8 @@ export default function ForkliftAdminPage() {
           item.pickup_location || "-",
           pickedStr,
           returned ? item.return_location || "-" : "미반납",
-          returnedStr,
-          chk.work_rules_agreed ? "준수 동의" : "미기록",
+returnedStr,
+          Boolean(chk.agreed_safety_rules || chk.work_rules_agreed) ? "준수 동의" : "미기록",
           chk["1"] || "-",
           chk["2"] || "-",
           chk["3"] || "-",
@@ -567,13 +568,15 @@ export default function ForkliftAdminPage() {
           </tbody>
         </table>
 
-        <div class="rule-box">
+<div class="rule-box">
           <b>작업중 안전수칙 준수 여부:</b> ${
-            chk.work_rules_agreed ? "작업중 안전수칙을 준수하겠습니다. (동의 완료)" : "미기록"
+            Boolean(chk.agreed_safety_rules || chk.work_rules_agreed)
+              ? "작업중 안전수칙을 준수하겠습니다. (동의 완료)"
+              : "미기록"
           }
           <br />
           <b>점검 및 반납 서약:</b> ${
-            item.pledge_agreed
+            Boolean(chk.agreed_return_pledge || item.pledge_agreed)
               ? "작업 전 지게차 점검을 완료하였고 안전하게 작업하고 종료 후 정해진 장소에 반납하겠습니다. (동의 완료)"
               : "미기록"
           }
@@ -1283,8 +1286,13 @@ export default function ForkliftAdminPage() {
               <br />
               <b>수령:</b> {selectedLog.pickup_location} ({formatDateTimeMinute(selectedLog.picked_up_at)})
               <br />
-              <b>작업중 안전수칙 준수:</b>{" "}
-              {selectedLog.checklist?.work_rules_agreed ? "준수 동의" : "미기록"}
+<b>작업중 안전수칙 준수:</b>{" "}
+              {Boolean(
+                selectedLog.checklist?.agreed_safety_rules ||
+                  selectedLog.checklist?.work_rules_agreed
+              )
+                ? "준수 동의"
+                : "미기록"}
               <br />
               <b>반납:</b>{" "}
               {isReturnedStatus(selectedLog.status)
