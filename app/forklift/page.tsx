@@ -59,8 +59,22 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+type ActiveForkliftInfo = {
+  forklift_type: string;
+  user_name: string;
+  company_name: string;
+  picked_up_at: string;
+};
+
 function getNowDateYmd(): string {
   const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function getDateYmdFromIso(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
@@ -127,7 +141,60 @@ export default function ForkliftApplyPage() {
       picked_up_at: string;
     }[]
   >([]);
-  const [msg, setMsg] = useState<string>("");
+const [msg, setMsg] = useState<string>("");
+  const [activeForkliftMap, setActiveForkliftMap] = useState<
+    Record<string, ActiveForkliftInfo>
+  >({});
+
+  useEffect(() => {
+    if (!configured) return;
+    let mounted = true;
+
+    async function fetchTodayActiveForklifts(isInitial = false) {
+      const todayYmd = getNowDateYmd();
+      const { data, error } = await supabase
+        .from("forklift_logs")
+        .select("forklift_type, user_name, company_name, picked_up_at")
+        .eq("status", "사용중")
+        .order("picked_up_at", { ascending: false });
+
+      if (error || !mounted) return;
+
+      const map: Record<string, ActiveForkliftInfo> = {};
+      for (const row of data || []) {
+        if (getDateYmdFromIso(row.picked_up_at) === todayYmd && !map[row.forklift_type]) {
+          map[row.forklift_type] = row;
+        }
+      }
+      setActiveForkliftMap(map);
+
+      if (isInitial) {
+        setSelectedForklifts((prev) => prev.filter((ft) => !map[ft]));
+      }
+    }
+
+    fetchTodayActiveForklifts(true);
+
+    const channel = supabase
+      .channel("forklift-apply-active-check")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "forklift_logs" },
+        () => {
+          fetchTodayActiveForklifts(false);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      mounted = false;
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const conflictForklifts = selectedForklifts.filter(
+    (ft) => !!activeForkliftMap[ft]
+  );
 
   useEffect(() => {
     if (!manualPickupTime) {
@@ -147,6 +214,10 @@ export default function ForkliftApplyPage() {
     setMsg("");
     if (selectedForklifts.length === 0) {
       setMsg("지게차 종류를 1대 이상 선택해 주세요.");
+      return;
+    }
+    if (conflictForklifts.length > 0) {
+      setMsg("다른 사용자가 사용중인 지게차입니다. 지게차 사용 현황에서 확인해주세요.");
       return;
     }
     if (companyName === "기타업체" && !customCompanyName.trim()) {
@@ -254,8 +325,12 @@ export default function ForkliftApplyPage() {
       setMsg("Supabase 환경변수가 설정되지 않았습니다.");
       return;
     }
-    if (selectedForklifts.length === 0) {
+if (selectedForklifts.length === 0) {
       setMsg("사용할 지게차를 1대 이상 선택해 주세요.");
+      return;
+    }
+    if (conflictForklifts.length > 0) {
+      setMsg("다른 사용자가 사용중인 지게차입니다. 지게차 사용 현황에서 확인해주세요.");
       return;
     }
     const finalCompanyName =
@@ -339,8 +414,32 @@ export default function ForkliftApplyPage() {
       status: "사용중",
     }));
 
-    setSubmitting(true);
+setSubmitting(true);
     try {
+      const todayYmd = getNowDateYmd();
+      const { data: latestActive } = await supabase
+        .from("forklift_logs")
+        .select("forklift_type, user_name, company_name, picked_up_at")
+        .eq("status", "사용중")
+        .in("forklift_type", selectedForklifts);
+
+      const latestConflict = (latestActive || []).filter(
+        (row) => getDateYmdFromIso(row.picked_up_at) === todayYmd
+      );
+
+      if (latestConflict.length > 0) {
+        setActiveForkliftMap((prev) => {
+          const next = { ...prev };
+          for (const row of latestConflict) {
+            next[row.forklift_type] = row;
+          }
+          return next;
+        });
+        setMsg("다른 사용자가 사용중인 지게차입니다. 지게차 사용 현황에서 확인해주세요.");
+        setSubmitting(false);
+        return;
+      }
+
       const { data, error } = await supabase
         .from("forklift_logs")
         .insert(rowsToInsert)
@@ -513,9 +612,14 @@ export default function ForkliftApplyPage() {
           color: #0f172a;
           transition: all 0.15s ease;
         }
-        .fl-option-box.active {
+.fl-option-box.active {
           border-color: #2563eb;
           background: #eff6ff;
+        }
+        .fl-option-box.conflict {
+          border-color: #dc2626;
+          background: #fef2f2;
+          color: #dc2626;
         }
         .fl-option-box input {
           width: 18px;
@@ -524,6 +628,9 @@ export default function ForkliftApplyPage() {
           margin: 0;
           cursor: pointer;
           flex-shrink: 0;
+        }
+        .fl-option-box.conflict input {
+          accent-color: #dc2626;
         }
         .fl-grid-2 {
           display: grid;
@@ -618,22 +725,40 @@ export default function ForkliftApplyPage() {
           <section className="fl-card">
             <h2 className="fl-sec-title">1. 지게차 · 사용자 · 키 수령 장소</h2>
 
-            <div style={{ marginBottom: 16 }}>
+<div style={{ marginBottom: 16 }}>
               <label className="fl-label">지게차 종류 (복수 선택 가능)</label>
               <div className="fl-stack">
                 {FORKLIFT_TYPES.map((ft) => {
                   const checked = selectedForklifts.includes(ft);
+                  const activeInfo = activeForkliftMap[ft];
+                  const isConflict = checked && !!activeInfo;
                   return (
                     <label
                       key={ft}
-                      className={`fl-option-box ${checked ? "active" : ""}`}
+                      className={`fl-option-box ${
+                        isConflict ? "conflict" : checked ? "active" : ""
+                      }`}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleForklift(ft)}
                       />
-                      <span>{ft}</span>
+                      <span style={{ flex: 1 }}>{ft}</span>
+                      {activeInfo && (
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            padding: "3px 8px",
+                            borderRadius: 999,
+                            background: isConflict ? "#fee2e2" : "#fef3c7",
+                            color: isConflict ? "#b91c1c" : "#b45309",
+                          }}
+                        >
+                          사용중 ({activeInfo.user_name})
+                        </span>
+                      )}
                     </label>
                   );
                 })}
@@ -644,6 +769,42 @@ export default function ForkliftApplyPage() {
                   ? selectedForklifts.join(", ")
                   : "없음"}
               </div>
+
+              {conflictForklifts.length > 0 && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    background: "#fef2f2",
+                    border: "1px solid #fca5a5",
+                    color: "#dc2626",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <div>
+                    다른 사용자가 사용중인 지게차입니다. 지게차 사용 현황에서 확인해주세요.
+                  </div>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginTop: 3 }}>
+                    사용중 차량:{" "}
+                    {conflictForklifts
+                      .map(
+                        (ft) =>
+                          `${ft} (${activeForkliftMap[ft]?.company_name} / ${activeForkliftMap[ft]?.user_name})`
+                      )
+                      .join(", ")}{" "}
+                    ·{" "}
+                    <Link
+                      href="/forklift/status"
+                      style={{ color: "#b91c1c", textDecoration: "underline" }}
+                    >
+                      사용 현황 바로가기
+                    </Link>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div style={{ marginBottom: 16 }}>
