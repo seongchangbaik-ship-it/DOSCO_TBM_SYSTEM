@@ -71,13 +71,6 @@ function getNowDateYmd(): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
-function getDateYmdFromIso(iso?: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-}
-
 function getNowHour(): string {
   return pad2(new Date().getHours());
 }
@@ -150,8 +143,7 @@ const [msg, setMsg] = useState<string>("");
     if (!configured) return;
     let mounted = true;
 
-    async function fetchTodayActiveForklifts(isInitial = false) {
-      const todayYmd = getNowDateYmd();
+async function fetchActiveForklifts(isInitial = false) {
       const { data, error } = await supabase
         .from("forklift_logs")
         .select("forklift_type, user_name, company_name, picked_up_at")
@@ -162,7 +154,7 @@ const [msg, setMsg] = useState<string>("");
 
       const map: Record<string, ActiveForkliftInfo> = {};
       for (const row of data || []) {
-        if (getDateYmdFromIso(row.picked_up_at) === todayYmd && !map[row.forklift_type]) {
+        if (!map[row.forklift_type]) {
           map[row.forklift_type] = row;
         }
       }
@@ -173,7 +165,7 @@ const [msg, setMsg] = useState<string>("");
       }
     }
 
-    fetchTodayActiveForklifts(true);
+    fetchActiveForklifts(true);
 
     const channel = supabase
       .channel("forklift-apply-active-check")
@@ -181,7 +173,7 @@ const [msg, setMsg] = useState<string>("");
         "postgres_changes",
         { event: "*", schema: "public", table: "forklift_logs" },
         () => {
-          fetchTodayActiveForklifts(false);
+          fetchActiveForklifts(false);
         }
       )
       .subscribe();
@@ -416,16 +408,14 @@ if (selectedForklifts.length === 0) {
 
 setSubmitting(true);
     try {
-      const todayYmd = getNowDateYmd();
       const { data: latestActive } = await supabase
         .from("forklift_logs")
         .select("forklift_type, user_name, company_name, picked_up_at")
         .eq("status", "사용중")
-        .in("forklift_type", selectedForklifts);
+        .in("forklift_type", selectedForklifts)
+        .order("picked_up_at", { ascending: false });
 
-      const latestConflict = (latestActive || []).filter(
-        (row) => getDateYmdFromIso(row.picked_up_at) === todayYmd
-      );
+      const latestConflict = latestActive || [];
 
       if (latestConflict.length > 0) {
         setActiveForkliftMap((prev) => {
