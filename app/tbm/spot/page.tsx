@@ -80,9 +80,9 @@ const [healthStatus, setHealthStatus] = useState("전원 이상없음 (보호구
     });
   }, []);
 
-  const selectedCompany = companies.find(c => c.id === companyId);
+const selectedCompany = companies.find(c => c.id === companyId);
   const teamOrder: Record<string, string[]> = {
-    "동아스틸": ["전기파트", "품질파트", "기타부서"],
+    "동아스틸": ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
     "다인스틸": ["P5", "P9", "P10"],
     "나로스틸": ["C1", "P1", "P7", "P8"],
     "세현스틸": ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],

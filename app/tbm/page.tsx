@@ -27,9 +27,9 @@ function getProcessByTeamName(teamName: string): string {
   if (["P5", "P9", "P10", "C1", "P1", "P7", "P8"].includes(teamName)) return "조관";
   if (["SL2", "SL5"].includes(teamName)) return "슬리터";
   if (["SCP1", "SCP2"].includes(teamName)) return "도장";
-  if (["1출하", "2출하"].includes(teamName)) return "출하";
+if (["1출하", "2출하"].includes(teamName)) return "출하";
   if (["1공무", "2공무"].includes(teamName)) return "공무";
-  if (["전기파트"].includes(teamName)) return "전기";
+  if (["1공장 전기파트", "2공장 전기파트", "전기파트"].includes(teamName)) return "전기";
   if (["1품질", "2품질", "품질파트"].includes(teamName)) return "품질";
   return "전사공통";
 }
@@ -166,8 +166,8 @@ function TBMForm() {
   const filtered = teams.filter((t) => t.company_id === company);
   const selectedCompanyName = companies.find((c) => c.id === company)?.name;
 
-  const teamOrder: Record<string, string[]> = {
-    동아스틸: ["전기파트", "품질파트", "기타부서"],
+const teamOrder: Record<string, string[]> = {
+    동아스틸: ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
     다인스틸: ["P5", "P9", "P10"],
     나로스틸: ["C1", "P1", "P7", "P8"],
     세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
