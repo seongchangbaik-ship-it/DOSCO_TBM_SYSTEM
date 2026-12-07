@@ -112,11 +112,18 @@ function TBMForm() {
       return;
     }
 
-    (async () => {
+(async () => {
+      const now = new Date();
+      const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
       const [c, t, w, r] = await Promise.all([
         supabase.from("companies").select("id,name").eq("active", true).order("name"),
         supabase.from("teams").select("id,name,company_id").eq("active", true).order("name"),
-        supabase.from("tbm_weeks").select("*").eq("is_published", true).order("starts_at", { ascending: false }),
+        supabase
+          .from("tbm_weeks")
+          .select("*")
+          .eq("is_published", true)
+          .lte("starts_at", todayYmd)
+          .order("starts_at", { ascending: false }),
         supabase
           .from("tbm_process_rules")
           .select("id,process_name,rule_text")

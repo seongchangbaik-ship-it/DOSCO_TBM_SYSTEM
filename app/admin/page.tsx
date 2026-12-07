@@ -672,8 +672,14 @@ setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기�
       return;
     }
 
+const now = new Date();
+    const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     setMsg(
-      editingId ? "교육자료가 수정되었습니다." : "TBM 교육자료가 게시되었습니다."
+      editingId
+        ? "교육자료가 수정되었습니다."
+        : start > todayYmd
+        ? `교육자료가 예약 등록되었습니다. (${start}부터 근로자·조장 화면에 자동 공개됩니다.)`
+        : "TBM 교육자료가 게시되었습니다."
     );
 
     selectedPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
@@ -1359,10 +1365,26 @@ const teamOrder: Record<string, string[]> = {
                         </button>
                       </td>
                       <td>{w.topic}</td>
-                      <td>
-                        <span className={`pill ${w.is_published ? "ok" : "wait"}`}>
-                          {w.is_published ? "게시 중" : "미게시"}
-                        </span>
+<td>
+                        {(() => {
+                          const now = new Date();
+                          const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+                          const isScheduled = w.is_published && w.starts_at > todayYmd;
+                          if (!w.is_published) {
+                            return <span className="pill wait">미게시</span>;
+                          }
+                          if (isScheduled) {
+                            return (
+                              <span
+                                className="pill"
+                                style={{ background: "#fef3c7", color: "#b45309", fontWeight: 700 }}
+                              >
+                                예약 대기 ({w.starts_at} 공개)
+                              </span>
+                            );
+                          }
+                          return <span className="pill ok">게시 중</span>;
+                        })()}
                       </td>
                       <td>
                         {w.starts_at} ~ {w.ends_at}

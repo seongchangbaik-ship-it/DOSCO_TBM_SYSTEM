@@ -168,10 +168,14 @@ export default function TbmStatusPage() {
     setRegularItems(mergedList);
     setSpotItems((spotsRes.data as SpotLogItem[]) || []);
 
+const now = new Date();
+    const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const [weeksRes, companiesRes, teamsRes] = await Promise.all([
       supabase
         .from("tbm_weeks")
         .select("id, week_label, topic, is_published")
+        .eq("is_published", true)
+        .lte("starts_at", todayYmd)
         .order("starts_at", { ascending: false })
         .limit(30),
       supabase.from("companies").select("id, name").eq("active", true).order("name"),

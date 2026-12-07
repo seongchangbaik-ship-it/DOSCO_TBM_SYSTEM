@@ -45,17 +45,20 @@ export default function RegularTBMPage() {
     setMaterialPhotos(urls);
   }
 
-  useEffect(() => {
+useEffect(() => {
     if (!configured) {
       setLoading(false);
       return;
     }
     (async () => {
       setLoading(true);
+      const now = new Date();
+      const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
       const { data } = await supabase
         .from("tbm_weeks")
         .select("id,title,topic,content,week_label,starts_at,ends_at,photo_paths")
         .eq("is_published", true)
+        .lte("starts_at", todayYmd)
         .order("starts_at", { ascending: false });
 
       setWeeks((data as WeekItem[]) || []);
