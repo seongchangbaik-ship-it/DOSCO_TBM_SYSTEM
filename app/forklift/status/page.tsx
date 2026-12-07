@@ -193,7 +193,8 @@ const nextLogs = data || [];
     }));
   }
 
-  const activeCount = logs.filter((l) => l.status === "사용중").length;
+const activeLogs = logs.filter((l) => l.status === "사용중");
+  const activeCount = activeLogs.length;
   const returnedCount = logs.filter((l) => isReturnedOnly(l.status)).length;
   const confirmDoneCount = logs.filter((l) => isConfirmDone(l.status)).length;
 
@@ -221,11 +222,78 @@ const nextLogs = data || [];
         </div>
       </div>
 
-      <div className="grid section">
-        <div className="card">
-          <div className="muted">사용중</div>
-          <div className="metric">{activeCount}</div>
+<style>{`
+        .fl-summary-grid {
+          display: grid;
+          grid-template-columns: 1.65fr 1fr 1fr;
+          gap: 14px;
+        }
+        .fl-active-card {
+          display: flex;
+          align-items: center;
+          gap: 16px;
+        }
+        .fl-active-list {
+          flex: 1;
+          min-width: 0;
+          border-left: 1px solid #e2e8f0;
+          padding-left: 14px;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+        @media (max-width: 768px) {
+          .fl-summary-grid {
+            grid-template-columns: 1fr;
+          }
+          .fl-active-card {
+            align-items: flex-start;
+          }
+        }
+      `}</style>
+
+      <div className="fl-summary-grid section">
+        <div className="card fl-active-card">
+          <div style={{ flexShrink: 0 }}>
+            <div className="muted">사용중</div>
+            <div className="metric">{activeCount}</div>
+          </div>
+
+          <div className="fl-active-list">
+            {activeLogs.length === 0 ? (
+              <span className="muted" style={{ fontSize: 13 }}>
+                현재 사용중인 지게차가 없습니다.
+              </span>
+            ) : (
+              activeLogs.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 6,
+                    flexWrap: "wrap",
+                    fontSize: 12.5,
+                    background: "#fffbeb",
+                    border: "1px solid #fde68a",
+                    borderRadius: 8,
+                    padding: "5px 9px",
+                    color: "#0f172a",
+                  }}
+                >
+                  <span style={{ color: "#64748b", fontWeight: 600 }}>
+                    {getDateKey(item.picked_up_at)}
+                  </span>
+                  <span style={{ color: "#cbd5e1" }}>·</span>
+                  <b style={{ color: "#1e3a8a" }}>{item.forklift_type}</b>
+                  <span style={{ color: "#cbd5e1" }}>·</span>
+                  <b>{item.user_name}</b>
+                </div>
+              ))
+            )}
+          </div>
         </div>
+
         <div className="card">
           <div className="muted">반납완료</div>
           <div className="metric">{returnedCount}</div>
