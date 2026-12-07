@@ -27,11 +27,26 @@ function getProcessByTeamName(teamName: string): string {
   if (["P5", "P9", "P10", "C1", "P1", "P7", "P8"].includes(teamName)) return "조관";
   if (["SL2", "SL5"].includes(teamName)) return "슬리터";
   if (["SCP1", "SCP2"].includes(teamName)) return "도장";
-if (["1출하", "2출하"].includes(teamName)) return "출하";
+  if (["1출하", "2출하"].includes(teamName)) return "출하";
   if (["1공무", "2공무"].includes(teamName)) return "공무";
   if (["전기파트"].includes(teamName)) return "전기";
   if (["1품질", "2품질", "품질파트"].includes(teamName)) return "품질";
   return "전사공통";
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function getTodayYmd(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function buildEduIso(dateYmd: string, hour: string, minute: string): string {
+  const [y, m, d] = dateYmd.split("-").map(Number);
+  if (!y || !m || !d) return new Date().toISOString();
+  return new Date(y, m - 1, d, Number(hour) || 0, Number(minute) || 0, 0, 0).toISOString();
 }
 
 function TBMForm() {
@@ -40,6 +55,12 @@ function TBMForm() {
   const qrTeamId = searchParams.get("t") || "";
   const qrWeekId = searchParams.get("w") || "";
   const qrWorkerName = searchParams.get("name") || "";
+
+  const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
+  const [startHour, setStartHour] = useState<string>("08");
+  const [startMinute, setStartMinute] = useState<string>("00");
+  const [endHour, setEndHour] = useState<string>("08");
+  const [endMinute, setEndMinute] = useState<string>("30");
 
   const [companies, setCompanies] = useState<Company[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -257,6 +278,18 @@ function TBMForm() {
     setMsg("");
     setCanRetry(false);
 
+if (!eduDate) {
+      setMsg("교육 일자를 선택해 주세요.");
+      return;
+    }
+    const startTotalMin = Number(startHour) * 60 + Number(startMinute);
+    const endTotalMin = Number(endHour) * 60 + Number(endMinute);
+    if (endTotalMin < startTotalMin) {
+      setMsg("교육 종료 시간은 시작 시간 이후로 선택해 주세요.");
+      return;
+    }
+    const eduIso = buildEduIso(eduDate, startHour, startMinute);
+
     if (!company || !team || !name.trim()) {
       setMsg("소속 회사, 조, 본인 이름을 입력해 주세요.");
       return;
@@ -293,9 +326,9 @@ function TBMForm() {
         worker_name: name.trim(),
         selected_rules: selectedRules,
         signature_data: signatureData,
-        status: "완료",
+status: "완료",
         is_individual_scheduled: false,
-        acknowledged_at: new Date().toISOString(),
+        acknowledged_at: eduIso,
       };
 
       const { data: existingPending } = await supabase
@@ -439,6 +472,55 @@ function TBMForm() {
                   QR 자동선택 완료
                 </span>
               )}
+            </div>
+
+<div className="field">
+              <label>교육 일시 (기본: 당일 08:00 ~ 08:30)</label>
+              <input
+                type="date"
+                className="input"
+                value={eduDate}
+                onChange={(e) => setEduDate(e.target.value)}
+                style={{ marginBottom: 8 }}
+              />
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr auto 1fr 1fr",
+                  gap: 6,
+                  alignItems: "center",
+                }}
+              >
+                <select value={startHour} onChange={(e) => setStartHour(e.target.value)}>
+                  {Array.from({ length: 24 }, (_, h) => pad2(h)).map((h) => (
+                    <option key={h} value={h}>
+                      {h}시
+                    </option>
+                  ))}
+                </select>
+                <select value={startMinute} onChange={(e) => setStartMinute(e.target.value)}>
+                  {Array.from({ length: 60 }, (_, m) => pad2(m)).map((m) => (
+                    <option key={m} value={m}>
+                      {m}분
+                    </option>
+                  ))}
+                </select>
+                <span style={{ textAlign: "center", fontWeight: 700, color: "#475569" }}>~</span>
+                <select value={endHour} onChange={(e) => setEndHour(e.target.value)}>
+                  {Array.from({ length: 24 }, (_, h) => pad2(h)).map((h) => (
+                    <option key={h} value={h}>
+                      {h}시
+                    </option>
+                  ))}
+                </select>
+                <select value={endMinute} onChange={(e) => setEndMinute(e.target.value)}>
+                  {Array.from({ length: 60 }, (_, m) => pad2(m)).map((m) => (
+                    <option key={m} value={m}>
+                      {m}분
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="field">

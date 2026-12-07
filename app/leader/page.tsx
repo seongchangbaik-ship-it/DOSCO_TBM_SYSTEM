@@ -32,11 +32,26 @@ function getProcessByTeamName(teamName: string): string {
   if (["P5", "P9", "P10", "C1", "P1", "P7", "P8"].includes(teamName)) return "조관";
   if (["SL2", "SL5"].includes(teamName)) return "슬리터";
   if (["SCP1", "SCP2"].includes(teamName)) return "도장";
-if (["1출하", "2출하"].includes(teamName)) return "출하";
+  if (["1출하", "2출하"].includes(teamName)) return "출하";
   if (["1공무", "2공무"].includes(teamName)) return "공무";
   if (["전기파트"].includes(teamName)) return "전기";
   if (["1품질", "2품질", "품질파트"].includes(teamName)) return "품질";
   return "전사공통";
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function getTodayYmd(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function buildEduIso(dateYmd: string, hour: string, minute: string): string {
+  const [y, m, d] = dateYmd.split("-").map(Number);
+  if (!y || !m || !d) return new Date().toISOString();
+  return new Date(y, m - 1, d, Number(hour) || 0, Number(minute) || 0, 0, 0).toISOString();
 }
 
 function LeaderForm() {
@@ -47,10 +62,16 @@ function LeaderForm() {
   const [teams, setTeams] = useState<Team[]>([]);
   const [weeks, setWeeks] = useState<Week[]>([]);
   const [processRules, setProcessRules] = useState<ProcessRule[]>([]);
+const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
+  const [startHour, setStartHour] = useState<string>("08");
+  const [startMinute, setStartMinute] = useState<string>("00");
+  const [endHour, setEndHour] = useState<string>("08");
+  const [endMinute, setEndMinute] = useState<string>("30");
+
   const [company, setCompany] = useState("");
   const [team, setTeam] = useState("");
   const [week, setWeek] = useState("");
-const [leader, setLeader] = useState("");
+  const [leader, setLeader] = useState("");
   const [healthStatus, setHealthStatus] = useState("이상없음");
   const [dailyHazard, setDailyHazard] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -403,6 +424,18 @@ function handleFilesChange(e: React.ChangeEvent<HTMLInputElement>) {
     setNotice("", false);
     setCanRetry(false);
 
+if (!eduDate) {
+      setNotice("교육 일자를 선택해 주세요.", true);
+      return;
+    }
+    const startTotalMin = Number(startHour) * 60 + Number(startMinute);
+    const endTotalMin = Number(endHour) * 60 + Number(endMinute);
+    if (endTotalMin < startTotalMin) {
+      setNotice("교육 종료 시간은 시작 시간 이후로 선택해 주세요.", true);
+      return;
+    }
+    const eduIso = buildEduIso(eduDate, startHour, startMinute);
+
     if (!company || !team || !week || !leader.trim() || files.length === 0) {
       setNotice("모든 항목과 사진을 1장 이상 첨부해 주세요.", true);
       return;
@@ -439,10 +472,10 @@ function handleFilesChange(e: React.ChangeEvent<HTMLInputElement>) {
           team_id: team,
           leader_name: leader.trim(),
           health_status: healthStatus,
-          daily_hazard: dailyHazard.trim() || "특이사항 없음",
+daily_hazard: dailyHazard.trim() || "특이사항 없음",
           photo_path: primaryPath,
           photo_paths: uploadedPaths,
-          submitted_at: new Date().toISOString(),
+          submitted_at: eduIso,
         },
         { onConflict: "week_id,team_id" }
       );
@@ -460,7 +493,7 @@ function handleFilesChange(e: React.ChangeEvent<HTMLInputElement>) {
           signature_data: entry.individual_scheduled ? null : entry.signature_data,
           status: entry.individual_scheduled ? "개별진행" : "완료",
           is_individual_scheduled: entry.individual_scheduled,
-          acknowledged_at: entry.individual_scheduled ? null : new Date().toISOString(),
+          acknowledged_at: entry.individual_scheduled ? null : eduIso,
         }));
         const { error: ackError } = await supabase
           .from("tbm_acknowledgements")
@@ -628,6 +661,55 @@ setLeader("");
             ))}
           </select>
         </div>
+<div className="field">
+          <label>교육 일시 (기본: 당일 08:00 ~ 08:30)</label>
+          <input
+            type="date"
+            className="input"
+            value={eduDate}
+            onChange={(e) => setEduDate(e.target.value)}
+            style={{ marginBottom: 8 }}
+          />
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr auto 1fr 1fr",
+              gap: 6,
+              alignItems: "center",
+            }}
+          >
+            <select value={startHour} onChange={(e) => setStartHour(e.target.value)}>
+              {Array.from({ length: 24 }, (_, h) => pad2(h)).map((h) => (
+                <option key={h} value={h}>
+                  {h}시
+                </option>
+              ))}
+            </select>
+            <select value={startMinute} onChange={(e) => setStartMinute(e.target.value)}>
+              {Array.from({ length: 60 }, (_, m) => pad2(m)).map((m) => (
+                <option key={m} value={m}>
+                  {m}분
+                </option>
+              ))}
+            </select>
+            <span style={{ textAlign: "center", fontWeight: 700, color: "#475569" }}>~</span>
+            <select value={endHour} onChange={(e) => setEndHour(e.target.value)}>
+              {Array.from({ length: 24 }, (_, h) => pad2(h)).map((h) => (
+                <option key={h} value={h}>
+                  {h}시
+                </option>
+              ))}
+            </select>
+            <select value={endMinute} onChange={(e) => setEndMinute(e.target.value)}>
+              {Array.from({ length: 60 }, (_, m) => pad2(m)).map((m) => (
+                <option key={m} value={m}>
+                  {m}분
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
         <div className="field">
           <label>소속 회사</label>
           <select
