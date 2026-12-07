@@ -79,8 +79,12 @@ const [selectedItem, setSelectedItem] = useState<PtwApplication | null>(null);
   const [tPhoto, setTPhoto] = useState<File | null>(null);
   const [tSaving, setTSaving] = useState(false);
 
-  // 4. 서약·서명 추가제출 모달 상태
+// 4. 서약·서명 추가제출 모달 상태
   const [pledgeModalItem, setPledgeModalItem] = useState<PtwApplication | null>(null);
+  const [pType, setPType] = useState<"form" | "photo">("form");
+  const [pPhotos, setPPhotos] = useState<File[]>([]);
+  const [pPreviewUrls, setPPreviewUrls] = useState<string[]>([]);
+  const [pInputKey, setPInputKey] = useState(0);
   const [pSignType, setPSignType] = useState("근로자");
   const [pSignName, setPSignName] = useState("");
   const [pHasDrawn, setPHasDrawn] = useState(false);
@@ -198,8 +202,13 @@ const [selectedItem, setSelectedItem] = useState<PtwApplication | null>(null);
     loadPtwList();
   }
 
-  function openPledgeModal(item: PtwApplication) {
+function openPledgeModal(item: PtwApplication) {
+    pPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
     setPledgeModalItem(item);
+    setPType("form");
+    setPPhotos([]);
+    setPPreviewUrls([]);
+    setPInputKey((k) => k + 1);
     setPSignType("근로자");
     setPSignName("");
     setPHasDrawn(false);
@@ -306,19 +315,81 @@ const [selectedItem, setSelectedItem] = useState<PtwApplication | null>(null);
     }
   }
 
-  async function finalizePledgeSignatures() {
+async function finalizePledgeSignatures() {
     if (!pledgeModalItem) return;
+    const prevDetails = pledgeModalItem.fire_work_details || {};
+    const prevCommon = prevDetails._common || {};
+    const existingPaths: string[] =
+      prevCommon.pledgePhotoPaths ||
+      (prevCommon.pledgePhotoPath ? [prevCommon.pledgePhotoPath] : []);
+
+    if (pType === "photo") {
+      if (existingPaths.length + pPhotos.length === 0) {
+        alert("안전관리 준수 서약서 사진을 1장 이상 첨부해 주세요.");
+        return;
+      }
+
+      setPSaving(true);
+      const uploadedPaths: string[] = [];
+
+      for (const file of pPhotos) {
+        const compressed = await compressImage(file);
+        const isJpeg = compressed !== file;
+        const ext = isJpeg ? "jpg" : file.name.split(".").pop() || "jpg";
+        const path = `ptw-pledge/${crypto.randomUUID()}.${ext}`;
+        const { error: upErr } = await supabase.storage
+          .from("tbm-photos")
+          .upload(path, compressed, {
+            contentType: isJpeg ? "image/jpeg" : file.type,
+          });
+        if (upErr) {
+          alert("서약서 사진 업로드 실패: " + upErr.message);
+          setPSaving(false);
+          return;
+        }
+        uploadedPaths.push(path);
+      }
+
+      const mergedPledgePaths = [...existingPaths, ...uploadedPaths];
+      const nextDetails = {
+        ...prevDetails,
+        _common: {
+          ...prevCommon,
+          pledgePending: false,
+          pledgeType: "photo",
+          pledgePhotoPaths: mergedPledgePaths,
+          pledgePhotoPath: mergedPledgePaths[0] || "",
+        },
+      };
+
+      const { error } = await supabase
+        .from("ptw_applications")
+        .update({ fire_work_details: nextDetails })
+        .eq("id", pledgeModalItem.id);
+
+      setPSaving(false);
+      if (error) {
+        alert("완료 처리 오류: " + error.message);
+        return;
+      }
+
+      pPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
+      setPPhotos([]);
+      setPPreviewUrls([]);
+      setPledgeModalItem(null);
+      loadPtwList();
+      return;
+    }
+
     const sigCount = (pledgeModalItem.ptw_signatures || []).length;
     if (sigCount === 0) {
       alert("최소 1명 이상 서명이 등록되어야 최종 제출할 수 있습니다.");
       return;
     }
     setPSaving(true);
-    const prevDetails = pledgeModalItem.fire_work_details || {};
-    const prevCommon = prevDetails._common || {};
     const nextDetails = {
       ...prevDetails,
-      _common: { ...prevCommon, pledgePending: false },
+      _common: { ...prevCommon, pledgePending: false, pledgeType: "form" },
     };
 
     const { error } = await supabase
@@ -1344,97 +1415,207 @@ async function openDetail(item: PtwApplication) {
               공사명: <b>{pledgeModalItem.project_name}</b> ({getCompanyName(pledgeModalItem)})
             </p>
 
-            <div style={{ background: "#f8f9fa", padding: 12, borderRadius: 8, fontSize: 12.5, lineHeight: 1.55, maxHeight: 140, overflowY: "auto", marginBottom: 14, border: "1px solid #ddd" }}>
-              <b>상기 본인은 귀 작업장에서 작업하는 기간 중 본인의 관리책임 및 지휘·감독 근로자의 불안전행동 또는 귀사에서 요구하는 준수사항 위반으로 발생되는 제반사고에 대하여 본인이 일체의 책임을 지겠으며, 아울러 안전사고 예방을 위해 아래사항을 성실히 이행할 것을 서약합니다.</b>
-              <br />
-              {PLEDGE_ITEMS.map((line, i) => <div key={i}>{line}</div>)}
-            </div>
-
-            {/* 방법 1: 각자 스마트폰으로 서명 (링크 공유) */}
-            <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: 12, marginBottom: 14 }}>
-              <div style={{ fontWeight: "bold", fontSize: 13.5, color: "#1d4ed8", marginBottom: 6 }}>
-                방법 ① 근로자 각자 스마트폰으로 서명 (링크 공유)
-              </div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button type="button" className="btn" style={{ fontSize: 13 }} onClick={copyWorkerSignLink}>
-                  서명 링크 복사 (카톡방 공유)
-                </button>
-                <button type="button" className="btn secondary" style={{ fontSize: 13 }} onClick={refreshPledgeModalItem}>
-                  서명 현황 새로고침
-                </button>
-              </div>
-              {pCopyMsg && <div style={{ fontSize: 12, color: "#15803d", fontWeight: 600, marginTop: 6 }}>{pCopyMsg}</div>}
-            </div>
-
-            {/* 방법 2: 이 기기에서 연속 서명 */}
-            <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 12, marginBottom: 14 }}>
-              <div style={{ fontWeight: "bold", fontSize: 13.5, marginBottom: 8 }}>
-                방법 ② 이 기기에서 바로 연속 서명
-              </div>
-              <div className="field" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-                <select className="input" value={pSignType} onChange={e => setPSignType(e.target.value)} style={{ width: 100 }}>
-                  <option value="대표자">대표자</option>
-                  <option value="근로자">근로자</option>
-                </select>
+<div style={{ display: "flex", gap: 16, marginBottom: 14 }}>
+              <label className="checkrow">
                 <input
-                  className="input"
-                  placeholder="작업자 성명 입력"
-                  value={pSignName}
-                  onChange={e => setPSignName(e.target.value)}
-                  style={{ flex: 1 }}
+                  type="radio"
+                  checked={pType === "form"}
+                  onChange={() => setPType("form")}
                 />
-              </div>
-
-              <div style={{ border: "2px dashed #cbd5e1", borderRadius: 8, background: "#fafafa", marginBottom: 10 }}>
-                <canvas
-                  ref={pCanvasRef}
-                  width={360}
-                  height={130}
-                  style={{ width: "100%", height: 130, touchAction: "none", display: "block" }}
-                  onMouseDown={startPDrawing}
-                  onMouseMove={drawP}
-                  onMouseUp={stopPDrawing}
-                  onMouseLeave={stopPDrawing}
-                  onTouchStart={startPDrawing}
-                  onTouchMove={drawP}
-                  onTouchEnd={stopPDrawing}
+                <span>화면 직접 작성 (전자서명)</span>
+              </label>
+              <label className="checkrow">
+                <input
+                  type="radio"
+                  checked={pType === "photo"}
+                  onChange={() => setPType("photo")}
                 />
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 10px", borderTop: "1px solid #e5e7eb" }}>
-                  <span style={{ fontSize: 12, color: "#64748b" }}>손가락으로 서명 후 [이 작업자 서명 등록] 클릭</span>
-                  <button type="button" className="btn secondary" style={{ padding: "3px 8px", fontSize: 12 }} onClick={clearPCanvas}>지우기</button>
-                </div>
-              </div>
-
-              <button type="button" className="btn secondary" style={{ width: "100%" }} onClick={addDeviceSignature} disabled={pSaving}>
-                + 이 작업자 서명 등록 (다음 사람 계속 서명 가능)
-              </button>
+                <span>종이일지 사진 촬영</span>
+              </label>
             </div>
 
-            {/* 현재 등록된 서명 목록 */}
-            <div style={{ marginBottom: 16 }}>
-              <div style={{ fontWeight: "bold", fontSize: 13, marginBottom: 8 }}>
-                현재 서명 완료 인원 ({(pledgeModalItem.ptw_signatures || []).length}명)
+            {pType === "photo" ? (
+              <div className="field" style={{ marginBottom: 16 }}>
+                <label>안전관리 준수 서약서 사진 첨부 (카메라 촬영·보관함 / 여러 장 선택 가능)</label>
+                <input
+                  key={pInputKey}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => {
+                    const picked = Array.from(e.target.files || []);
+                    if (picked.length === 0) return;
+                    const urls = picked.map((f) => URL.createObjectURL(f));
+                    setPPhotos((prev) => [...prev, ...picked]);
+                    setPPreviewUrls((prev) => [...prev, ...urls]);
+                    setPInputKey((k) => k + 1);
+                  }}
+                />
+                {pPhotos.length > 0 && (
+                  <div style={{ fontSize: 12, color: "#15803d", marginTop: 6, fontWeight: 600 }}>
+                    선택된 사진: {pPhotos.length}장
+                  </div>
+                )}
+                {pPreviewUrls.length > 0 && (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(92px, 1fr))",
+                      gap: 8,
+                      marginTop: 8,
+                    }}
+                  >
+                    {pPreviewUrls.map((url, idx) => (
+                      <div
+                        key={url}
+                        style={{
+                          position: "relative",
+                          borderRadius: 8,
+                          overflow: "hidden",
+                          border: "1px solid #cbd5e1",
+                          aspectRatio: "1 / 1",
+                          background: "#f8fafc",
+                        }}
+                      >
+                        <img
+                          src={url}
+                          alt={`서약서 사진 미리보기 ${idx + 1}`}
+                          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                        />
+                        <button
+                          type="button"
+                          aria-label={`서약서 사진 ${idx + 1} 삭제`}
+                          onClick={() => {
+                            setPPreviewUrls((prev) => {
+                              if (prev[idx]) URL.revokeObjectURL(prev[idx]);
+                              return prev.filter((_, i) => i !== idx);
+                            });
+                            setPPhotos((prev) => prev.filter((_, i) => i !== idx));
+                          }}
+                          style={{
+                            position: "absolute",
+                            top: 4,
+                            right: 4,
+                            width: 22,
+                            height: 22,
+                            borderRadius: "50%",
+                            border: "none",
+                            background: "rgba(15, 23, 42, 0.78)",
+                            color: "#fff",
+                            fontSize: 13,
+                            fontWeight: "bold",
+                            lineHeight: "22px",
+                            textAlign: "center",
+                            cursor: "pointer",
+                            padding: 0,
+                          }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              {(pledgeModalItem.ptw_signatures || []).length > 0 ? (
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  {(pledgeModalItem.ptw_signatures || []).map(sig => (
-                    <div key={sig.id} style={{ border: "1px solid #cbd5e1", borderRadius: 6, padding: 6, textAlign: "center", width: 105 }}>
-                      <img src={sig.signature_data} alt="서명" style={{ width: "100%", height: 42, objectFit: "contain" }} />
-                      <div style={{ fontSize: 11.5 }}><b>{sig.worker_name}</b> ({sig.worker_type})</div>
+            ) : (
+              <>
+                <div style={{ background: "#f8f9fa", padding: 12, borderRadius: 8, fontSize: 12.5, lineHeight: 1.55, maxHeight: 140, overflowY: "auto", marginBottom: 14, border: "1px solid #ddd" }}>
+                  <b>상기 본인은 귀 작업장에서 작업하는 기간 중 본인의 관리책임 및 지휘·감독 근로자의 불안전행동 또는 귀사에서 요구하는 준수사항 위반으로 발생되는 제반사고에 대하여 본인이 일체의 책임을 지겠으며, 아울러 안전사고 예방을 위해 아래사항을 성실히 이행할 것을 서약합니다.</b>
+                  <br />
+                  {PLEDGE_ITEMS.map((line, i) => <div key={i}>{line}</div>)}
+                </div>
+
+                {/* 방법 1: 각자 스마트폰으로 서명 (링크 공유) */}
+                <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: 12, marginBottom: 14 }}>
+                  <div style={{ fontWeight: "bold", fontSize: 13.5, color: "#1d4ed8", marginBottom: 6 }}>
+                    방법 ① 근로자 각자 스마트폰으로 서명 (링크 공유)
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button type="button" className="btn" style={{ fontSize: 13 }} onClick={copyWorkerSignLink}>
+                      서명 링크 복사 (카톡방 공유)
+                    </button>
+                    <button type="button" className="btn secondary" style={{ fontSize: 13 }} onClick={refreshPledgeModalItem}>
+                      서명 현황 새로고침
+                    </button>
+                  </div>
+                  {pCopyMsg && <div style={{ fontSize: 12, color: "#15803d", fontWeight: 600, marginTop: 6 }}>{pCopyMsg}</div>}
+                </div>
+
+                {/* 방법 2: 이 기기에서 연속 서명 */}
+                <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: 12, marginBottom: 14 }}>
+                  <div style={{ fontWeight: "bold", fontSize: 13.5, marginBottom: 8 }}>
+                    방법 ② 이 기기에서 바로 연속 서명
+                  </div>
+                  <div className="field" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                    <select className="input" value={pSignType} onChange={e => setPSignType(e.target.value)} style={{ width: 100 }}>
+                      <option value="대표자">대표자</option>
+                      <option value="근로자">근로자</option>
+                    </select>
+                    <input
+                      className="input"
+                      placeholder="작업자 성명 입력"
+                      value={pSignName}
+                      onChange={e => setPSignName(e.target.value)}
+                      style={{ flex: 1 }}
+                    />
+                  </div>
+
+                  <div style={{ border: "2px dashed #cbd5e1", borderRadius: 8, background: "#fafafa", marginBottom: 10 }}>
+                    <canvas
+                      ref={pCanvasRef}
+                      width={360}
+                      height={130}
+                      style={{ width: "100%", height: 130, touchAction: "none", display: "block" }}
+                      onMouseDown={startPDrawing}
+                      onMouseMove={drawP}
+                      onMouseUp={stopPDrawing}
+                      onMouseLeave={stopPDrawing}
+                      onTouchStart={startPDrawing}
+                      onTouchMove={drawP}
+                      onTouchEnd={stopPDrawing}
+                    />
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 10px", borderTop: "1px solid #e5e7eb" }}>
+                      <span style={{ fontSize: 12, color: "#64748b" }}>손가락으로 서명 후 [이 작업자 서명 등록] 클릭</span>
+                      <button type="button" className="btn secondary" style={{ padding: "3px 8px", fontSize: 12 }} onClick={clearPCanvas}>지우기</button>
                     </div>
-                  ))}
+                  </div>
+
+                  <button type="button" className="btn secondary" style={{ width: "100%" }} onClick={addDeviceSignature} disabled={pSaving}>
+                    + 이 작업자 서명 등록 (다음 사람 계속 서명 가능)
+                  </button>
                 </div>
-              ) : (
-                <div className="muted" style={{ fontSize: 12.5 }}>아직 등록된 서명이 없습니다.</div>
-              )}
-            </div>
+
+                {/* 현재 등록된 서명 목록 */}
+                <div style={{ marginBottom: 16 }}>
+                  <div style={{ fontWeight: "bold", fontSize: 13, marginBottom: 8 }}>
+                    현재 서명 완료 인원 ({(pledgeModalItem.ptw_signatures || []).length}명)
+                  </div>
+                  {(pledgeModalItem.ptw_signatures || []).length > 0 ? (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                      {(pledgeModalItem.ptw_signatures || []).map(sig => (
+                        <div key={sig.id} style={{ border: "1px solid #cbd5e1", borderRadius: 6, padding: 6, textAlign: "center", width: 105 }}>
+                          <img src={sig.signature_data} alt="서명" style={{ width: "100%", height: 42, objectFit: "contain" }} />
+                          <div style={{ fontSize: 11.5 }}><b>{sig.worker_name}</b> ({sig.worker_type})</div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="muted" style={{ fontSize: 12.5 }}>아직 등록된 서명이 없습니다.</div>
+                  )}
+                </div>
+              </>
+            )}
 
             <div style={{ display: "flex", gap: 10 }}>
               <button type="button" className="btn secondary" style={{ flex: 1 }} onClick={() => setPledgeModalItem(null)}>
-                닫기 (나중에 계속 받기)
+                {pType === "photo" ? "취소" : "닫기 (나중에 계속 받기)"}
               </button>
               <button type="button" className="btn" style={{ flex: 2 }} onClick={finalizePledgeSignatures} disabled={pSaving}>
-                {pSaving ? "처리 중..." : "서약·서명 최종 제출 완료"}
+                {pSaving
+                  ? "저장 중..."
+                  : pType === "photo"
+                    ? "서약서 사진 제출 완료"
+                    : "서약·서명 최종 제출 완료"}
               </button>
             </div>
           </div>
