@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ClipboardList, FileText, Truck, Flame, Smartphone } from "lucide-react";
+import { ClipboardList, FileText, Truck, Smartphone } from "lucide-react";
 import { supabase, configured } from "@/lib/supabase";
 
 export default function Home() {
@@ -85,7 +85,7 @@ export default function Home() {
         }
       `}</style>
 
-<header className="topbar">
+      <header className="topbar">
         <div className="brand">
           DOSCO SAFETY SYSTEM
           <small>동아스틸 안전보건 통합 관리</small>
@@ -127,10 +127,10 @@ export default function Home() {
           </div>
         </div>
 
-<div
+        <div
           className="grid"
           style={{
-            gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
             gap: 16,
           }}
         >
@@ -208,7 +208,7 @@ export default function Home() {
             >
               지게차 키 수령·반납, 작업전/중/후 TBM 체크리스트 및 사용 현황·관리자 조회
             </p>
-<Link
+            <Link
               className="btn"
               href="/forklift-main"
               style={{
@@ -221,36 +221,6 @@ export default function Home() {
               }}
             >
               지게차 사용 이동
-            </Link>
-          </div>
-
-          <div
-            className="card"
-            style={{ padding: 22, display: "flex", flexDirection: "column" }}
-          >
-            <Flame size={28} />
-            <h2 style={{ marginTop: 12, marginBottom: 6, fontSize: 19 }}>
-              위험물(유류) 재고 현황
-            </h2>
-            <p
-              className="muted"
-              style={{ marginBottom: 20, fontSize: 13.5, lineHeight: 1.5 }}
-            >
-              1·2공장 옥외저장소 유별 보관량·한도·가능량 조회 및 입·출고 관리
-            </p>
-            <Link
-              className="btn"
-              href="/hazmat"
-              style={{
-                display: "block",
-                textAlign: "center",
-                textDecoration: "none",
-                padding: "12px 14px",
-                fontSize: 14.5,
-                marginTop: "auto",
-              }}
-            >
-              위험물 재고 현황 이동
             </Link>
           </div>
         </div>
