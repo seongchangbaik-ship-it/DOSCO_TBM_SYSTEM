@@ -68,11 +68,27 @@ export default function HazmatInventoryPage() {
   const [loginErr, setLoginErr] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // 비밀번호 변경 모달
-  const [showPwModal, setShowPwModal] = useState(false);
-  const [newPassword, setNewPassword] = useState("");
-  const [newPasswordConfirm, setNewPasswordConfirm] = useState("");
-  const [savingPw, setSavingPw] = useState(false);
+async function handleChangePassword() {
+    if (newPassword.length < 6) {
+      alert("새 비밀번호는 6자 이상으로 입력해 주세요.");
+      return;
+    }
+    if (newPassword !== newPasswordConfirm) {
+      alert("새 비밀번호 확인이 일치하지 않습니다.");
+      return;
+    }
+    setSavingPw(true);
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    setSavingPw(false);
+    if (error) {
+      alert("비밀번호 변경 실패: " + error.message);
+      return;
+    }
+    setShowPwModal(false);
+    setNewPassword("");
+    setNewPasswordConfirm("");
+    setMsg("비밀번호가 변경되었습니다.");
+  }
 
   // 일자별 누적 이력 접기/펼치기 상태
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
@@ -693,15 +709,8 @@ export default function HazmatInventoryPage() {
           DOSCO SAFETY SYSTEM
           <small>옥외저장소 위험물(유류) 재고 현황 ({managerLabel})</small>
         </div>
-        <nav className="nav">
+<nav className="nav">
           <Link href="/">전체 홈</Link>
-          <button
-            type="button"
-            className="btn secondary"
-            onClick={() => setShowPwModal(true)}
-          >
-            비밀번호 변경
-          </button>
           <button type="button" className="btn secondary" onClick={handleLogout}>
             로그아웃
           </button>
@@ -1581,62 +1590,6 @@ export default function HazmatInventoryPage() {
         </div>
       )}
 
-      {/* 모달 3: 비밀번호 변경 */}
-      {showPwModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.6)",
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div className="card" style={{ width: "100%", maxWidth: 400, background: "#fff" }}>
-            <h3 style={{ marginTop: 0 }}>비밀번호 변경</h3>
-            <div className="field">
-              <label>새 비밀번호 (6자 이상)</label>
-              <input
-                type="password"
-                className="input"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label>새 비밀번호 확인</label>
-              <input
-                type="password"
-                className="input"
-                value={newPasswordConfirm}
-                onChange={(e) => setNewPasswordConfirm(e.target.value)}
-              />
-            </div>
-            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-              <button
-                type="button"
-                className="btn secondary"
-                style={{ flex: 1 }}
-                onClick={() => setShowPwModal(false)}
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                className="btn"
-                style={{ flex: 1 }}
-                onClick={handleChangePassword}
-                disabled={savingPw}
-              >
-                {savingPw ? "변경 중..." : "변경 저장"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
