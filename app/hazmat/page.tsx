@@ -68,20 +68,32 @@ export default function HazmatInventoryPage() {
   const [loginErr, setLoginErr] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // 일자별 누적 이력 접기/펼치기 상태
+  // ERP 합산표 표시 옵션 (보유 재고만 / 전체 품목)
+  const [showZeroErpRows, setShowZeroErpRows] = useState(false);
+
+  // 일자별 누적 이력 접기/펼치기 및 필터 상태
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
+  const [logFilter, setLogFilter] = useState<"all" | "inout" | "audit">("all");
 
   // [+ 입·출고 등록] 모달 상태
   const [showTxModal, setShowTxModal] = useState(false);
   const [txDate, setTxDate] = useState<string>(() => getTodayYmd());
   const [txPlant, setTxPlant] = useState<string>("1공장 옥외저장소");
-  const [txType, setTxType] = useState<"입고" | "출고" | "실사조정">("입고");
+  const [txType, setTxType] = useState<"입고" | "출고">("입고");
   const [txProductId, setTxProductId] = useState<string>("");
   const [txUnits, setTxUnits] = useState<string>("");
   const [txMemo, setTxMemo] = useState<string>("");
   const [savingTx, setSavingTx] = useState(false);
 
-  // [제품별 용량] 마스터 관리 모달 상태
+  // [📋 현장 실사 일괄 등록] 모달 상태
+  const [showAuditModal, setShowAuditModal] = useState(false);
+  const [auditDate, setAuditDate] = useState<string>(() => getTodayYmd());
+  const [auditPlant, setAuditPlant] = useState<string>("1공장 옥외저장소");
+  const [auditInputs, setAuditInputs] = useState<Record<string, string>>({});
+  const [auditMemo, setAuditMemo] = useState<string>("");
+  const [savingAudit, setSavingAudit] = useState(false);
+
+  // [⚙️ 제품별 용량] 마스터 관리 모달 상태
   const [showProductModal, setShowProductModal] = useState(false);
   const [newProdName, setNewProdName] = useState("");
   const [newProdClass, setNewProdClass] = useState<string>("제2석유류");
@@ -158,7 +170,7 @@ export default function HazmatInventoryPage() {
         .select("*")
         .order("work_date", { ascending: false })
         .order("created_at", { ascending: false })
-        .limit(200),
+        .limit(300),
     ]);
 
     const pList = (pRes.data as HazmatProduct[]) || [];
@@ -251,15 +263,17 @@ export default function HazmatInventoryPage() {
     setMsg("");
   }
 
-  function getPlantSummaryRows(plantName: string) {
-    const plantStocks = stocks.filter((s) => s.plant_name === plantName);
-
+  // 특정 공장 + 품목별 수량 맵을 기준으로 유별 보관량/한도/가능량 계산
+  function calcPlantRowsFromUnits(
+    plantName: string,
+    unitsByProdId: Record<string, number>
+  ) {
     const sumLiters = (predicate: (p: HazmatProduct) => boolean) => {
       let total = 0;
-      for (const st of plantStocks) {
-        const prod = products.find((p) => p.id === st.product_id);
-        if (prod && predicate(prod)) {
-          total += Number(st.total_liters) || 0;
+      for (const p of products) {
+        if (predicate(p)) {
+          const u = Number(unitsByProdId[p.id]) || 0;
+          total += u * (Number(p.liters_per_unit) || 0);
         }
       }
       return total;
@@ -298,6 +312,21 @@ export default function HazmatInventoryPage() {
     }
   }
 
+  function getPlantUnitsMap(plantName: string): Record<string, number> {
+    const map: Record<string, number> = {};
+    for (const st of stocks) {
+      if (st.plant_name === plantName) {
+        map[st.product_id] = Number(st.unit_count) || 0;
+      }
+    }
+    return map;
+  }
+
+  function getPlantSummaryRows(plantName: string) {
+    return calcPlantRowsFromUnits(plantName, getPlantUnitsMap(plantName));
+  }
+
+  // ==================== [+ 입·출고 등록] ====================
   function openTxModal() {
     setMsg("");
     setTxDate(getTodayYmd());
@@ -324,40 +353,21 @@ export default function HazmatInventoryPage() {
   const unitLiters = Number(selectedTxProduct?.liters_per_unit) || 0;
   const calcDeltaLiters = validUnitsNum * unitLiters;
 
-  let previewAfterUnits = prevUnitsNum;
-  let previewAfterLiters = prevLitersNum;
-  if (txType === "입고") {
-    previewAfterUnits = prevUnitsNum + validUnitsNum;
-    previewAfterLiters = prevLitersNum + calcDeltaLiters;
-  } else if (txType === "출고") {
-    previewAfterUnits = Math.max(0, prevUnitsNum - validUnitsNum);
-    previewAfterLiters = Math.max(0, prevLitersNum - calcDeltaLiters);
-  } else {
-    previewAfterUnits = validUnitsNum;
-    previewAfterLiters = calcDeltaLiters;
-  }
+  const previewAfterUnits =
+    txType === "입고"
+      ? prevUnitsNum + validUnitsNum
+      : Math.max(0, prevUnitsNum - validUnitsNum);
+  const previewAfterLiters =
+    txType === "입고"
+      ? prevLitersNum + calcDeltaLiters
+      : Math.max(0, prevLitersNum - calcDeltaLiters);
 
-  const limitCheckInfo = (() => {
-    if (!selectedTxProduct || selectedTxProduct.hazard_class === "기타(비위험물)") {
-      return { exceeded: false, limit: null, nextCategoryLiters: 0 };
-    }
-    const rows = getPlantSummaryRows(txPlant);
-    let targetLabel = selectedTxProduct.hazard_class;
-    if (txPlant === "2공장 옥외저장소" && selectedTxProduct.hazard_class === "제3석유류") {
-      targetLabel =
-        selectedTxProduct.container_unit === "캔" ? "제3석유류(캔)" : "제3석유류(드럼)";
-    }
-    const targetRow = rows.find((r) => r.label === targetLabel);
-    if (!targetRow || targetRow.limit === null) {
-      return { exceeded: false, limit: null, nextCategoryLiters: 0 };
-    }
-    const nextCategoryLiters =
-      targetRow.stored - prevLitersNum + previewAfterLiters;
-    return {
-      exceeded: nextCategoryLiters > targetRow.limit,
-      limit: targetRow.limit,
-      nextCategoryLiters,
-    };
+  const txLimitExceeded = (() => {
+    if (!selectedTxProduct || txType !== "입고") return null;
+    const nextMap = getPlantUnitsMap(txPlant);
+    nextMap[selectedTxProduct.id] = previewAfterUnits;
+    const nextRows = calcPlantRowsFromUnits(txPlant, nextMap);
+    return nextRows.find((r) => r.limit !== null && r.stored > r.limit) || null;
   })();
 
   async function submitTransaction() {
@@ -366,12 +376,7 @@ export default function HazmatInventoryPage() {
       alert("입·출고 일자를 선택해 주세요.");
       return;
     }
-    if (
-      txUnits.trim() === "" ||
-      Number.isNaN(inputUnitsNum) ||
-      inputUnitsNum < 0 ||
-      (txType !== "실사조정" && inputUnitsNum === 0)
-    ) {
+    if (txUnits.trim() === "" || Number.isNaN(inputUnitsNum) || inputUnitsNum <= 0) {
       alert(`올바른 수량(${selectedTxProduct.container_unit})을 입력해 주세요.`);
       return;
     }
@@ -381,27 +386,17 @@ export default function HazmatInventoryPage() {
       );
       return;
     }
-    if (limitCheckInfo.exceeded && limitCheckInfo.limit !== null) {
+    if (txLimitExceeded && txLimitExceeded.limit !== null) {
       alert(
         `지정수량 한도 초과입니다!\n` +
-          `${txPlant} [${selectedTxProduct.hazard_class}] 한도: ${limitCheckInfo.limit.toLocaleString()}L\n` +
-          `반영 후 예상 보관량: ${limitCheckInfo.nextCategoryLiters.toLocaleString()}L`
+          `${txPlant} [${txLimitExceeded.label}] 한도: ${txLimitExceeded.limit.toLocaleString()}L\n` +
+          `입고 후 예상 보관량: ${txLimitExceeded.stored.toLocaleString()}L`
       );
       return;
     }
 
-    const deltaUnits =
-      txType === "입고"
-        ? inputUnitsNum
-        : txType === "출고"
-        ? -inputUnitsNum
-        : previewAfterUnits - prevUnitsNum;
-    const deltaLiters =
-      txType === "입고"
-        ? calcDeltaLiters
-        : txType === "출고"
-        ? -calcDeltaLiters
-        : previewAfterLiters - prevLitersNum;
+    const deltaUnits = txType === "입고" ? inputUnitsNum : -inputUnitsNum;
+    const deltaLiters = txType === "입고" ? calcDeltaLiters : -calcDeltaLiters;
 
     setSavingTx(true);
     const nowIso = new Date().toISOString();
@@ -459,6 +454,151 @@ export default function HazmatInventoryPage() {
     await loadAll();
   }
 
+  // ==================== [📋 현장 실사 일괄 등록] ====================
+  function initAuditInputsForPlant(targetPlant: string) {
+    const map: Record<string, string> = {};
+    const curUnits = getPlantUnitsMap(targetPlant);
+    for (const p of products) {
+      map[p.id] = String(curUnits[p.id] ?? 0);
+    }
+    setAuditInputs(map);
+  }
+
+  function openAuditModal() {
+    if (products.length === 0) {
+      alert("먼저 [⚙️ 제품별 용량]에서 관리할 제품을 등록해 주세요.");
+      return;
+    }
+    setMsg("");
+    const defaultPlant = "1공장 옥외저장소";
+    setAuditDate(getTodayYmd());
+    setAuditPlant(defaultPlant);
+    initAuditInputsForPlant(defaultPlant);
+    setAuditMemo("");
+    setShowAuditModal(true);
+  }
+
+  const auditProposedUnitsMap: Record<string, number> = (() => {
+    const map: Record<string, number> = {};
+    for (const p of products) {
+      const raw = auditInputs[p.id];
+      const num = Number(raw);
+      map[p.id] = raw !== undefined && raw.trim() !== "" && !Number.isNaN(num) && num >= 0 ? num : 0;
+    }
+    return map;
+  })();
+
+  const auditExceededRows = calcPlantRowsFromUnits(
+    auditPlant,
+    auditProposedUnitsMap
+  ).filter((r) => r.limit !== null && r.stored > r.limit);
+
+  const auditDiffList = products
+    .map((p) => {
+      const bookUnits = getPlantUnitsMap(auditPlant)[p.id] ?? 0;
+      const actualUnits = auditProposedUnitsMap[p.id] ?? 0;
+      const diffUnits = actualUnits - bookUnits;
+      const unitL = Number(p.liters_per_unit) || 0;
+      return {
+        product: p,
+        bookUnits,
+        actualUnits,
+        diffUnits,
+        diffLiters: diffUnits * unitL,
+        actualLiters: actualUnits * unitL,
+      };
+    })
+    .filter((x) => x.diffUnits !== 0);
+
+  async function submitBulkAudit() {
+    if (savingAudit) return;
+    if (!auditDate) {
+      alert("실사 일자를 선택해 주세요.");
+      return;
+    }
+    for (const p of products) {
+      const raw = auditInputs[p.id];
+      const num = Number(raw);
+      if (raw === undefined || raw.trim() === "" || Number.isNaN(num) || num < 0) {
+        alert(`[${p.product_name}]의 실사 수량을 0 이상의 숫자로 입력해 주세요.`);
+        return;
+      }
+    }
+    if (auditExceededRows.length > 0) {
+      const warnText = auditExceededRows
+        .map(
+          (r) =>
+            `- ${r.label}: 예상 ${r.stored.toLocaleString()}L (한도 ${r.limit!.toLocaleString()}L)`
+        )
+        .join("\n");
+      alert(`지정수량 한도 초과 항목이 있어 저장할 수 없습니다:\n${warnText}`);
+      return;
+    }
+    if (auditDiffList.length === 0) {
+      alert("현재 장부 수량과 차이가 있는 품목이 없습니다. 수량이 변경된 품목을 입력해 주세요.");
+      return;
+    }
+
+    setSavingAudit(true);
+    const nowIso = new Date().toISOString();
+    const actor = managerLabel || "현장 담당자";
+
+    const stockUpserts = auditDiffList.map((d) => ({
+      plant_name: auditPlant,
+      product_id: d.product.id,
+      unit_count: d.actualUnits,
+      total_liters: d.actualLiters,
+      updated_by: actor,
+      updated_at: nowIso,
+    }));
+
+    const { error: stockErr } = await supabase
+      .from("hazmat_stocks")
+      .upsert(stockUpserts, { onConflict: "plant_name,product_id" });
+
+    if (stockErr) {
+      setSavingAudit(false);
+      alert("실사 재고 반영 실패: " + stockErr.message);
+      return;
+    }
+
+    const logInserts = auditDiffList.map((d) => {
+      const baseNote = `장부 ${d.bookUnits}${d.product.container_unit} → 실사 ${d.actualUnits}${d.product.container_unit}`;
+      return {
+        work_date: auditDate,
+        plant_name: auditPlant,
+        product_id: d.product.id,
+        product_name: d.product.product_name,
+        hazard_class: d.product.hazard_class,
+        container_unit: d.product.container_unit,
+        liters_per_unit: Number(d.product.liters_per_unit) || 0,
+        change_type: "현장실사",
+        delta_units: d.diffUnits,
+        delta_liters: d.diffLiters,
+        after_units: d.actualUnits,
+        after_liters: d.actualLiters,
+        memo: auditMemo.trim() ? `${baseNote} (${auditMemo.trim()})` : baseNote,
+        actor_name: actor,
+      };
+    });
+
+    const { error: logErr } = await supabase.from("hazmat_logs").insert(logInserts);
+
+    setSavingAudit(false);
+    if (logErr) {
+      alert("실사 이력 저장 실패: " + logErr.message);
+      return;
+    }
+
+    setExpandedDates((prev) => ({ ...prev, [auditDate]: true }));
+    setShowAuditModal(false);
+    setMsg(
+      `[${auditPlant}] 현장 실사 일괄 반영 완료 — 총 ${auditDiffList.length}개 품목의 실물 재고가 새로운 기준점으로 확정되었습니다.`
+    );
+    await loadAll();
+  }
+
+  // ==================== [⚙️ 제품별 용량] ====================
   async function addNewProduct() {
     if (!newProdName.trim()) {
       alert("제품 이름을 입력해 주세요.");
@@ -592,7 +732,7 @@ export default function HazmatInventoryPage() {
             <label>아이디 (또는 이메일)</label>
             <input
               className="input"
-              placeholder="예: hazmat"
+              placeholder="아이디 또는 이메일 입력"
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
               autoFocus
@@ -645,9 +785,45 @@ export default function HazmatInventoryPage() {
     );
   }
 
+  // ERP 대조용 1+2공장 합산 제품별 목록
+  const erpCombinedProducts = products
+    .map((p) => {
+      const s1 = stocks.find(
+        (s) => s.plant_name === "1공장 옥외저장소" && s.product_id === p.id
+      );
+      const s2 = stocks.find(
+        (s) => s.plant_name === "2공장 옥외저장소" && s.product_id === p.id
+      );
+      const u1 = Number(s1?.unit_count) || 0;
+      const l1 = Number(s1?.total_liters) || 0;
+      const u2 = Number(s2?.unit_count) || 0;
+      const l2 = Number(s2?.total_liters) || 0;
+      return {
+        product: p,
+        u1,
+        l1,
+        u2,
+        l2,
+        totalUnits: u1 + u2,
+        totalLiters: l1 + l2,
+      };
+    })
+    .filter((row) => showZeroErpRows || row.totalUnits > 0);
+
+  // 로그 필터링 및 날짜별 그룹핑
+  const filteredLogs = logs.filter((lg) => {
+    if (logFilter === "inout") {
+      return lg.change_type === "입고" || lg.change_type === "출고";
+    }
+    if (logFilter === "audit") {
+      return lg.change_type === "현장실사" || lg.change_type === "실사조정";
+    }
+    return true;
+  });
+
   const dateGroups = (() => {
     const map = new Map<string, HazmatLog[]>();
-    for (const lg of logs) {
+    for (const lg of filteredLogs) {
       const key = lg.work_date || "날짜미상";
       const arr = map.get(key) || [];
       arr.push(lg);
@@ -676,7 +852,7 @@ export default function HazmatInventoryPage() {
           <div>
             <h1>옥외저장소 위험물(유류) 재고 현황</h1>
             <div className="muted">
-              공장별 지정수량 대비 실시간 보관량·가능량 및 세부 유류 입·출고 현황
+              공장별 지정수량 대비 실시간 보관량·가능량 및 현장 실사·ERP 대조 현황
             </div>
           </div>
 
@@ -690,6 +866,14 @@ export default function HazmatInventoryPage() {
               }}
             >
               ⚙️ 제품별 용량
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ background: "#0f766e", borderColor: "#0f766e" }}
+              onClick={openAuditModal}
+            >
+              📋 현장 실사 일괄 등록
             </button>
             <button type="button" className="btn" onClick={openTxModal}>
               + 입·출고 등록
@@ -905,7 +1089,7 @@ export default function HazmatInventoryPage() {
           )}
         </div>
 
-        {/* 3. 일자별 재고 최신화 누적 이력 */}
+        {/* 3. ERP 전산 대조용: 1+2공장 합산 총량표 */}
         <div className="card section">
           <div
             style={{
@@ -917,14 +1101,144 @@ export default function HazmatInventoryPage() {
               gap: 8,
             }}
           >
-            <h2 style={{ margin: 0 }}>📋 일자별 재고 최신화 누적 이력</h2>
-            <span className="muted" style={{ fontSize: 12.5 }}>
-              가장 최근 갱신 내역이 상단에 펼쳐지며 이전 일자는 클릭해 확인할 수 있습니다.
-            </span>
+            <div>
+              <h2 style={{ margin: 0 }}>📊 1+2공장 합산 총량 (ERP 전산 대조용)</h2>
+              <div className="muted" style={{ fontSize: 12.5 }}>
+                ERP 전산의 통합 재고 수량과 1·2공장 분산 재고 합계를 바로 대조할 수 있습니다.
+              </div>
+            </div>
+            <label
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                fontSize: 13,
+                cursor: "pointer",
+                color: "#334155",
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={showZeroErpRows}
+                onChange={(e) => setShowZeroErpRows(e.target.checked)}
+              />
+              재고 0 품목도 모두 보기
+            </label>
+          </div>
+
+          <div className="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>유별</th>
+                  <th>제품명</th>
+                  <th style={{ textAlign: "right" }}>1공장</th>
+                  <th style={{ textAlign: "right" }}>2공장</th>
+                  <th style={{ textAlign: "right", background: "#eff6ff", color: "#1e3a8a" }}>
+                    1+2공장 합계 (ERP 대조)
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {erpCombinedProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="empty">
+                      현재 보유 중인 재고 품목이 없습니다.
+                    </td>
+                  </tr>
+                ) : (
+                  erpCombinedProducts.map((row) => {
+                    const u = row.product.container_unit;
+                    return (
+                      <tr key={row.product.id}>
+                        <td>{row.product.hazard_class}</td>
+                        <td>
+                          <b>{row.product.product_name}</b>
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          {row.u1 > 0
+                            ? `${row.u1}${u} (${row.l1.toLocaleString()}L)`
+                            : "-"}
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          {row.u2 > 0
+                            ? `${row.u2}${u} (${row.l2.toLocaleString()}L)`
+                            : "-"}
+                        </td>
+                        <td
+                          style={{
+                            textAlign: "right",
+                            fontWeight: 800,
+                            background: "#f8fbff",
+                            color: "#1e3a8a",
+                          }}
+                        >
+                          {row.totalUnits}
+                          {u} ({row.totalLiters.toLocaleString()}L)
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* 4. 일자별 재고 최신화 누적 이력 */}
+        <div className="card section">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 12,
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0 }}>📋 일자별 재고 최신화 누적 이력</h2>
+              <div className="muted" style={{ fontSize: 12.5 }}>
+                가장 최근 갱신 내역이 상단에 펼쳐지며 이전 일자는 클릭해 확인할 수 있습니다.
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className={logFilter === "all" ? "btn" : "btn secondary"}
+                style={{ padding: "5px 11px", fontSize: 12.5 }}
+                onClick={() => setLogFilter("all")}
+              >
+                전체
+              </button>
+              <button
+                type="button"
+                className={logFilter === "inout" ? "btn" : "btn secondary"}
+                style={{ padding: "5px 11px", fontSize: 12.5 }}
+                onClick={() => setLogFilter("inout")}
+              >
+                입·출고만
+              </button>
+              <button
+                type="button"
+                className={logFilter === "audit" ? "btn" : "btn secondary"}
+                style={{
+                  padding: "5px 11px",
+                  fontSize: 12.5,
+                  background: logFilter === "audit" ? "#0f766e" : undefined,
+                  borderColor: logFilter === "audit" ? "#0f766e" : undefined,
+                }}
+                onClick={() => setLogFilter("audit")}
+              >
+                현장실사(차이)만
+              </button>
+            </div>
           </div>
 
           {dateGroups.length === 0 ? (
-            <div className="empty">기록된 입·출고 및 최신화 이력이 없습니다.</div>
+            <div className="empty">표시할 재고 갱신 이력이 없습니다.</div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {dateGroups.map(([dateKey, dayLogs], idx) => {
@@ -991,10 +1305,10 @@ export default function HazmatInventoryPage() {
                               <th>구분</th>
                               <th>유별</th>
                               <th>제품명</th>
-                              <th>변동 수량</th>
+                              <th>변동 / 차이</th>
                               <th>환산 용량(L)</th>
-                              <th>변경 후 재고</th>
-                              <th>사유 / 비고</th>
+                              <th>확정 재고</th>
+                              <th>상세 / 비고</th>
                               <th>담당자</th>
                             </tr>
                           </thead>
@@ -1002,6 +1316,9 @@ export default function HazmatInventoryPage() {
                             {dayLogs.map((lg) => {
                               const isIn = lg.delta_liters > 0;
                               const isOut = lg.delta_liters < 0;
+                              const isAudit =
+                                lg.change_type === "현장실사" ||
+                                lg.change_type === "실사조정";
                               return (
                                 <tr key={lg.id}>
                                   <td>{lg.plant_name.replace(" 옥외저장소", "")}</td>
@@ -1014,12 +1331,16 @@ export default function HazmatInventoryPage() {
                                             ? "#dcfce7"
                                             : lg.change_type === "출고"
                                             ? "#fee2e2"
+                                            : isAudit
+                                            ? "#fef3c7"
                                             : "#e0f2fe",
                                         color:
                                           lg.change_type === "입고"
                                             ? "#15803d"
                                             : lg.change_type === "출고"
                                             ? "#dc2626"
+                                            : isAudit
+                                            ? "#b45309"
                                             : "#0369a1",
                                       }}
                                     >
@@ -1059,9 +1380,11 @@ export default function HazmatInventoryPage() {
                                       : `${Number(lg.delta_liters).toLocaleString()}L`}
                                   </td>
                                   <td>
-                                    {Number(lg.after_units)}
-                                    {lg.container_unit} (
-                                    {Number(lg.after_liters).toLocaleString()}L)
+                                    <b>
+                                      {Number(lg.after_units)}
+                                      {lg.container_unit} (
+                                      {Number(lg.after_liters).toLocaleString()}L)
+                                    </b>
                                   </td>
                                   <td>{lg.memo || "-"}</td>
                                   <td>{lg.actor_name || "-"}</td>
@@ -1103,7 +1426,12 @@ export default function HazmatInventoryPage() {
                 borderBottom: "1px solid #e2e8f0",
               }}
             >
-              <h3 style={{ margin: 0 }}>위험물(유류) 입·출고 등록</h3>
+              <div>
+                <h3 style={{ margin: 0 }}>위험물(유류) 입·출고 등록</h3>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  현재 확정 재고 기준에서 입고(+) 또는 출고(-)가 누적 반영됩니다.
+                </div>
+              </div>
               <button
                 type="button"
                 className="btn secondary"
@@ -1143,7 +1471,7 @@ export default function HazmatInventoryPage() {
             <div className="field" style={{ marginTop: 10 }}>
               <label>구분</label>
               <div style={{ display: "flex", gap: 8 }}>
-                {(["입고", "출고", "실사조정"] as const).map((tp) => (
+                {(["입고", "출고"] as const).map((tp) => (
                   <button
                     key={tp}
                     type="button"
@@ -1151,10 +1479,10 @@ export default function HazmatInventoryPage() {
                     style={{ flex: 1 }}
                     onClick={() => {
                       setTxType(tp);
-                      setTxUnits(tp === "실사조정" ? String(prevUnitsNum) : "");
+                      setTxUnits("");
                     }}
                   >
-                    {tp}
+                    {tp === "입고" ? "+ 입고" : "- 출고"}
                   </button>
                 ))}
               </div>
@@ -1202,9 +1530,7 @@ export default function HazmatInventoryPage() {
                 <label>
                   {txType === "입고"
                     ? `입고 수량 (${selectedTxProduct.container_unit})`
-                    : txType === "출고"
-                    ? `출고 수량 (${selectedTxProduct.container_unit})`
-                    : `실사 후 최종 보유 수량 (${selectedTxProduct.container_unit})`}
+                    : `출고 수량 (${selectedTxProduct.container_unit})`}
                 </label>
                 <input
                   type="number"
@@ -1221,10 +1547,8 @@ export default function HazmatInventoryPage() {
                     marginTop: 8,
                     padding: "10px 12px",
                     borderRadius: 8,
-                    background: limitCheckInfo.exceeded ? "#fef2f2" : "#f0fdf4",
-                    border: `1px solid ${
-                      limitCheckInfo.exceeded ? "#fca5a5" : "#bbf7d0"
-                    }`,
+                    background: txLimitExceeded ? "#fef2f2" : "#f0fdf4",
+                    border: `1px solid ${txLimitExceeded ? "#fca5a5" : "#bbf7d0"}`,
                     fontSize: 13,
                     lineHeight: 1.55,
                   }}
@@ -1244,10 +1568,11 @@ export default function HazmatInventoryPage() {
                       {previewAfterLiters.toLocaleString()} L)
                     </b>
                   </div>
-                  {limitCheckInfo.exceeded && limitCheckInfo.limit !== null && (
+                  {txLimitExceeded && txLimitExceeded.limit !== null && (
                     <div style={{ color: "#dc2626", fontWeight: 700, marginTop: 4 }}>
-                      ⚠️ 지정수량 한도({limitCheckInfo.limit.toLocaleString()}L)를 초과합니다! (예상 합계:{" "}
-                      {limitCheckInfo.nextCategoryLiters.toLocaleString()}L)
+                      ⚠️ [{txLimitExceeded.label}] 지정수량 한도(
+                      {txLimitExceeded.limit.toLocaleString()}L) 초과! (예상:{" "}
+                      {txLimitExceeded.stored.toLocaleString()}L)
                     </div>
                   )}
                 </div>
@@ -1280,14 +1605,261 @@ export default function HazmatInventoryPage() {
                 onClick={submitTransaction}
                 disabled={savingTx}
               >
-                {savingTx ? "저장 중..." : "재고 최신화 반영"}
+                {savingTx ? "저장 중..." : "입·출고 반영"}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* 모달 2: [⚙️ 제품별 용량] 관리 */}
+      {/* 모달 2: [📋 현장 실사 일괄 등록] (실물 조사 기준점 동기화) */}
+      {showAuditModal && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.6)",
+            zIndex: 1000,
+            overflowY: "auto",
+            padding: 16,
+          }}
+        >
+          <div className="card" style={{ maxWidth: 740, margin: "16px auto", background: "#fff" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 12,
+                paddingBottom: 10,
+                borderBottom: "1px solid #e2e8f0",
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0 }}>📋 현장 실사 일괄 등록 (실물 재고 기준점 동기화)</h3>
+                <div className="muted" style={{ fontSize: 12.5 }}>
+                  창고에서 실제 확인한 드럼·통 수량을 입력하면 장부 대비 차이가 자동 기록되고 실물 수량으로 기준점이 맞춰집니다.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setShowAuditModal(false)}
+              >
+                닫기
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1.4fr",
+                gap: 10,
+                marginBottom: 12,
+              }}
+            >
+              <div className="field" style={{ margin: 0 }}>
+                <label>실사 일자</label>
+                <input
+                  type="date"
+                  className="input"
+                  value={auditDate}
+                  onChange={(e) => setAuditDate(e.target.value)}
+                />
+              </div>
+
+              <div className="field" style={{ margin: 0 }}>
+                <label>실사 대상 옥외저장소</label>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {PLANTS.map((pl) => (
+                    <button
+                      key={pl}
+                      type="button"
+                      className={auditPlant === pl ? "btn" : "btn secondary"}
+                      style={{
+                        flex: 1,
+                        background: auditPlant === pl ? "#0f766e" : undefined,
+                        borderColor: auditPlant === pl ? "#0f766e" : undefined,
+                      }}
+                      onClick={() => {
+                        setAuditPlant(pl);
+                        initAuditInputsForPlant(pl);
+                      }}
+                    >
+                      {pl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {auditExceededRows.length > 0 && (
+              <div
+                style={{
+                  background: "#fef2f2",
+                  border: "1px solid #fca5a5",
+                  color: "#dc2626",
+                  padding: "10px 12px",
+                  borderRadius: 8,
+                  marginBottom: 12,
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
+              >
+                ⚠️ 지정수량 한도 초과:{" "}
+                {auditExceededRows
+                  .map(
+                    (r) =>
+                      `${r.label} ${r.stored.toLocaleString()}L (한도 ${r.limit!.toLocaleString()}L)`
+                  )
+                  .join(" / ")}
+              </div>
+            )}
+
+            <div
+              className="tablewrap"
+              style={{ maxHeight: 380, overflowY: "auto", border: "1px solid #e2e8f0", borderRadius: 8 }}
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th>유별</th>
+                    <th>제품명 (단위용량)</th>
+                    <th style={{ textAlign: "right" }}>현재 장부</th>
+                    <th style={{ textAlign: "center", width: 125 }}>실사 확인 수량</th>
+                    <th style={{ textAlign: "right" }}>장부 대비 차이</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {products.map((p) => {
+                    const bookU = getPlantUnitsMap(auditPlant)[p.id] ?? 0;
+                    const actualU = auditProposedUnitsMap[p.id] ?? 0;
+                    const diffU = actualU - bookU;
+                    const diffL = diffU * (Number(p.liters_per_unit) || 0);
+                    return (
+                      <tr
+                        key={p.id}
+                        style={{
+                          background: diffU !== 0 ? "#fffbeb" : undefined,
+                        }}
+                      >
+                        <td style={{ fontSize: 12.5 }}>{p.hazard_class}</td>
+                        <td>
+                          <b>{p.product_name}</b>
+                          <div className="muted" style={{ fontSize: 11.5 }}>
+                            1{p.container_unit} = {p.liters_per_unit}L
+                          </div>
+                        </td>
+                        <td style={{ textAlign: "right", color: "#475569" }}>
+                          {bookU}
+                          {p.container_unit}
+                        </td>
+                        <td style={{ textAlign: "center" }}>
+                          <div
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                            }}
+                          >
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              className="input"
+                              style={{
+                                width: 76,
+                                textAlign: "right",
+                                padding: "5px 8px",
+                                fontWeight: 700,
+                              }}
+                              value={auditInputs[p.id] ?? "0"}
+                              onChange={(e) =>
+                                setAuditInputs((prev) => ({
+                                  ...prev,
+                                  [p.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <span style={{ fontSize: 12.5 }}>{p.container_unit}</span>
+                          </div>
+                        </td>
+                        <td
+                          style={{
+                            textAlign: "right",
+                            fontWeight: 700,
+                            color:
+                              diffU > 0
+                                ? "#15803d"
+                                : diffU < 0
+                                ? "#dc2626"
+                                : "#94a3b8",
+                          }}
+                        >
+                          {diffU === 0
+                            ? "일치"
+                            : `${diffU > 0 ? `+${diffU}` : diffU}${p.container_unit} (${
+                                diffL > 0
+                                  ? `+${diffL.toLocaleString()}`
+                                  : diffL.toLocaleString()
+                              }L)`}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="field" style={{ marginTop: 12 }}>
+              <label>실사 메모 / 특이사항 (선택)</label>
+              <input
+                className="input"
+                placeholder="예: 금주 금요일 정기 실사 확인, 1공장 미보고 출고분 반영"
+                value={auditMemo}
+                onChange={(e) => setAuditMemo(e.target.value)}
+              />
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                marginTop: 14,
+                flexWrap: "wrap",
+              }}
+            >
+              <div style={{ fontSize: 13, color: "#334155" }}>
+                변경된 품목: <b>{auditDiffList.length}건</b>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => setShowAuditModal(false)}
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ background: "#0f766e", borderColor: "#0f766e" }}
+                  disabled={savingAudit}
+                  onClick={submitBulkAudit}
+                >
+                  {savingAudit
+                    ? "일괄 반영 중..."
+                    : `실사 결과 일괄 확정 (${auditDiffList.length}건 변경)`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 모달 3: [⚙️ 제품별 용량] 관리 */}
       {showProductModal && (
         <div
           style={{
@@ -1313,7 +1885,7 @@ export default function HazmatInventoryPage() {
               <div>
                 <h3 style={{ margin: 0 }}>⚙️ 제품별 용량 기준 관리</h3>
                 <div className="muted" style={{ fontSize: 12.5 }}>
-                  제품 이름과 1드럼(또는 1통·1캔)당 리터(L) 용량을 등록해 두면 입·출고 시 자동 계산됩니다.
+                  제품 이름과 1드럼(또는 1통·1캔)당 리터(L) 용량을 등록해 두면 입·출고 및 실사 시 자동 계산됩니다.
                 </div>
               </div>
               <button
