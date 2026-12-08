@@ -59,10 +59,10 @@ export default function HazmatInventoryPage() {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
 
-  // 권한 및 로그인 상태
+  // 권한 및 로그인 상태 (로그인 필수 게이트)
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [canManage, setCanManage] = useState(false);
   const [managerLabel, setManagerLabel] = useState("");
-  const [showLoginModal, setShowLoginModal] = useState(false);
   const [loginId, setLoginId] = useState("");
   const [loginPw, setLoginPw] = useState("");
   const [loginErr, setLoginErr] = useState("");
@@ -104,7 +104,10 @@ export default function HazmatInventoryPage() {
   const [editProdNote, setEditProdNote] = useState("");
 
   async function verifyPermission() {
-    if (!configured) return;
+    if (!configured) {
+      setCheckingAuth(false);
+      return;
+    }
     const {
       data: { session },
     } = await supabase.auth.getSession();
@@ -112,6 +115,7 @@ export default function HazmatInventoryPage() {
     if (!session) {
       setCanManage(false);
       setManagerLabel("");
+      setCheckingAuth(false);
       return;
     }
 
@@ -137,7 +141,9 @@ export default function HazmatInventoryPage() {
     } else {
       setCanManage(false);
       setManagerLabel("");
+      setLoginErr("위험물 재고 관리 권한이 등록되지 않은 계정입니다.");
     }
+    setCheckingAuth(false);
   }
 
   async function loadAll() {
@@ -173,7 +179,6 @@ export default function HazmatInventoryPage() {
       setTxProductId(pList[0].id);
     }
 
-    // 가장 최신 갱신 일자는 자동으로 펼쳐둠
     if (lList.length > 0) {
       const latestDate = lList[0].work_date;
       setExpandedDates((prev) =>
@@ -186,8 +191,13 @@ export default function HazmatInventoryPage() {
 
   useEffect(() => {
     verifyPermission();
-    loadAll();
   }, []);
+
+  useEffect(() => {
+    if (canManage) {
+      loadAll();
+    }
+  }, [canManage]);
 
   async function handleLogin() {
     setLoginErr("");
@@ -233,17 +243,18 @@ export default function HazmatInventoryPage() {
 
     setCanManage(true);
     setManagerLabel(hazRes.data?.manager_name || "통합 관리자");
-    setShowLoginModal(false);
     setLoginId("");
     setLoginPw("");
-    setMsg("위험물 재고 관리 모드로 로그인되었습니다.");
   }
 
   async function handleLogout() {
     await supabase.auth.signOut();
     setCanManage(false);
     setManagerLabel("");
-    setMsg("로그아웃되었습니다.");
+    setProducts([]);
+    setStocks([]);
+    setLogs([]);
+    setMsg("");
   }
 
   async function handleChangePassword() {
@@ -268,7 +279,7 @@ export default function HazmatInventoryPage() {
     setMsg("비밀번호가 변경되었습니다.");
   }
 
-  // 공장별 · 유별 요약 계산 함수 (1장 · 2장 지정수량 기준 자동 매핑)
+  // 공장별 · 유별 요약 계산 함수
   function getPlantSummaryRows(plantName: string) {
     const plantStocks = stocks.filter((s) => s.plant_name === plantName);
 
@@ -316,7 +327,6 @@ export default function HazmatInventoryPage() {
     }
   }
 
-  // 입·출고 등록 열기
   function openTxModal() {
     setMsg("");
     setTxDate(getTodayYmd());
@@ -356,7 +366,6 @@ export default function HazmatInventoryPage() {
     previewAfterLiters = calcDeltaLiters;
   }
 
-  // 입고·조정 시 지정수량 한도 초과 여부 사전 계산
   const limitCheckInfo = (() => {
     if (!selectedTxProduct || selectedTxProduct.hazard_class === "기타(비위험물)") {
       return { exceeded: false, limit: null, nextCategoryLiters: 0 };
@@ -479,7 +488,6 @@ export default function HazmatInventoryPage() {
     await loadAll();
   }
 
-  // [제품별 용량] 신규 등록
   async function addNewProduct() {
     if (!newProdName.trim()) {
       alert("제품 이름을 입력해 주세요.");
@@ -550,7 +558,6 @@ export default function HazmatInventoryPage() {
       return;
     }
 
-    // 단위당 용량(L)이 변경된 경우 현재 보유 드럼/통 수 기준 총 리터도 동기화
     if (litersVal !== Number(p.liters_per_unit)) {
       const affectedStocks = stocks.filter((s) => s.product_id === p.id);
       for (const st of affectedStocks) {
@@ -584,7 +591,90 @@ export default function HazmatInventoryPage() {
     await loadAll();
   }
 
-  // 일자별 누적 이력 그룹핑
+  if (!configured) {
+    return (
+      <main className="shell">
+        <div className="card">Supabase 연결 설정을 확인해 주세요.</div>
+      </main>
+    );
+  }
+
+  if (checkingAuth) {
+    return (
+      <main className="shell">
+        <div className="card">위험물 재고 관리 권한 확인 중...</div>
+      </main>
+    );
+  }
+
+  // 미로그인 시 즉시 로그인 화면만 표시
+  if (!canManage) {
+    return (
+      <main className="shell" style={{ maxWidth: 460, paddingTop: 60 }}>
+        <div className="card">
+          <div className="brand">DOSCO HAZMAT SYSTEM</div>
+          <h1>위험물(유류) 재고 관리 로그인</h1>
+          <p className="muted" style={{ fontSize: 13.5, marginBottom: 16 }}>
+            옥외저장소 위험물 재고 현황은 지정된 담당자 및 관리자만 열람·수정할 수 있습니다.
+          </p>
+
+          <div className="field">
+            <label>아이디 (또는 이메일)</label>
+            <input
+              className="input"
+              placeholder="예: hazmat"
+              value={loginId}
+              onChange={(e) => setLoginId(e.target.value)}
+              autoFocus
+            />
+          </div>
+
+          <div className="field">
+            <label>비밀번호</label>
+            <input
+              className="input"
+              type="password"
+              placeholder="비밀번호 입력"
+              value={loginPw}
+              onChange={(e) => setLoginPw(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleLogin();
+              }}
+            />
+          </div>
+
+          <button
+            type="button"
+            className="btn"
+            style={{ width: "100%", marginTop: 6 }}
+            onClick={handleLogin}
+            disabled={loggingIn}
+          >
+            {loggingIn ? "로그인 확인 중..." : "로그인"}
+          </button>
+
+          <Link
+            href="/"
+            className="btn secondary"
+            style={{
+              display: "block",
+              width: "100%",
+              marginTop: 10,
+              textAlign: "center",
+              textDecoration: "none",
+            }}
+          >
+            홈으로 돌아가기
+          </Link>
+
+          {loginErr && (
+            <p style={{ color: "#dc2626", fontSize: 13, marginTop: 10 }}>{loginErr}</p>
+          )}
+        </div>
+      </main>
+    );
+  }
+
   const dateGroups = (() => {
     const map = new Map<string, HazmatLog[]>();
     for (const lg of logs) {
@@ -601,26 +691,20 @@ export default function HazmatInventoryPage() {
       <header className="topbar">
         <div className="brand">
           DOSCO SAFETY SYSTEM
-          <small>옥외저장소 위험물(유류) 재고 현황</small>
+          <small>옥외저장소 위험물(유류) 재고 현황 ({managerLabel})</small>
         </div>
         <nav className="nav">
           <Link href="/">전체 홈</Link>
-          {canManage ? (
-            <button type="button" className="btn secondary" onClick={handleLogout}>
-              로그아웃 ({managerLabel})
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setLoginErr("");
-                setShowLoginModal(true);
-              }}
-            >
-              담당자·관리자 로그인
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={() => setShowPwModal(true)}
+          >
+            비밀번호 변경
+          </button>
+          <button type="button" className="btn secondary" onClick={handleLogout}>
+            로그아웃
+          </button>
         </nav>
       </header>
 
@@ -634,52 +718,24 @@ export default function HazmatInventoryPage() {
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {canManage && (
-              <>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  onClick={() => {
-                    setEditingProdId(null);
-                    setShowProductModal(true);
-                  }}
-                >
-                  ⚙️ 제품별 용량
-                </button>
-                <button type="button" className="btn" onClick={openTxModal}>
-                  + 입·출고 등록
-                </button>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  onClick={() => setShowPwModal(true)}
-                >
-                  비밀번호 변경
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => {
+                setEditingProdId(null);
+                setShowProductModal(true);
+              }}
+            >
+              ⚙️ 제품별 용량
+            </button>
+            <button type="button" className="btn" onClick={openTxModal}>
+              + 입·출고 등록
+            </button>
             <button type="button" className="btn secondary" onClick={loadAll}>
               새로고침
             </button>
           </div>
         </div>
-
-        {canManage && (
-          <div
-            style={{
-              background: "#eff6ff",
-              border: "1px solid #bfdbfe",
-              color: "#1e40af",
-              padding: "10px 14px",
-              borderRadius: 10,
-              marginBottom: 14,
-              fontSize: 13.5,
-              fontWeight: 600,
-            }}
-          >
-            🔓 <b>{managerLabel}</b> 로그인됨 — [제품별 용량]에서 제품별 1드럼/1통 용량(L)을 설정하고, [+ 입·출고 등록]에서 수량만 입력하면 자동 환산·반영됩니다.
-          </div>
-        )}
 
         {msg && (
           <p style={{ color: "#15803d", fontWeight: "bold", marginBottom: 12 }}>
@@ -687,7 +743,7 @@ export default function HazmatInventoryPage() {
           </p>
         )}
 
-        {/* 1. 공장별 · 위험물 종류별 보관량 / 한도 / 가능량 (2장 양식) */}
+        {/* 1. 공장별 · 위험물 종류별 보관량 / 한도 / 가능량 */}
         <div
           style={{
             display: "grid",
@@ -886,7 +942,7 @@ export default function HazmatInventoryPage() {
           )}
         </div>
 
-        {/* 3. 일자별 재고 최신화 누적 이력 (TBM 방식 접기/펼치기) */}
+        {/* 3. 일자별 재고 최신화 누적 이력 */}
         <div className="card section">
           <div
             style={{
@@ -1212,10 +1268,8 @@ export default function HazmatInventoryPage() {
                 >
                   <div>
                     자동 환산 용량:{" "}
-                    <b>
-                      {calcDeltaLiters.toLocaleString()} L
-                    </b>{" "}
-                    ({validUnitsNum}
+                    <b>{calcDeltaLiters.toLocaleString()} L</b> (
+                    {validUnitsNum}
                     {selectedTxProduct.container_unit} ×{" "}
                     {selectedTxProduct.liters_per_unit}L)
                   </div>
@@ -1308,7 +1362,6 @@ export default function HazmatInventoryPage() {
               </button>
             </div>
 
-            {/* 새 제품 추가 폼 */}
             <div
               style={{
                 background: "#f8fafc",
@@ -1385,7 +1438,6 @@ export default function HazmatInventoryPage() {
               </div>
             </div>
 
-            {/* 등록된 제품 목록 */}
             <div className="tablewrap">
               <table>
                 <thead>
@@ -1529,81 +1581,7 @@ export default function HazmatInventoryPage() {
         </div>
       )}
 
-      {/* 모달 3: 담당자·관리자 로그인 */}
-      {showLoginModal && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.6)",
-            zIndex: 1000,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div className="card" style={{ width: "100%", maxWidth: 420, background: "#fff" }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 10,
-              }}
-            >
-              <h3 style={{ margin: 0 }}>위험물 재고 관리 로그인</h3>
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => setShowLoginModal(false)}
-              >
-                닫기
-              </button>
-            </div>
-            <p className="muted" style={{ fontSize: 13, marginBottom: 14 }}>
-              지정된 위험물 담당자 또는 통합 관리자 계정으로 로그인해 주세요.
-            </p>
-            <div className="field">
-              <label>아이디 (또는 이메일)</label>
-              <input
-                className="input"
-                placeholder="예: hazmat"
-                value={loginId}
-                onChange={(e) => setLoginId(e.target.value)}
-                autoFocus
-              />
-            </div>
-            <div className="field">
-              <label>비밀번호</label>
-              <input
-                type="password"
-                className="input"
-                placeholder="비밀번호 입력"
-                value={loginPw}
-                onChange={(e) => setLoginPw(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleLogin();
-                }}
-              />
-            </div>
-            {loginErr && (
-              <p style={{ color: "#dc2626", fontSize: 13, marginTop: 8 }}>{loginErr}</p>
-            )}
-            <button
-              type="button"
-              className="btn"
-              style={{ width: "100%", marginTop: 12 }}
-              onClick={handleLogin}
-              disabled={loggingIn}
-            >
-              {loggingIn ? "로그인 확인 중..." : "로그인"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 모달 4: 비밀번호 변경 */}
+      {/* 모달 3: 비밀번호 변경 */}
       {showPwModal && (
         <div
           style={{

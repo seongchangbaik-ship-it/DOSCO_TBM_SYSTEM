@@ -85,11 +85,29 @@ export default function Home() {
         }
       `}</style>
 
-      <header className="topbar">
+<header className="topbar">
         <div className="brand">
           DOSCO SAFETY SYSTEM
           <small>동아스틸 안전보건 통합 관리</small>
         </div>
+        <nav className="nav">
+          <Link
+            href="/hazmat"
+            style={{
+              fontSize: 12.5,
+              padding: "6px 11px",
+              borderRadius: 8,
+              background: "rgba(255, 255, 255, 0.12)",
+              border: "1px solid rgba(255, 255, 255, 0.22)",
+              color: "#f8fafc",
+              textDecoration: "none",
+              fontWeight: 600,
+              whiteSpace: "nowrap",
+            }}
+          >
+            🔒 위험물 재고 관리
+          </Link>
+        </nav>
       </header>
 
       <main className="shell" style={{ maxWidth: 1080, paddingTop: 28 }}>
