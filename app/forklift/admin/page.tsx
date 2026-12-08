@@ -218,8 +218,12 @@ const chk = item.checklist || {};
       alert("사용자 이름을 입력해 주세요.");
       return;
     }
-    if (!editPickupDate) {
+if (!editPickupDate) {
       alert("수령 날짜를 선택해 주세요.");
+      return;
+    }
+    if (editIssueStatus === "있음" && !editReturnNote.trim()) {
+      alert("반납 특이사항이 '있음(유)'인 경우 특이사항 내용을 입력해 주세요.");
       return;
     }
 
@@ -1038,20 +1042,52 @@ returnedStr,
                 </datalist>
               </div>
 
-              <div className="field">
+<div className="field">
                 <label>반납 특이사항 유무</label>
                 <select
                   className="input"
                   value={editIssueStatus}
-                  onChange={(e) =>
-                    setEditIssueStatus(e.target.value === "있음" ? "있음" : "없음")
-                  }
+                  onChange={(e) => {
+                    const nextVal = e.target.value === "있음" ? "있음" : "없음";
+                    setEditIssueStatus(nextVal);
+                    if (nextVal === "있음" && editStatus === "사용중") {
+                      setEditStatus("반납완료");
+                    }
+                    if (nextVal === "없음") {
+                      setEditReturnNote("");
+                    }
+                  }}
                 >
-                  <option value="없음">없음</option>
-                  <option value="있음">있음</option>
+                  <option value="없음">없음 (무)</option>
+                  <option value="있음">있음 (유)</option>
                 </select>
               </div>
             </div>
+
+            {editIssueStatus === "있음" && (
+              <div
+                className="field"
+                style={{
+                  marginTop: 12,
+                  padding: 12,
+                  borderRadius: 10,
+                  background: "#fef2f2",
+                  border: "1px solid #fca5a5",
+                }}
+              >
+                <label style={{ color: "#dc2626", fontWeight: 700 }}>
+                  반납 특이사항 내용 (필수 입력)
+                </label>
+                <textarea
+                  className="input"
+                  value={editReturnNote}
+                  onChange={(e) => setEditReturnNote(e.target.value)}
+                  style={{ height: 74, background: "#fff", borderColor: "#fca5a5" }}
+                  placeholder="고장, 파손, 이상 증상 등 특이사항 내용을 입력하세요"
+                  autoFocus
+                />
+              </div>
+            )}
 
             <div className="field" style={{ marginTop: 12 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1112,15 +1148,17 @@ returnedStr,
               )}
             </div>
 
-            <div className="field" style={{ marginTop: 12 }}>
-              <label>특이사항 메모 / 확인 태그</label>
-              <textarea
-                value={editReturnNote}
-                onChange={(e) => setEditReturnNote(e.target.value)}
-                style={{ height: 70 }}
-                placeholder="특이사항 내용이나 반납 확인 메모를 입력하세요"
-              />
-            </div>
+{editIssueStatus === "없음" && (
+              <div className="field" style={{ marginTop: 12 }}>
+                <label>확인 메모 (선택)</label>
+                <textarea
+                  value={editReturnNote}
+                  onChange={(e) => setEditReturnNote(e.target.value)}
+                  style={{ height: 64 }}
+                  placeholder="특이사항 외 관리자 확인 메모가 있을 경우에만 입력하세요"
+                />
+              </div>
+            )}
 
             <div className="field" style={{ marginTop: 12 }}>
               <label>작업 전 지게차 점검 (1~6번)</label>
