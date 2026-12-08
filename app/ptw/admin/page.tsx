@@ -11,6 +11,14 @@ type PtwSignature = {
   signature_data: string;
 };
 
+type BulkPrintEntry = {
+  item: PtwApplication;
+  trainingPhotoUrl: string;
+  pledgePhotoUrls: string[];
+  fireAttachUrls: string[];
+  heavyDrawingUrls: string[];
+};
+
 type PtwApplication = {
   id: string;
   company_type: string;
@@ -66,8 +74,12 @@ export default function PtwAdminPage() {
   const [password, setPassword] = useState("");
   const [loginMsg, setLoginMsg] = useState("");
 
-  const [items, setItems] = useState<PtwApplication[]>([]);
-const [selectedItem, setSelectedItem] = useState<PtwApplication | null>(null);
+const [items, setItems] = useState<PtwApplication[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkEntries, setBulkEntries] = useState<BulkPrintEntry[]>([]);
+  const [loadingBulk, setLoadingBulk] = useState(false);
+
+  const [selectedItem, setSelectedItem] = useState<PtwApplication | null>(null);
   const [trainingPhotoUrl, setTrainingPhotoUrl] = useState<string>("");
   const [pledgePhotoUrls, setPledgePhotoUrls] = useState<string[]>([]);
   const [fireAttachUrls, setFireAttachUrls] = useState<string[]>([]);
@@ -231,44 +243,70 @@ const [selectedItem, setSelectedItem] = useState<PtwApplication | null>(null);
     return pub?.publicUrl || "";
   }
 
-async function openDetail(item: PtwApplication) {
+async function buildPrintEntry(item: PtwApplication): Promise<BulkPrintEntry> {
+    let tUrl = "";
+    if (item.training_type === "photo" && item.training_photo_path) {
+      tUrl = await getSignedFileUrl(item.training_photo_path);
+    }
+
+    const common = item.fire_work_details?._common || {};
+    const pPaths: string[] =
+      common.pledgePhotoPaths || (common.pledgePhotoPath ? [common.pledgePhotoPath] : []);
+    const pUrls =
+      common.pledgeType === "photo" && pPaths.length > 0
+        ? (await Promise.all(pPaths.map((p) => getSignedFileUrl(p)))).filter(Boolean)
+        : [];
+
+    const fPaths: string[] =
+      item.fire_work_details?.attachmentPaths ||
+      (item.fire_work_details?.attachmentPath ? [item.fire_work_details.attachmentPath] : []);
+    const fUrls =
+      fPaths.length > 0
+        ? (await Promise.all(fPaths.map((p) => getSignedFileUrl(p)))).filter(Boolean)
+        : [];
+
+    const hPaths: string[] =
+      item.heavy_lifting_details?.drawingPaths ||
+      (item.heavy_lifting_details?.drawingPath ? [item.heavy_lifting_details.drawingPath] : []);
+    const hUrls =
+      hPaths.length > 0
+        ? (await Promise.all(hPaths.map((p) => getSignedFileUrl(p)))).filter(Boolean)
+        : [];
+
+    return {
+      item,
+      trainingPhotoUrl: tUrl,
+      pledgePhotoUrls: pUrls,
+      fireAttachUrls: fUrls,
+      heavyDrawingUrls: hUrls,
+    };
+  }
+
+  async function openDetail(item: PtwApplication) {
     setSelectedItem(item);
     setTrainingPhotoUrl("");
     setPledgePhotoUrls([]);
     setFireAttachUrls([]);
     setHeavyDrawingUrls([]);
 
-    if (item.training_type === "photo" && item.training_photo_path) {
-      setTrainingPhotoUrl(await getSignedFileUrl(item.training_photo_path));
+    const entry = await buildPrintEntry(item);
+    setTrainingPhotoUrl(entry.trainingPhotoUrl);
+    setPledgePhotoUrls(entry.pledgePhotoUrls);
+    setFireAttachUrls(entry.fireAttachUrls);
+    setHeavyDrawingUrls(entry.heavyDrawingUrls);
+  }
+
+  async function openBulkPrint(targetItems: PtwApplication[]) {
+    if (targetItems.length === 0) {
+      alert("일괄 출력할 안전작업허가서를 1건 이상 선택해 주세요.");
+      return;
     }
-
-    const common = item.fire_work_details?._common || {};
-    const pPaths: string[] =
-      common.pledgePhotoPaths || (common.pledgePhotoPath ? [common.pledgePhotoPath] : []);
-    if (common.pledgeType === "photo" && pPaths.length > 0) {
-      const urls = await Promise.all(pPaths.map((p) => getSignedFileUrl(p)));
-      setPledgePhotoUrls(urls.filter(Boolean));
-    }    setSelectedItem(item);
-    setTrainingPhotoUrl("");
-    setFireAttachUrls([]);
-    setHeavyDrawingUrls([]);
-
-    if (item.training_type === "photo" && item.training_photo_path) {
-      setTrainingPhotoUrl(await getSignedFileUrl(item.training_photo_path));
-    }
-
-    const fPaths: string[] = item.fire_work_details?.attachmentPaths ||
-      (item.fire_work_details?.attachmentPath ? [item.fire_work_details.attachmentPath] : []);
-    if (fPaths.length > 0) {
-      const urls = await Promise.all(fPaths.map(p => getSignedFileUrl(p)));
-      setFireAttachUrls(urls.filter(Boolean));
-    }
-
-    const hPaths: string[] = item.heavy_lifting_details?.drawingPaths ||
-      (item.heavy_lifting_details?.drawingPath ? [item.heavy_lifting_details.drawingPath] : []);
-    if (hPaths.length > 0) {
-      const urls = await Promise.all(hPaths.map(p => getSignedFileUrl(p)));
-      setHeavyDrawingUrls(urls.filter(Boolean));
+    setLoadingBulk(true);
+    try {
+      const entries = await Promise.all(targetItems.map((it) => buildPrintEntry(it)));
+      setBulkEntries(entries);
+    } finally {
+      setLoadingBulk(false);
     }
   }
 
@@ -725,12 +763,43 @@ async function openDetail(item: PtwApplication) {
 
         {msg && <p style={{ color: "#1d4ed8", fontWeight: "bold", marginBottom: 12 }}>{msg}</p>}
 
-        <div className="card section">
-          <h2>안전작업허가서 제출 기록</h2>
+<div className="card section">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+            <h2 style={{ margin: 0 }}>안전작업허가서 제출 기록</h2>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn"
+                disabled={loadingBulk || selectedIds.length === 0}
+                onClick={() => openBulkPrint(items.filter((i) => selectedIds.includes(i.id)))}
+              >
+                {loadingBulk ? "출력 자료 준비 중..." : `선택 일괄 출력 (${selectedIds.length}건)`}
+              </button>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={loadingBulk || items.filter((i) => i.status === "approved").length === 0}
+                onClick={() => openBulkPrint(items.filter((i) => i.status === "approved"))}
+              >
+                허가완료 건 일괄 출력 ({items.filter((i) => i.status === "approved").length}건)
+              </button>
+            </div>
+          </div>
+
           <div className="tablewrap">
             <table>
               <thead>
                 <tr>
+                  <th style={{ width: 38, textAlign: "center" }}>
+                    <input
+                      type="checkbox"
+                      checked={items.length > 0 && selectedIds.length === items.length}
+                      onChange={(e) =>
+                        setSelectedIds(e.target.checked ? items.map((i) => i.id) : [])
+                      }
+                      title="전체 선택"
+                    />
+                  </th>
                   <th>작업일자</th>
                   <th>업체명</th>
                   <th>공사명</th>
@@ -743,6 +812,19 @@ async function openDetail(item: PtwApplication) {
               <tbody>
                 {items.map(item => (
                   <tr key={item.id}>
+                    <td style={{ textAlign: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(item.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedIds((prev) => [...prev, item.id]);
+                          } else {
+                            setSelectedIds((prev) => prev.filter((id) => id !== item.id));
+                          }
+                        }}
+                      />
+                    </td>
                     <td>{formatWorkDate(item)}</td>
                     <td><b>{getCompanyName(item)}</b></td>
                     <td>{item.project_name}</td>
@@ -787,7 +869,7 @@ async function openDetail(item: PtwApplication) {
                 ))}
                 {!items.length && (
                   <tr>
-                    <td colSpan={7} className="empty">제출된 안전작업허가서가 없습니다.</td>
+                    <td colSpan={8} className="empty">제출된 안전작업허가서가 없습니다.</td>
                   </tr>
                 )}
               </tbody>
@@ -1309,6 +1391,380 @@ async function openDetail(item: PtwApplication) {
                   )}
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+{/* 일괄 A4 인쇄/PDF 모달 */}
+      {bulkEntries.length > 0 && (
+        <div
+          className="print-modal-wrapper"
+          style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.65)", zIndex: 999, overflowY: "auto", padding: 20 }}
+        >
+          <div className="card ptw-admin-modal-card" style={{ maxWidth: 840, margin: "0 auto", background: "#fff" }}>
+            <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, paddingBottom: 12, borderBottom: "1px solid #ddd", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <button className="btn" onClick={() => window.print()}>
+                  총 {bulkEntries.length}건 A4 일괄 인쇄 / PDF 저장
+                </button>
+                <span className="muted" style={{ fontSize: 12.5 }}>
+                  ※ 허가서 1건마다 자동으로 새 페이지로 나뉘어 인쇄됩니다.
+                </span>
+              </div>
+              <button className="btn secondary" onClick={() => setBulkEntries([])}>닫기</button>
+            </div>
+
+            <div className="ptw-admin-sheet" style={{ padding: 6 }}>
+              {bulkEntries.map((entry, entryIdx) => {
+                const bItem = entry.item;
+                const bCommon = bItem.fire_work_details?._common || {};
+                const bVehicles: any[] = bCommon.vehicles || [];
+                const bFireItems: any[] = bItem.fire_work_details?.fireItems || [];
+                const bHeavyPersonnel: any[] = bItem.heavy_lifting_details?.personnel || [];
+
+                return (
+                  <div
+                    key={bItem.id}
+                    className={entryIdx > 0 ? "page-break" : undefined}
+                    style={entryIdx > 0 ? { marginTop: 28, borderTop: "2px dashed #cbd5e1", paddingTop: 18 } : undefined}
+                  >
+                    <div>
+                      <table>
+                        <tbody>
+                          <tr>
+                            <td colSpan={4} rowSpan={2} style={{ textAlign: "center", fontSize: 18, fontWeight: "bold", padding: 8 }}>
+                              안 전 작 업 허 가 서
+                              <div style={{ fontSize: 11, fontWeight: "normal", marginTop: 3 }}>
+                                (공사명 : {bItem.project_name})
+                              </div>
+                            </td>
+                            <td style={{ textAlign: "center", fontWeight: "bold", padding: 4 }}>담당</td>
+                            <td style={{ textAlign: "center", fontWeight: "bold", padding: 4 }}>확인</td>
+                            <td style={{ textAlign: "center", fontWeight: "bold", padding: 4 }}>공장장</td>
+                          </tr>
+                          <tr>
+                            <td style={{ height: 56 }}></td>
+                            <td style={{ height: 56 }}></td>
+                            <td style={{ height: 56 }}></td>
+                          </tr>
+                          <tr>
+                            <th style={{ background: "#f3f4f6" }}>업체명</th>
+                            <td>{getCompanyName(bItem)}</td>
+                            <th style={{ background: "#f3f4f6" }}>현장관리감독자</th>
+                            <td>{bItem.site_manager}</td>
+                            <th style={{ background: "#f3f4f6" }}>TEL</th>
+                            <td colSpan={2}>{bItem.contact_number}</td>
+                          </tr>
+                          <tr>
+                            <th style={{ background: "#f3f4f6" }}>작업종류</th>
+                            <td colSpan={6}>{(bItem.work_types || []).join(" / ")}</td>
+                          </tr>
+                          <tr>
+                            <th style={{ background: "#f3f4f6" }}>작업내용</th>
+                            <td colSpan={3} style={{ verticalAlign: "top", whiteSpace: "pre-wrap" }}>
+                              {bItem.work_content}
+                            </td>
+                            <td colSpan={3} style={{ verticalAlign: "top" }}>
+                              <div style={{ fontWeight: "bold", borderBottom: "1px solid #000", paddingBottom: 2, marginBottom: 4, textAlign: "center" }}>안전보호장구</div>
+                              {bItem.safety_gear}
+                            </td>
+                          </tr>
+                          <tr>
+                            <th style={{ background: "#f3f4f6" }}>작업일자</th>
+                            <td colSpan={6}>
+                              {formatWorkDate(bItem)} ({bItem.starts_at?.slice(0, 5)} ~ {bItem.ends_at?.slice(0, 5)})
+                            </td>
+                          </tr>
+                          <tr>
+                            <th style={{ background: "#f3f4f6" }}>작업인원</th>
+                            <td colSpan={2}>{bItem.worker_count} 명</td>
+                            <th style={{ background: "#f3f4f6" }}>작업장소</th>
+                            <td colSpan={3}>{bItem.work_location}</td>
+                          </tr>
+                          <tr>
+                            <th style={{ background: "#f3f4f6" }}>화기현황</th>
+                            <td colSpan={6} style={{ padding: 0 }}>
+                              <table>
+                                <thead>
+                                  <tr style={{ background: "#f9fafb" }}>
+                                    <th>화기명</th>
+                                    <th>수량</th>
+                                    <th>안전장치명</th>
+                                    <th>작동유무</th>
+                                    <th>비고</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {bFireItems.length > 0 ? bFireItems.map((fi, i) => (
+                                    <tr key={i}>
+                                      <td>{fi.name}</td>
+                                      <td style={{ textAlign: "center" }}>{fi.count}</td>
+                                      <td>{fi.safetyDevice}</td>
+                                      <td style={{ textAlign: "center" }}>{fi.working}</td>
+                                      <td>{fi.note}</td>
+                                    </tr>
+                                  )) : (
+                                    <tr><td colSpan={5} style={{ textAlign: "center", color: "#666" }}>해당없음</td></tr>
+                                  )}
+                                </tbody>
+                              </table>
+                            </td>
+                          </tr>
+                          <tr>
+                            <th style={{ background: "#f3f4f6" }}>차량·중장비</th>
+                            <td colSpan={6} style={{ padding: 0 }}>
+                              <table>
+                                <thead>
+                                  <tr style={{ background: "#f9fafb" }}>
+                                    <th>장비명</th>
+                                    <th>수량</th>
+                                    <th>안전장치명</th>
+                                    <th>기타장비/비고</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {bVehicles.length > 0 ? bVehicles.map((v, i) => (
+                                    <tr key={i}>
+                                      <td>{v.name}</td>
+                                      <td style={{ textAlign: "center" }}>{v.count}</td>
+                                      <td>{v.safetyDevice}</td>
+                                      <td>{v.etc}</td>
+                                    </tr>
+                                  )) : (
+                                    <tr><td colSpan={4} style={{ textAlign: "center", color: "#666" }}>해당없음</td></tr>
+                                  )}
+                                </tbody>
+                              </table>
+                            </td>
+                          </tr>
+                          {(bItem.work_types || []).includes("고소작업") && (
+                            <>
+                              <tr><th colSpan={7} style={{ background: "#f0f9ff", fontWeight: "bold", textAlign: "left" }}>■ 고소작업 계획</th></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>작업높이/장비</th><td colSpan={6}>[높이] {bCommon.extraDetails?.highHeight || "-"}m &nbsp;/&nbsp; [사용 장비] {bCommon.extraDetails?.highEquip || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>작업 절차</th><td colSpan={6} style={{ whiteSpace: "pre-wrap" }}>{bCommon.extraDetails?.highProcedure || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>안전조치 점검</th><td colSpan={6}>{bCommon.extraDetails?.highMeasure || "-"}</td></tr>
+                            </>
+                          )}
+                          {(bItem.work_types || []).includes("전기작업") && (
+                            <>
+                              <tr><th colSpan={7} style={{ background: "#f5f3ff", fontWeight: "bold", textAlign: "left" }}>■ 전기작업 계획</th></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>대상설비/전압</th><td colSpan={6}>[대상 설비] {bCommon.extraDetails?.elecTarget || "-"} &nbsp;/&nbsp; [전압] {bCommon.extraDetails?.elecVolt || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>작업 절차</th><td colSpan={6} style={{ whiteSpace: "pre-wrap" }}>{bCommon.extraDetails?.elecProcedure || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>안전조치 점검</th><td colSpan={6}>{bCommon.extraDetails?.elecMeasure || "-"}</td></tr>
+                            </>
+                          )}
+                          {(bItem.work_types || []).includes("밀폐작업") && (
+                            <>
+                              <tr><th colSpan={7} style={{ background: "#fff7ed", fontWeight: "bold", textAlign: "left" }}>■ 밀폐공간 출입작업 계획</th></tr>
+                              <tr>
+                                <th style={{ background: "#f3f4f6" }}>외부 감시인</th><td colSpan={2}>{bCommon.extraDetails?.confineWatcher || "-"}</td>
+                                <th style={{ background: "#f3f4f6" }}>비상연락체계</th><td colSpan={3}>{bCommon.extraDetails?.confineEmg || "-"}</td>
+                              </tr>
+                              <tr>
+                                <th style={{ background: "#f3f4f6" }}>작업위치</th><td colSpan={2}>{bCommon.extraDetails?.confineLocation || "-"}</td>
+                                <th style={{ background: "#f3f4f6" }}>작업 내용(상세)</th><td colSpan={3}>{bCommon.extraDetails?.confineContent || "-"}</td>
+                              </tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>가스측정/조치</th><td colSpan={6}>{bCommon.extraDetails?.confineGas || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>누출·유입 차단</th><td colSpan={6}>{bCommon.extraDetails?.confineLeak || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>전용 보호구</th><td colSpan={6}>{bCommon.extraDetails?.confinePpe || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>작업 절차</th><td colSpan={6} style={{ whiteSpace: "pre-wrap" }}>{bCommon.extraDetails?.confineProcedure || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>안전조치 점검</th><td colSpan={6}>{bCommon.extraDetails?.confineMeasure || "-"}</td></tr>
+                            </>
+                          )}
+                          {(bItem.work_types || []).includes("유틸리티작업") && (
+                            <>
+                              <tr><th colSpan={7} style={{ background: "#f8fafc", fontWeight: "bold", textAlign: "left" }}>■ 유틸리티(배관/밸브) 작업 계획</th></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>대상 라인 종류</th><td colSpan={6}>{bCommon.extraDetails?.utilLine || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>작업 절차</th><td colSpan={6} style={{ whiteSpace: "pre-wrap" }}>{bCommon.extraDetails?.utilProcedure || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>안전조치 점검</th><td colSpan={6}>{bCommon.extraDetails?.utilMeasure || "-"}</td></tr>
+                            </>
+                          )}
+                          <tr>
+                            <th style={{ background: "#f3f4f6" }}>특별요구(환경)</th>
+                            <td colSpan={6}>{bCommon.specialEnv || "-"}</td>
+                          </tr>
+                          <tr>
+                            <th style={{ background: "#f3f4f6" }}>특별요구(안전)</th>
+                            <td colSpan={6}>{bCommon.specialSafety || "-"}</td>
+                          </tr>
+                          <tr>
+                            <td colSpan={7}>
+                              상기와 같이 작업을 허가하오니 안전수칙을 준수하여 재해, 화재 및 환경오염 사고 발생하지 않도록 철저히 준수하시기 바랍니다.
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+
+                      {(bItem.work_types || []).includes("화기작업") && bItem.fire_work_details && (
+                        <div style={{ marginTop: 12 }}>
+                          <table>
+                            <tbody>
+                              <tr><th colSpan={4} style={{ background: "#374151", color: "#fff", padding: 6, fontSize: 13 }}>화 기 취 급 작 업 신 청 서</th></tr>
+                              <tr>
+                                <th style={{ background: "#f3f4f6" }}>작업명칭</th><td>{bItem.project_name}</td>
+                                <th style={{ background: "#f3f4f6" }}>화재감시자</th><td>{bItem.fire_work_details.fireWatcher || "-"}</td>
+                              </tr>
+                              <tr>
+                                <th style={{ background: "#f3f4f6" }}>화기 작업종류</th><td>{bItem.fire_work_details.fireWorkType || "-"}</td>
+                                <th style={{ background: "#f3f4f6" }}>보충작업</th><td>{(bItem.fire_work_details.supplementaryWorks || []).join(", ") || "해당없음"}</td>
+                              </tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>작업절차</th><td colSpan={3} style={{ whiteSpace: "pre-wrap" }}>{bItem.fire_work_details.procedure || "-"}</td></tr>
+                              <tr><th style={{ background: "#f3f4f6" }}>안전조치 내용</th><td colSpan={3} style={{ whiteSpace: "pre-wrap" }}>{bItem.fire_work_details.safetyMeasures || "-"}</td></tr>
+                            </tbody>
+                          </table>
+                          {entry.fireAttachUrls.length > 0 && (
+                            <div style={{ marginTop: 6, border: "1px solid #000", padding: 6 }}>
+                              <div style={{ fontWeight: "bold", fontSize: 11, marginBottom: 4 }}>[화기작업 첨부자료]</div>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                {entry.fireAttachUrls.map((url, idx) => (
+                                  <img key={idx} src={url} alt="화기 첨부" style={{ maxHeight: 130, border: "1px solid #ccc" }} />
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {(bItem.work_types || []).includes("중량물취급작업") && bItem.heavy_lifting_details && (
+                      <div className="page-break" style={{ marginTop: 20 }}>
+                        <table>
+                          <tbody>
+                            <tr><th colSpan={4} style={{ background: "#1e3a8a", color: "#fff", padding: 7, fontSize: 14 }}>중 량 물 취 급 작 업 계 획 서</th></tr>
+                            <tr>
+                              <th style={{ background: "#f3f4f6" }}>신호방법</th><td>{bItem.heavy_lifting_details.signalMethod}</td>
+                              <th style={{ background: "#f3f4f6" }}>제한속도</th><td>{bItem.heavy_lifting_details.speedLimit}</td>
+                            </tr>
+                            <tr>
+                              <th style={{ background: "#f3f4f6" }}>직책별 작업인원</th>
+                              <td colSpan={3} style={{ padding: 0 }}>
+                                <table>
+                                  <thead>
+                                    <tr style={{ background: "#f9fafb" }}>
+                                      <th>직책</th><th>성명</th><th>연락처</th><th>작업구간</th><th>보호구 지급유무</th><th>비고</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {bHeavyPersonnel.map((p, i) => (
+                                      <tr key={i}>
+                                        <td>{p.role}</td><td>{p.name || p.nameContact || "-"}</td><td>{p.contact || "-"}</td>
+                                        <td>{p.location}</td><td style={{ textAlign: "center" }}>{p.ppe}</td><td>{p.license}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </td>
+                            </tr>
+                            <tr><th style={{ background: "#f3f4f6" }}>작업순서</th><td colSpan={3} style={{ whiteSpace: "pre-wrap" }}>{bItem.heavy_lifting_details.workSequence}</td></tr>
+                            <tr>
+                              <th style={{ background: "#e5e7eb" }}>중량물 품명/형상</th><td>{bItem.heavy_lifting_details.itemName} ({bItem.heavy_lifting_details.itemShape})</td>
+                              <th style={{ background: "#e5e7eb" }}>총중량 / 1회중량</th><td>{bItem.heavy_lifting_details.totalWeight} / {bItem.heavy_lifting_details.singleWeight}</td>
+                            </tr>
+                            <tr>
+                              <th style={{ background: "#e5e7eb" }}>중량물 규격</th><td>{bItem.heavy_lifting_details.itemSpec}</td>
+                              <th style={{ background: "#e5e7eb" }}>고정방법</th><td>{bItem.heavy_lifting_details.fixingMethod}</td>
+                            </tr>
+                            <tr>
+                              <th style={{ background: "#f3f4f6" }}>기계명 / 번호</th><td>{bItem.heavy_lifting_details.machineName} ({bItem.heavy_lifting_details.machineNo})</td>
+                              <th style={{ background: "#f3f4f6" }}>모델 / 규격</th><td>{bItem.heavy_lifting_details.modelName} / {bItem.heavy_lifting_details.machineSpec}</td>
+                            </tr>
+                            <tr>
+                              <th style={{ background: "#f3f4f6" }}>작업능력 / 반경</th><td>{bItem.heavy_lifting_details.capacity} / {bItem.heavy_lifting_details.radius}</td>
+                              <th style={{ background: "#f3f4f6" }}>조종자격 / 검사</th><td>{bItem.heavy_lifting_details.operatorLicense} / {bItem.heavy_lifting_details.inspectionStatus}</td>
+                            </tr>
+                            <tr>
+                              <th style={{ background: "#f3f4f6" }}>보험기간 / 운반거리</th><td>{bItem.heavy_lifting_details.insurancePeriod} / {bItem.heavy_lifting_details.transportDistance}</td>
+                              <th style={{ background: "#f3f4f6" }}>줄걸이 방법/용구</th><td>{bItem.heavy_lifting_details.slingingMethod} / {bItem.heavy_lifting_details.slingingGear}</td>
+                            </tr>
+                            <tr><th style={{ background: "#f3f4f6" }}>작업 전 예방대책</th><td colSpan={3}><b>[위험요인]</b> {bItem.heavy_lifting_details.preWorkHazard} / <b>[대책]</b> {bItem.heavy_lifting_details.preWorkMeasure}</td></tr>
+                            <tr><th style={{ background: "#f3f4f6" }}>운반(인양) 대책</th><td colSpan={3}><b>[위험요인]</b> {bItem.heavy_lifting_details.liftingHazard} / <b>[대책]</b> {bItem.heavy_lifting_details.liftingMeasure}</td></tr>
+                            <tr><th style={{ background: "#f3f4f6" }}>안착작업 대책</th><td colSpan={3}><b>[위험요인]</b> {bItem.heavy_lifting_details.landingHazard} / <b>[대책]</b> {bItem.heavy_lifting_details.landingMeasure}</td></tr>
+                          </tbody>
+                        </table>
+                        {entry.heavyDrawingUrls.length > 0 && (
+                          <div style={{ marginTop: 8, border: "1px solid #000", padding: 8 }}>
+                            <div style={{ fontWeight: "bold", fontSize: 12, marginBottom: 6 }}>[운반경로(작업도면) 및 기타 붙임자료]</div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                              {entry.heavyDrawingUrls.map((url, idx) => (
+                                <img key={idx} src={url} alt="작업도면" style={{ maxHeight: 200, border: "1px solid #ccc" }} />
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {(!bCommon.trainingPending || !bCommon.pledgePending) && (
+                      <div className="page-break" style={{ marginTop: 20, border: "2px solid #000", padding: 10 }}>
+                        <div style={{ fontWeight: "bold", fontSize: 14, marginBottom: 8, borderBottom: "1px solid #000", paddingBottom: 6 }}>
+                          {!bCommon.trainingPending && !bCommon.pledgePending
+                            ? "[안전교육일지 및 참여자 서약 서명]"
+                            : !bCommon.trainingPending
+                              ? "[안전교육일지]"
+                              : "[참여자 안전관리 준수 서약 및 서명]"}
+                        </div>
+
+                        {!bCommon.trainingPending && (
+                          bItem.training_type === "form" ? (
+                            <div style={{ fontSize: 11.5, marginBottom: 12, whiteSpace: "pre-wrap", lineHeight: 1.55, overflowWrap: "anywhere" }}>
+                              <b>강사:</b> {bItem.training_instructor || "-"}<br />
+                              <b>교육내용:</b><br />{bItem.training_content}<br /><br />
+                              <b>안전교육 참석자:</b> {bCommon.trainingAttendees || "-"}
+                            </div>
+                          ) : (
+                            <div style={{ marginBottom: 12 }}>
+                              {entry.trainingPhotoUrl ? (
+                                <img src={entry.trainingPhotoUrl} alt="교육일지" style={{ maxHeight: 220, border: "1px solid #ccc" }} />
+                              ) : (
+                                <span className="muted">첨부된 교육일지 사진 없음</span>
+                              )}
+                            </div>
+                          )
+                        )}
+
+                        {!bCommon.pledgePending && (
+                          bCommon.pledgeType === "photo" ? (
+                            <div style={{ borderTop: "1px solid #000", paddingTop: 10 }}>
+                              <div style={{ fontWeight: "bold", fontSize: 12, marginBottom: 6 }}>[안전관리 준수 서약서 - 종이일지 첨부]</div>
+                              {entry.pledgePhotoUrls.length > 0 ? (
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                                  {entry.pledgePhotoUrls.map((url, idx) => (
+                                    <img key={idx} src={url} alt={`서약서 종이일지 ${idx + 1}`} style={{ maxHeight: 220, border: "1px solid #ccc" }} />
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="muted">첨부된 서약서 사진 없음</span>
+                              )}
+                            </div>
+                          ) : (
+                            <>
+                              <div style={{ borderTop: "1px solid #000", borderBottom: "1px solid #000", background: "#f9fafb", padding: "8px 10px", marginBottom: 12, fontSize: 11, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+                                <div style={{ fontWeight: "bold", fontSize: 12.5, textAlign: "center", marginBottom: 6 }}>[안전관리 준수 서약서]</div>
+                                <p style={{ margin: "0 0 6px 0", fontWeight: "bold" }}>
+                                  상기 본인은 귀 작업장에서 작업하는 기간 중 본인의 관리책임 및 지휘·감독 근로자의 불안전행동 또는 귀사에서 요구하는 준수사항 위반으로 발생되는 제반사고에 대하여 본인이 일체의 책임을 지겠으며, 아울러 안전사고 예방을 위해 아래사항을 성실히 이행할 것을 서약합니다.
+                                </p>
+                                <div>{PLEDGE_ITEMS.map((line, i) => <div key={i}>{line}</div>)}</div>
+                                <div style={{ marginTop: 8, textAlign: "right", fontWeight: "bold" }}>
+                                  서명에 앞서 위 서약사항을 세심히 읽어보았음을 확인 합니다. &nbsp;&nbsp; 동아스틸(주) 귀하
+                                </div>
+                              </div>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                {(bItem.ptw_signatures || []).map(sig => (
+                                  <div key={sig.id} className="ptw-admin-sig-card">
+                                    <img src={sig.signature_data} alt="서명" style={{ width: "100%", height: 42, objectFit: "contain" }} />
+                                    <div style={{ fontSize: 11 }}>{sig.worker_name} ({sig.worker_type})</div>
+                                  </div>
+                                ))}
+                              </div>
+                            </>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

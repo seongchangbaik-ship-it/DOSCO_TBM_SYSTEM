@@ -76,13 +76,22 @@ export default function Admin() {
   const [spotLogs, setSpotLogs] = useState<any[]>([]);
   const [msg, setMsg] = useState("");
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
-const [detailModal, setDetailModal] = useState<{
+type AdminTbmPrintEntry = {
     type: "regular" | "spot";
     data: any;
     photoUrl: string;
     photoUrls: string[];
     eduPhotoUrls: string[];
+  };
+
+  const [detailModal, setDetailModal] = useState<AdminTbmPrintEntry | null>(null);
+  const [selectedRegularKeys, setSelectedRegularKeys] = useState<string[]>([]);
+  const [selectedSpotIds, setSelectedSpotIds] = useState<string[]>([]);
+  const [bulkDetailModal, setBulkDetailModal] = useState<{
+    type: "regular" | "spot";
+    entries: AdminTbmPrintEntry[];
   } | null>(null);
+  const [loadingBulkPrint, setLoadingBulkPrint] = useState(false);
 
   const [editRegularModal, setEditRegularModal] = useState<any | null>(null);
   const [editRegDate, setEditRegDate] = useState<string>(() => getTodayYmdAdmin());
@@ -106,8 +115,9 @@ const [detailModal, setDetailModal] = useState<{
   const [regularPage, setRegularPage] = useState<number>(1);
   const [spotPage, setSpotPage] = useState<number>(1);
 
-  useEffect(() => {
+useEffect(() => {
     setRegularPage(1);
+    setSelectedRegularKeys([]);
   }, [selectedWeekId]);
 
   const filteredAcks =
@@ -409,7 +419,11 @@ const DEFAULT_SAFETY_POINT =
     load();
   }
 
-async function openAdminTbmDetail(type: "regular" | "spot", data: any) {
+async function buildTbmPrintEntry(
+    type: "regular" | "spot",
+    data: any,
+    eduCache?: Map<string, string[]>
+  ): Promise<AdminTbmPrintEntry> {
     const rawPaths: string[] =
       type === "regular"
         ? Array.isArray(data.leaderSubmission?.photo_paths) &&
@@ -440,21 +454,48 @@ async function openAdminTbmDetail(type: "regular" | "spot", data: any) {
     }
     const url = photoUrls[0] || "";
 
-    const eduPhotoUrls: string[] = [];
+    let eduPhotoUrls: string[] = [];
     if (type === "regular" && data.weekId) {
-      const targetWeek = weeks.find((w) => w.id === data.weekId);
-      const eduPaths = targetWeek?.photo_paths || [];
-      for (const eduPath of eduPaths) {
-        const { data: signedEdu, error: eduErr } = await supabase.storage
-          .from("tbm-education-photos")
-          .createSignedUrl(eduPath, 3600);
-        if (!eduErr && signedEdu?.signedUrl) {
-          eduPhotoUrls.push(signedEdu.signedUrl);
+      if (eduCache && eduCache.has(data.weekId)) {
+        eduPhotoUrls = eduCache.get(data.weekId) || [];
+      } else {
+        const targetWeek = weeks.find((w) => w.id === data.weekId);
+        const eduPaths = targetWeek?.photo_paths || [];
+        for (const eduPath of eduPaths) {
+          const { data: signedEdu, error: eduErr } = await supabase.storage
+            .from("tbm-education-photos")
+            .createSignedUrl(eduPath, 3600);
+          if (!eduErr && signedEdu?.signedUrl) {
+            eduPhotoUrls.push(signedEdu.signedUrl);
+          }
         }
+        if (eduCache) eduCache.set(data.weekId, eduPhotoUrls);
       }
     }
 
-    setDetailModal({ type, data, photoUrl: url, photoUrls, eduPhotoUrls });
+    return { type, data, photoUrl: url, photoUrls, eduPhotoUrls };
+  }
+
+  async function openAdminTbmDetail(type: "regular" | "spot", data: any) {
+    const entry = await buildTbmPrintEntry(type, data);
+    setDetailModal(entry);
+  }
+
+  async function openBulkTbmPrint(type: "regular" | "spot", targetList: any[]) {
+    if (targetList.length === 0) {
+      alert("일괄 출력할 TBM 기록을 1건 이상 선택해 주세요.");
+      return;
+    }
+    setLoadingBulkPrint(true);
+    try {
+      const eduCache = new Map<string, string[]>();
+      const entries = await Promise.all(
+        targetList.map((item) => buildTbmPrintEntry(type, item, eduCache))
+      );
+      setBulkDetailModal({ type, entries });
+    } finally {
+      setLoadingBulkPrint(false);
+    }
   }
 
   async function deleteSpotLog(id: string) {
@@ -1102,16 +1143,18 @@ const teamOrder: Record<string, string[]> = {
           .admin-print-sig-card img { height: 30px !important; }
           .admin-print-sig-card div { font-size: 9px !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         }
-        @page { size: A4 portrait; margin: 0; }
+@page { size: A4 portrait; margin: 0; }
         @media print {
+          html, body { height: auto !important; overflow: visible !important; background: #fff !important; margin: 0 !important; padding: 0 !important; }
           .no-print { display: none !important; }
-          .admin-print-wrapper { position: static !important; inset: auto !important; background: none !important; padding: 0 !important; }
+          .admin-print-wrapper { position: static !important; inset: auto !important; overflow: visible !important; background: none !important; padding: 0 !important; display: block !important; height: auto !important; }
           .admin-print-card { box-shadow: none !important; border: none !important; max-width: 100% !important; width: 100% !important; margin: 0 !important; padding: 10mm !important; overflow: visible !important; }
           .admin-sheet-table { font-size: 12px !important; table-layout: auto !important; }
           .admin-sheet-table th, .admin-sheet-table td { padding: 6px !important; }
           .admin-sheet-title { font-size: 18px !important; padding: 10px !important; }
           .admin-sheet-label { width: 110px !important; font-size: 12px !important; }
           .admin-print-sig-card { width: 95px !important; padding: 4px !important; }
+          .page-break { break-before: page !important; page-break-before: always !important; margin-top: 0 !important; padding-top: 0 !important; border-top: none !important; }
         }
       `}</style>
 
@@ -1418,9 +1461,34 @@ const teamOrder: Record<string, string[]> = {
           {msg && <p className="muted">{msg}</p>}
         </div>
 
-        {/* 1. 정기 안전교육 조별 통합 현황 */}
+{/* 1. 정기 안전교육 조별 통합 현황 */}
         <div className="section card">
-          <h2>📘 정기 안전교육 조별 통합 현황 (조장 사진·일지 + 근로자 서명)</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+            <h2 style={{ margin: 0 }}>📘 정기 안전교육 조별 통합 현황 (조장 사진·일지 + 근로자 서명)</h2>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn"
+                disabled={loadingBulkPrint || selectedRegularKeys.length === 0}
+                onClick={() =>
+                  openBulkTbmPrint(
+                    "regular",
+                    mergedRegular.filter((m: any) => selectedRegularKeys.includes(m.key))
+                  )
+                }
+              >
+                {loadingBulkPrint ? "준비 중..." : `선택 일괄 출력 (${selectedRegularKeys.length}건)`}
+              </button>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={loadingBulkPrint || mergedRegular.length === 0}
+                onClick={() => openBulkTbmPrint("regular", mergedRegular)}
+              >
+                현재 필터 전체 일괄 출력 ({mergedRegular.length}건)
+              </button>
+            </div>
+          </div>
 
           <div style={{ margin: "12px 0 16px" }}>
             <select
@@ -1455,6 +1523,21 @@ const teamOrder: Record<string, string[]> = {
             <table>
               <thead>
                 <tr>
+                  <th style={{ width: 38, textAlign: "center" }}>
+                    <input
+                      type="checkbox"
+                      checked={
+                        mergedRegular.length > 0 &&
+                        selectedRegularKeys.length === mergedRegular.length
+                      }
+                      onChange={(e) =>
+                        setSelectedRegularKeys(
+                          e.target.checked ? mergedRegular.map((m: any) => m.key) : []
+                        )
+                      }
+                      title="전체 선택"
+                    />
+                  </th>
                   <th>교육 회차</th>
                   <th>소속 회사</th>
                   <th>소속 조</th>
@@ -1464,11 +1547,26 @@ const teamOrder: Record<string, string[]> = {
                 </tr>
               </thead>
               <tbody>
-{pagedRegular.map((m: any) => {
+                {pagedRegular.map((m: any) => {
                   const eduIso =
                     m.leaderSubmission?.submitted_at || m.workers?.[0]?.acknowledged_at;
                   return (
                     <tr key={m.key}>
+                      <td style={{ textAlign: "center" }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedRegularKeys.includes(m.key)}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedRegularKeys((prev) => [...prev, m.key]);
+                            } else {
+                              setSelectedRegularKeys((prev) =>
+                                prev.filter((k) => k !== m.key)
+                              );
+                            }
+                          }}
+                        />
+                      </td>
                       <td>
                         <div>{m.weekLabel}</div>
                         <small className="muted" style={{ fontSize: 12 }}>
@@ -1534,7 +1632,7 @@ const teamOrder: Record<string, string[]> = {
                 })}
                 {!mergedRegular.length && (
                   <tr>
-                    <td colSpan={6} className="empty">
+                    <td colSpan={7} className="empty">
                       정기 안전교육 기록이 없습니다.
                     </td>
                   </tr>
@@ -1603,13 +1701,49 @@ const teamOrder: Record<string, string[]> = {
           )}
         </div>
 
-        {/* 2. 수시 작업 TBM 현황 */}
+{/* 2. 수시 작업 TBM 현황 */}
         <div className="section card">
-          <h2>🛠️ 수시 작업 TBM 실시 현황 (R/C · 정비 · 돌발작업)</h2>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+            <h2 style={{ margin: 0 }}>🛠️ 수시 작업 TBM 실시 현황 (R/C · 정비 · 돌발작업)</h2>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="btn"
+                disabled={loadingBulkPrint || selectedSpotIds.length === 0}
+                onClick={() =>
+                  openBulkTbmPrint(
+                    "spot",
+                    spotLogs.filter((s: any) => selectedSpotIds.includes(s.id))
+                  )
+                }
+              >
+                {loadingBulkPrint ? "준비 중..." : `선택 일괄 출력 (${selectedSpotIds.length}건)`}
+              </button>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={loadingBulkPrint || spotLogs.length === 0}
+                onClick={() => openBulkTbmPrint("spot", spotLogs)}
+              >
+                전체 일괄 출력 ({spotLogs.length}건)
+              </button>
+            </div>
+          </div>
+
           <div className="tablewrap">
             <table>
               <thead>
                 <tr>
+                  <th style={{ width: 38, textAlign: "center" }}>
+                    <input
+                      type="checkbox"
+                      checked={spotLogs.length > 0 && selectedSpotIds.length === spotLogs.length}
+                      onChange={(e) =>
+                        setSelectedSpotIds(e.target.checked ? spotLogs.map((s: any) => s.id) : [])
+                      }
+                      title="전체 선택"
+                    />
+                  </th>
                   <th>작업일자</th>
                   <th>작업구분</th>
                   <th>소속 / 조</th>
@@ -1622,6 +1756,19 @@ const teamOrder: Record<string, string[]> = {
               <tbody>
                 {pagedSpotLogs.map((s: any) => (
                   <tr key={s.id}>
+                    <td style={{ textAlign: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedSpotIds.includes(s.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedSpotIds((prev) => [...prev, s.id]);
+                          } else {
+                            setSelectedSpotIds((prev) => prev.filter((id) => id !== s.id));
+                          }
+                        }}
+                      />
+                    </td>
                     <td>{s.work_date}</td>
                     <td>
                       <span className="pill" style={{ background: "#ccfbf1", color: "#0f766e" }}>
@@ -1663,7 +1810,7 @@ const teamOrder: Record<string, string[]> = {
                 ))}
                 {!spotLogs.length && (
                   <tr>
-                    <td colSpan={7} className="empty">
+                    <td colSpan={8} className="empty">
                       등록된 수시 작업 TBM이 없습니다.
                     </td>
                   </tr>
@@ -2376,7 +2523,7 @@ const teamOrder: Record<string, string[]> = {
                                 서명완료
                               </div>
                             )}
-                            <div style={{ fontSize: 11.5, fontWeight: "bold" }}>
+<div style={{ fontSize: 11.5, fontWeight: "bold" }}>
                               {w.worker_name}
                             </div>
                           </div>
@@ -2387,6 +2534,319 @@ const teamOrder: Record<string, string[]> = {
                 </tbody>
               </table>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* 관리자용 TBM 일지 일괄 A4 출력 모달 */}
+      {bulkDetailModal && (
+        <div
+          className="admin-print-wrapper"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.65)",
+            zIndex: 999,
+            overflowY: "auto",
+            padding: 20,
+          }}
+        >
+          <div
+            className="card admin-print-card"
+            style={{ maxWidth: 800, margin: "0 auto", background: "#fff" }}
+          >
+            <div
+              className="no-print"
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 14,
+                paddingBottom: 10,
+                borderBottom: "1px solid #ddd",
+                flexWrap: "wrap",
+                gap: 8,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <button className="btn" onClick={() => window.print()}>
+                  총 {bulkDetailModal.entries.length}건 A4 일괄 인쇄 / PDF 저장
+                </button>
+                <span className="muted" style={{ fontSize: 12.5 }}>
+                  ※ 일지 1건마다 자동으로 새 페이지로 나뉘어 인쇄됩니다.
+                </span>
+              </div>
+              <button className="btn secondary" onClick={() => setBulkDetailModal(null)}>
+                닫기
+              </button>
+            </div>
+
+            {bulkDetailModal.entries.map((entry, entryIdx) => (
+              <div
+                key={entry.type === "spot" ? entry.data.id : entry.data.key}
+                className={entryIdx > 0 ? "page-break" : undefined}
+                style={
+                  entryIdx > 0
+                    ? { marginTop: 28, borderTop: "2px dashed #cbd5e1", paddingTop: 22 }
+                    : undefined
+                }
+              >
+                {entry.type === "spot" ? (
+                  <table className="admin-sheet-table">
+                    <tbody>
+                      <tr>
+                        <th
+                          colSpan={4}
+                          className="admin-sheet-title"
+                          style={{ padding: 10, fontSize: 18, background: "#f3f4f6" }}
+                        >
+                          수 시 작 업 T B M 일 지 ({entry.data.work_category})
+                        </th>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">작업일자</th>
+                        <td>{entry.data.work_date}</td>
+                        <th className="admin-sheet-label">소속 / 조</th>
+                        <td>
+                          {entry.data.companies?.name} / {entry.data.teams?.name}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">작업명</th>
+                        <td>{entry.data.work_title}</td>
+                        <th className="admin-sheet-label">작업책임자</th>
+                        <td>{entry.data.leader_name}</td>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">건강·보호구</th>
+                        <td colSpan={3}>{entry.data.health_status || "-"}</td>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">유해·위험요인</th>
+                        <td colSpan={3} style={{ whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+                          {entry.data.hazard_factors || "-"}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">안전대책</th>
+                        <td colSpan={3} style={{ whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+                          {entry.data.safety_measures || "-"}
+                        </td>
+                      </tr>
+                      {(entry.photoUrls?.length > 0 || entry.photoUrl) && (
+                        <tr>
+                          <th className="admin-sheet-label">
+                            현장 실시 사진
+                            {entry.photoUrls?.length > 1 ? ` (${entry.photoUrls.length}장)` : ""}
+                          </th>
+                          <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+                              {(entry.photoUrls?.length > 0 ? entry.photoUrls : [entry.photoUrl]).map(
+                                (pUrl, idx) => (
+                                  <img
+                                    key={idx}
+                                    src={pUrl}
+                                    alt={`현장 사진 ${idx + 1}`}
+                                    style={{
+                                      maxHeight: 220,
+                                      maxWidth: (entry.photoUrls?.length || 1) > 1 ? "48%" : "100%",
+                                      objectFit: "contain",
+                                      border: "1px solid #ccc",
+                                    }}
+                                  />
+                                )
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      <tr>
+                        <th className="admin-sheet-label">
+                          참여자 서명
+                          <br />({(entry.data.tbm_spot_signatures || []).length}명)
+                        </th>
+                        <td colSpan={3} style={{ padding: 8 }}>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                            {(entry.data.tbm_spot_signatures || []).map((sig: any) => (
+                              <div key={sig.id} className="admin-print-sig-card">
+                                <img
+                                  src={sig.signature_data}
+                                  alt="서명"
+                                  style={{ width: "100%", height: 40, objectFit: "contain" }}
+                                />
+                                <div style={{ fontSize: 11.5, fontWeight: "bold" }}>
+                                  {sig.worker_name}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="admin-sheet-table">
+                    <tbody>
+                      <tr>
+                        <th
+                          colSpan={4}
+                          className="admin-sheet-title"
+                          style={{ padding: 10, fontSize: 18, background: "#f3f4f6" }}
+                        >
+                          정 기 안 전 교 육 및 T B M 일 지
+                        </th>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">교육 회차</th>
+                        <td>{entry.data.weekLabel}</td>
+                        <th className="admin-sheet-label">소속 / 조</th>
+                        <td>
+                          {entry.data.companyName} / {entry.data.teamName}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">교육 일시</th>
+                        <td colSpan={3}>
+                          {formatAdminEduDateTime(
+                            entry.data.leaderSubmission?.submitted_at ||
+                              entry.data.workers?.[0]?.acknowledged_at
+                          )}
+                        </td>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">교육 주제</th>
+                        <td colSpan={3}>{entry.data.topic}</td>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">교육 내용</th>
+                        <td colSpan={3} style={{ whiteSpace: "pre-wrap", lineHeight: 1.55 }}>
+                          {entry.data.content || "-"}
+                        </td>
+                      </tr>
+                      {entry.eduPhotoUrls && entry.eduPhotoUrls.length > 0 && (
+                        <tr>
+                          <th className="admin-sheet-label">교육자료 사진</th>
+                          <td colSpan={3} style={{ padding: 8 }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+                              {entry.eduPhotoUrls.map((eduUrl, idx) => (
+                                <img
+                                  key={idx}
+                                  src={eduUrl}
+                                  alt={`교육자료 사진 ${idx + 1}`}
+                                  style={{
+                                    maxHeight: 180,
+                                    maxWidth: "48%",
+                                    objectFit: "contain",
+                                    border: "1px solid #ccc",
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      <tr>
+                        <th className="admin-sheet-label">조장 확인</th>
+                        <td>
+                          {entry.data.leaderSubmission
+                            ? `${entry.data.leaderSubmission.leader_name} (제출완료)`
+                            : "미제출"}
+                        </td>
+                        <th className="admin-sheet-label">건강·보호구</th>
+                        <td>{entry.data.leaderSubmission?.health_status || "-"}</td>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">금주 핵심 위험</th>
+                        <td colSpan={3}>{entry.data.leaderSubmission?.daily_hazard || "-"}</td>
+                      </tr>
+                      <tr>
+                        <th className="admin-sheet-label">
+                          개인별 선택
+                          <br />
+                          안전수칙
+                        </th>
+                        <td colSpan={3} style={{ lineHeight: 1.6 }}>
+                          {entry.data.workers.length > 0 ? (
+                            entry.data.workers.map((w: any) => (
+                              <div key={w.id} style={{ marginBottom: 4 }}>
+                                <b>{w.worker_name}</b> -{" "}
+                                {Array.isArray(w.selected_rules) && w.selected_rules.length > 0
+                                  ? w.selected_rules.join(" / ")
+                                  : "선택 항목 없음"}
+                              </div>
+                            ))
+                          ) : (
+                            <span className="muted">등록된 개인별 확인 내역이 없습니다.</span>
+                          )}
+                        </td>
+                      </tr>
+                      {(entry.photoUrls?.length > 0 || entry.photoUrl) && (
+                        <tr>
+                          <th className="admin-sheet-label">
+                            TBM 실시 사진
+                            {entry.photoUrls?.length > 1 ? ` (${entry.photoUrls.length}장)` : ""}
+                          </th>
+                          <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+                              {(entry.photoUrls?.length > 0 ? entry.photoUrls : [entry.photoUrl]).map(
+                                (pUrl, idx) => (
+                                  <img
+                                    key={idx}
+                                    src={pUrl}
+                                    alt={`조별 사진 ${idx + 1}`}
+                                    style={{
+                                      maxHeight: 220,
+                                      maxWidth: (entry.photoUrls?.length || 1) > 1 ? "48%" : "100%",
+                                      objectFit: "contain",
+                                      border: "1px solid #ccc",
+                                    }}
+                                  />
+                                )
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      <tr>
+                        <th className="admin-sheet-label">
+                          근로자 서명
+                          <br />({entry.data.workers.length}명)
+                        </th>
+                        <td colSpan={3} style={{ padding: 8 }}>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                            {entry.data.workers.map((w: any) => (
+                              <div key={w.id} className="admin-print-sig-card">
+                                {w.signature_data ? (
+                                  <img
+                                    src={w.signature_data}
+                                    alt="서명"
+                                    style={{ width: "100%", height: 40, objectFit: "contain" }}
+                                  />
+                                ) : (
+                                  <div
+                                    style={{
+                                      height: 40,
+                                      lineHeight: "40px",
+                                      fontSize: 11,
+                                      color: "#666",
+                                    }}
+                                  >
+                                    서명완료
+                                  </div>
+                                )}
+                                <div style={{ fontSize: 11.5, fontWeight: "bold" }}>
+                                  {w.worker_name}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            ))}
           </div>
         </div>
       )}
