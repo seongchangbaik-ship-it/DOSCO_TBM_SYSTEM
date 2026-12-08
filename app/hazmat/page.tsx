@@ -59,7 +59,7 @@ export default function HazmatInventoryPage() {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState("");
 
-  // 권한 및 로그인 상태 (로그인 필수 게이트)
+  // 권한 및 로그인 상태
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [canManage, setCanManage] = useState(false);
   const [managerLabel, setManagerLabel] = useState("");
@@ -67,28 +67,6 @@ export default function HazmatInventoryPage() {
   const [loginPw, setLoginPw] = useState("");
   const [loginErr, setLoginErr] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
-
-async function handleChangePassword() {
-    if (newPassword.length < 6) {
-      alert("새 비밀번호는 6자 이상으로 입력해 주세요.");
-      return;
-    }
-    if (newPassword !== newPasswordConfirm) {
-      alert("새 비밀번호 확인이 일치하지 않습니다.");
-      return;
-    }
-    setSavingPw(true);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setSavingPw(false);
-    if (error) {
-      alert("비밀번호 변경 실패: " + error.message);
-      return;
-    }
-    setShowPwModal(false);
-    setNewPassword("");
-    setNewPasswordConfirm("");
-    setMsg("비밀번호가 변경되었습니다.");
-  }
 
   // 일자별 누적 이력 접기/펼치기 상태
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
@@ -273,29 +251,6 @@ async function handleChangePassword() {
     setMsg("");
   }
 
-  async function handleChangePassword() {
-    if (newPassword.length < 6) {
-      alert("새 비밀번호는 6자 이상으로 입력해 주세요.");
-      return;
-    }
-    if (newPassword !== newPasswordConfirm) {
-      alert("새 비밀번호 확인이 일치하지 않습니다.");
-      return;
-    }
-    setSavingPw(true);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setSavingPw(false);
-    if (error) {
-      alert("비밀번호 변경 실패: " + error.message);
-      return;
-    }
-    setShowPwModal(false);
-    setNewPassword("");
-    setNewPasswordConfirm("");
-    setMsg("비밀번호가 변경되었습니다.");
-  }
-
-  // 공장별 · 유별 요약 계산 함수
   function getPlantSummaryRows(plantName: string) {
     const plantStocks = stocks.filter((s) => s.plant_name === plantName);
 
@@ -623,7 +578,6 @@ async function handleChangePassword() {
     );
   }
 
-  // 미로그인 시 즉시 로그인 화면만 표시
   if (!canManage) {
     return (
       <main className="shell" style={{ maxWidth: 460, paddingTop: 60 }}>
@@ -709,7 +663,7 @@ async function handleChangePassword() {
           DOSCO SAFETY SYSTEM
           <small>옥외저장소 위험물(유류) 재고 현황 ({managerLabel})</small>
         </div>
-<nav className="nav">
+        <nav className="nav">
           <Link href="/">전체 홈</Link>
           <button type="button" className="btn secondary" onClick={handleLogout}>
             로그아웃
@@ -1589,7 +1543,6 @@ async function handleChangePassword() {
           </div>
         </div>
       )}
-
     </div>
   );
 }
