@@ -3227,30 +3227,24 @@ function downloadSummaryExcel() {
               </div>
             </div>
 
-            <div className="field" style={{ marginBottom: 12 }}>
+<div className="field" style={{ marginBottom: 12 }}>
               <label>실사 대상 옥외저장소</label>
               <div style={{ display: "flex", gap: 6 }}>
-                {PLANTS.map((pl) => {
-                  const plDiffCount = auditDiffList.filter(
-                    (d) => d.plantName === pl
-                  ).length;
-                  return (
-                    <button
-                      key={pl}
-                      type="button"
-                      className={auditPlant === pl ? "btn" : "btn secondary"}
-                      style={{
-                        flex: 1,
-                        background: auditPlant === pl ? "#0f766e" : undefined,
-                        borderColor: auditPlant === pl ? "#0f766e" : undefined,
-                      }}
-                      onClick={() => setAuditPlant(pl)}
-                    >
-                      {pl}
-                      {plDiffCount > 0 ? ` (${plDiffCount}건 변경)` : ""}
-                    </button>
-                  );
-                })}
+                {PLANTS.map((pl) => (
+                  <button
+                    key={pl}
+                    type="button"
+                    className={auditPlant === pl ? "btn" : "btn secondary"}
+                    style={{
+                      flex: 1,
+                      background: auditPlant === pl ? "#0f766e" : undefined,
+                      borderColor: auditPlant === pl ? "#0f766e" : undefined,
+                    }}
+                    onClick={() => setAuditPlant(pl)}
+                  >
+                    {pl}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -3408,41 +3402,31 @@ function downloadSummaryExcel() {
               />
             </div>
 
-            <div
+<div
               style={{
                 display: "flex",
-                justifyContent: "space-between",
+                justifyContent: "flex-end",
                 alignItems: "center",
                 gap: 8,
                 marginTop: 14,
-                flexWrap: "wrap",
               }}
             >
-              <div style={{ fontSize: 13, color: "#334155" }}>
-                변경된 품목: <b>총 {auditDiffList.length}건</b> (1공장{" "}
-                {auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length}건 · 2공장{" "}
-                {auditDiffList.filter((d) => d.plantName === "2공장 옥외저장소").length}건)
-              </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  onClick={() => setShowAuditModal(false)}
-                >
-                  취소
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ background: "#0f766e", borderColor: "#0f766e" }}
-                  disabled={savingAudit}
-                  onClick={submitBulkAudit}
-                >
-                  {savingAudit
-                    ? "일괄 반영 중..."
-                    : `1·2공장 실사 결과 일괄 확정 (총 ${auditDiffList.length}건 변경)`}
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setShowAuditModal(false)}
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ background: "#0f766e", borderColor: "#0f766e" }}
+                disabled={savingAudit}
+                onClick={submitBulkAudit}
+              >
+                {savingAudit ? "일괄 반영 중..." : "1·2공장 실사 결과 일괄 확정"}
+              </button>
             </div>
           </div>
         </div>
