@@ -52,6 +52,10 @@ function getTodayYmd() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+function roundNum(n: number) {
+  return Math.round(n * 1000) / 1000;
+}
+
 export default function HazmatInventoryPage() {
   const [products, setProducts] = useState<HazmatProduct[]>([]);
   const [stocks, setStocks] = useState<HazmatStock[]>([]);
@@ -68,7 +72,7 @@ export default function HazmatInventoryPage() {
   const [loginErr, setLoginErr] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // ERP 합산표 표시 옵션 (보유 재고만 / 전체 품목)
+  // ERP 합산표 표시 옵션
   const [showZeroErpRows, setShowZeroErpRows] = useState(false);
 
   // 일자별 누적 이력 접기/펼치기 및 필터 상태
@@ -85,11 +89,11 @@ export default function HazmatInventoryPage() {
   const [txMemo, setTxMemo] = useState<string>("");
   const [savingTx, setSavingTx] = useState(false);
 
-// [📋 현장 실사 일괄 등록] 모달 상태 (1·2공장 동시 입력 보관)
+  // [📋 현장 실사 일괄 등록] 모달 상태 (1·2공장 동시 입력 보관)
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [auditDate, setAuditDate] = useState<string>(() => getTodayYmd());
   const [auditPlant, setAuditPlant] = useState<string>("1공장 옥외저장소");
-const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, string>>>({});
+  const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, string>>>({});
   const [auditMemos, setAuditMemos] = useState<Record<string, string>>({});
   const [savingAudit, setSavingAudit] = useState(false);
 
@@ -108,6 +112,25 @@ const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, str
   const [editProdUnit, setEditProdUnit] = useState("드럼");
   const [editProdLiters, setEditProdLiters] = useState("200");
   const [editProdNote, setEditProdNote] = useState("");
+
+  // [보유 재고 직접 수정] 모달 상태
+  const [editingStockTarget, setEditingStockTarget] = useState<{
+    stock: HazmatStock;
+    product: HazmatProduct;
+  } | null>(null);
+  const [editStockUnits, setEditStockUnits] = useState("");
+  const [editStockMemo, setEditStockMemo] = useState("");
+  const [savingStockEdit, setSavingStockEdit] = useState(false);
+
+  // [입·출고 / 실사 이력 수정] 모달 상태
+  const [editingLog, setEditingLog] = useState<HazmatLog | null>(null);
+  const [editLogDate, setEditLogDate] = useState("");
+  const [editLogPlant, setEditLogPlant] = useState<string>("1공장 옥외저장소");
+  const [editLogType, setEditLogType] = useState<string>("입고");
+  const [editLogProductId, setEditLogProductId] = useState<string>("");
+  const [editLogQtyInput, setEditLogQtyInput] = useState<string>("");
+  const [editLogMemo, setEditLogMemo] = useState<string>("");
+  const [savingLogEdit, setSavingLogEdit] = useState(false);
 
   async function verifyPermission() {
     if (!configured) {
@@ -276,7 +299,7 @@ const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, str
           total += u * (Number(p.liters_per_unit) || 0);
         }
       }
-      return total;
+      return roundNum(total);
     };
 
     if (plantName === "1공장 옥외저장소") {
@@ -286,9 +309,9 @@ const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, str
       const etc = sumLiters((p) => p.hazard_class === "기타(비위험물)");
 
       return [
-        { label: "제2석유류", stored: s2, limit: 4100, available: 4100 - s2 },
-        { label: "제3석유류", stored: s3, limit: 5200, available: 5200 - s3 },
-        { label: "제4석유류", stored: s4, limit: 3600, available: 3600 - s4 },
+        { label: "제2석유류", stored: s2, limit: 4100, available: roundNum(4100 - s2) },
+        { label: "제3석유류", stored: s3, limit: 5200, available: roundNum(5200 - s3) },
+        { label: "제4석유류", stored: s4, limit: 3600, available: roundNum(3600 - s4) },
         { label: "기타(비위험물)", stored: etc, limit: null, available: null },
       ];
     } else {
@@ -303,10 +326,20 @@ const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, str
       const etc = sumLiters((p) => p.hazard_class === "기타(비위험물)");
 
       return [
-        { label: "제2석유류", stored: s2, limit: 4100, available: 4100 - s2 },
-        { label: "제3석유류(드럼)", stored: s3Drum, limit: 4000, available: 4000 - s3Drum },
-        { label: "제3석유류(캔)", stored: s3Can, limit: 6400, available: 6400 - s3Can },
-        { label: "제4석유류", stored: s4, limit: 3600, available: 3600 - s4 },
+        { label: "제2석유류", stored: s2, limit: 4100, available: roundNum(4100 - s2) },
+        {
+          label: "제3석유류(드럼)",
+          stored: s3Drum,
+          limit: 4000,
+          available: roundNum(4000 - s3Drum),
+        },
+        {
+          label: "제3석유류(캔)",
+          stored: s3Can,
+          limit: 6400,
+          available: roundNum(6400 - s3Can),
+        },
+        { label: "제4석유류", stored: s4, limit: 3600, available: roundNum(3600 - s4) },
         { label: "기타(비위험물)", stored: etc, limit: null, available: null },
       ];
     }
@@ -349,18 +382,19 @@ const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, str
   const prevUnitsNum = Number(currentTxStock?.unit_count) || 0;
   const prevLitersNum = Number(currentTxStock?.total_liters) || 0;
   const inputUnitsNum = Number(txUnits);
-  const validUnitsNum = !Number.isNaN(inputUnitsNum) && inputUnitsNum >= 0 ? inputUnitsNum : 0;
+  const validUnitsNum =
+    !Number.isNaN(inputUnitsNum) && inputUnitsNum >= 0 ? roundNum(inputUnitsNum) : 0;
   const unitLiters = Number(selectedTxProduct?.liters_per_unit) || 0;
-  const calcDeltaLiters = validUnitsNum * unitLiters;
+  const calcDeltaLiters = roundNum(validUnitsNum * unitLiters);
 
   const previewAfterUnits =
     txType === "입고"
-      ? prevUnitsNum + validUnitsNum
-      : Math.max(0, prevUnitsNum - validUnitsNum);
+      ? roundNum(prevUnitsNum + validUnitsNum)
+      : roundNum(Math.max(0, prevUnitsNum - validUnitsNum));
   const previewAfterLiters =
     txType === "입고"
-      ? prevLitersNum + calcDeltaLiters
-      : Math.max(0, prevLitersNum - calcDeltaLiters);
+      ? roundNum(prevLitersNum + calcDeltaLiters)
+      : roundNum(Math.max(0, prevLitersNum - calcDeltaLiters));
 
   const txLimitExceeded = (() => {
     if (!selectedTxProduct || txType !== "입고") return null;
@@ -395,7 +429,7 @@ const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, str
       return;
     }
 
-    const deltaUnits = txType === "입고" ? inputUnitsNum : -inputUnitsNum;
+    const deltaUnits = txType === "입고" ? validUnitsNum : -validUnitsNum;
     const deltaLiters = txType === "입고" ? calcDeltaLiters : -calcDeltaLiters;
 
     setSavingTx(true);
@@ -454,7 +488,7 @@ const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, str
     await loadAll();
   }
 
-// ==================== [📋 현장 실사 일괄 등록] ====================
+  // ==================== [📋 현장 실사 일괄 등록] ====================
   function initAllAuditInputs() {
     const next: Record<string, Record<string, string>> = {};
     for (const pl of PLANTS) {
@@ -468,7 +502,7 @@ const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, str
     setAuditInputs(next);
   }
 
-function openAuditModal() {
+  function openAuditModal() {
     if (products.length === 0) {
       alert("먼저 [⚙️ 제품별 용량]에서 관리할 제품을 등록해 주세요.");
       return;
@@ -494,7 +528,7 @@ function openAuditModal() {
         const num = Number(raw);
         map[p.id] =
           raw !== undefined && raw.trim() !== "" && !Number.isNaN(num) && num >= 0
-            ? num
+            ? roundNum(num)
             : 0;
       }
       result[pl] = map;
@@ -515,7 +549,7 @@ function openAuditModal() {
       .map((p) => {
         const bookUnits = bookMap[p.id] ?? 0;
         const actualUnits = actualMap[p.id] ?? 0;
-        const diffUnits = actualUnits - bookUnits;
+        const diffUnits = roundNum(actualUnits - bookUnits);
         const unitL = Number(p.liters_per_unit) || 0;
         return {
           plantName: pl,
@@ -523,8 +557,8 @@ function openAuditModal() {
           bookUnits,
           actualUnits,
           diffUnits,
-          diffLiters: diffUnits * unitL,
-          actualLiters: actualUnits * unitL,
+          diffLiters: roundNum(diffUnits * unitL),
+          actualLiters: roundNum(actualUnits * unitL),
         };
       })
       .filter((x) => x.diffUnits !== 0);
@@ -585,7 +619,7 @@ function openAuditModal() {
       return;
     }
 
-const logInserts = auditDiffList.map((d) => {
+    const logInserts = auditDiffList.map((d) => {
       const baseNote = `장부 ${d.bookUnits}${d.product.container_unit} → 실사 ${d.actualUnits}${d.product.container_unit}`;
       const plantMemo = (auditMemos[d.plantName] || "").trim();
       return {
@@ -621,6 +655,384 @@ const logInserts = auditDiffList.map((d) => {
     setShowAuditModal(false);
     setMsg(
       `[1·2공장 옥외저장소] 현장 실사 일괄 반영 완료 — 총 ${auditDiffList.length}건(1공장 ${c1}건, 2공장 ${c2}건)의 실물 재고가 새로운 기준점으로 확정되었습니다.`
+    );
+    await loadAll();
+  }
+
+  // ==================== [보유 재고 직접 수정 / 삭제] ====================
+  function openStockEditModal(stock: HazmatStock, product: HazmatProduct) {
+    setEditingStockTarget({ stock, product });
+    setEditStockUnits(String(stock.unit_count));
+    setEditStockMemo("");
+  }
+
+  async function submitStockDirectEdit() {
+    if (!editingStockTarget || savingStockEdit) return;
+    const { stock, product } = editingStockTarget;
+    const nextUnitsRaw = Number(editStockUnits);
+    if (editStockUnits.trim() === "" || Number.isNaN(nextUnitsRaw) || nextUnitsRaw < 0) {
+      alert(`수정할 수량(${product.container_unit})을 0 이상의 숫자로 입력해 주세요.`);
+      return;
+    }
+
+    const nextUnits = roundNum(nextUnitsRaw);
+    const oldUnits = Number(stock.unit_count) || 0;
+    const unitL = Number(product.liters_per_unit) || 0;
+    const nextLiters = roundNum(nextUnits * unitL);
+    const oldLiters = roundNum(oldUnits * unitL);
+
+    if (nextUnits === oldUnits) {
+      setEditingStockTarget(null);
+      return;
+    }
+
+    // 한도 초과 검증
+    const nextMap = getPlantUnitsMap(stock.plant_name);
+    nextMap[product.id] = nextUnits;
+    const exceeded = calcPlantRowsFromUnits(stock.plant_name, nextMap).find(
+      (r) => r.limit !== null && r.stored > r.limit
+    );
+    if (exceeded && exceeded.limit !== null) {
+      alert(
+        `지정수량 한도 초과입니다!\n${stock.plant_name} [${exceeded.label}] 한도: ${exceeded.limit.toLocaleString()}L (예상: ${exceeded.stored.toLocaleString()}L)`
+      );
+      return;
+    }
+
+    setSavingStockEdit(true);
+    const nowIso = new Date().toISOString();
+    const actor = managerLabel || "담당자";
+
+    if (nextUnits === 0) {
+      const { error: delErr } = await supabase
+        .from("hazmat_stocks")
+        .delete()
+        .eq("id", stock.id);
+      if (delErr) {
+        setSavingStockEdit(false);
+        alert("재고 수정 실패: " + delErr.message);
+        return;
+      }
+    } else {
+      const { error: upErr } = await supabase
+        .from("hazmat_stocks")
+        .update({
+          unit_count: nextUnits,
+          total_liters: nextLiters,
+          updated_by: actor,
+          updated_at: nowIso,
+        })
+        .eq("id", stock.id);
+      if (upErr) {
+        setSavingStockEdit(false);
+        alert("재고 수정 실패: " + upErr.message);
+        return;
+      }
+    }
+
+    const baseNote = `보유현황 수정: ${oldUnits}${product.container_unit} → ${nextUnits}${product.container_unit}`;
+    const today = getTodayYmd();
+    await supabase.from("hazmat_logs").insert({
+      work_date: today,
+      plant_name: stock.plant_name,
+      product_id: product.id,
+      product_name: product.product_name,
+      hazard_class: product.hazard_class,
+      container_unit: product.container_unit,
+      liters_per_unit: unitL,
+      change_type: "재고수정",
+      delta_units: roundNum(nextUnits - oldUnits),
+      delta_liters: roundNum(nextLiters - oldLiters),
+      after_units: nextUnits,
+      after_liters: nextLiters,
+      memo: editStockMemo.trim() ? `${baseNote} (${editStockMemo.trim()})` : baseNote,
+      actor_name: actor,
+    });
+
+    setSavingStockEdit(false);
+    setEditingStockTarget(null);
+    setExpandedDates((prev) => ({ ...prev, [today]: true }));
+    setMsg(
+      `[${stock.plant_name}] ${product.product_name} 현재 재고가 ${nextUnits}${product.container_unit} (${nextLiters.toLocaleString()}L)로 수정되었습니다.`
+    );
+    await loadAll();
+  }
+
+  async function handleDeleteStock(stock: HazmatStock, product: HazmatProduct) {
+    const oldUnits = Number(stock.unit_count) || 0;
+    const oldLiters = Number(stock.total_liters) || 0;
+    if (
+      !window.confirm(
+        `[${stock.plant_name}] ${product.product_name} (${oldUnits}${product.container_unit} / ${oldLiters.toLocaleString()}L) 현재 보유 재고를 삭제(0으로 초기화)하시겠습니까?`
+      )
+    ) {
+      return;
+    }
+
+    const { error } = await supabase.from("hazmat_stocks").delete().eq("id", stock.id);
+    if (error) {
+      alert("재고 삭제 실패: " + error.message);
+      return;
+    }
+
+    const today = getTodayYmd();
+    await supabase.from("hazmat_logs").insert({
+      work_date: today,
+      plant_name: stock.plant_name,
+      product_id: product.id,
+      product_name: product.product_name,
+      hazard_class: product.hazard_class,
+      container_unit: product.container_unit,
+      liters_per_unit: Number(product.liters_per_unit) || 0,
+      change_type: "재고삭제",
+      delta_units: -oldUnits,
+      delta_liters: -oldLiters,
+      after_units: 0,
+      after_liters: 0,
+      memo: "보유현황에서 재고 직접 삭제(초기화)",
+      actor_name: managerLabel || "담당자",
+    });
+
+    setExpandedDates((prev) => ({ ...prev, [today]: true }));
+    setMsg(
+      `[${stock.plant_name}] ${product.product_name} 현재 재고가 삭제(0으로 초기화)되었습니다.`
+    );
+    await loadAll();
+  }
+
+  // ==================== [입·출고 / 실사 이력 수정 · 삭제] ====================
+  function openEditLogModal(lg: HazmatLog) {
+    setEditingLog(lg);
+    setEditLogDate(lg.work_date || getTodayYmd());
+    setEditLogPlant(lg.plant_name);
+    setEditLogType(lg.change_type);
+
+    const matchedProd =
+      products.find((p) => p.id === lg.product_id) ||
+      products.find((p) => p.product_name === lg.product_name) ||
+      products[0];
+    setEditLogProductId(matchedProd ? matchedProd.id : "");
+
+    if (lg.change_type === "입고" || lg.change_type === "출고") {
+      setEditLogQtyInput(String(Math.abs(Number(lg.delta_units) || 0)));
+    } else {
+      setEditLogQtyInput(String(Number(lg.delta_units) || 0));
+    }
+    setEditLogMemo(lg.memo || "");
+  }
+
+  async function submitEditLog() {
+    if (!editingLog || savingLogEdit) return;
+    if (!editLogDate) {
+      alert("일자를 선택해 주세요.");
+      return;
+    }
+
+    const newProd = products.find((p) => p.id === editLogProductId);
+    if (!newProd) {
+      alert("제품을 선택해 주세요.");
+      return;
+    }
+
+    const rawNum = Number(editLogQtyInput);
+    if (editLogQtyInput.trim() === "" || Number.isNaN(rawNum)) {
+      alert("올바른 수량 숫자를 입력해 주세요.");
+      return;
+    }
+
+    const isInOut = editLogType === "입고" || editLogType === "출고";
+    if (isInOut && rawNum <= 0) {
+      alert(`입고·출고 수량(${newProd.container_unit})은 0보다 큰 숫자를 입력해 주세요.`);
+      return;
+    }
+
+    const newDeltaUnits = isInOut
+      ? editLogType === "입고"
+        ? roundNum(rawNum)
+        : roundNum(-rawNum)
+      : roundNum(rawNum);
+    const newUnitL = Number(newProd.liters_per_unit) || 0;
+    const newDeltaLiters = roundNum(newDeltaUnits * newUnitL);
+
+    // 기존 이력 영향 원복 후 신규 이력 반영 시뮬레이션
+    const oldProd =
+      products.find((p) => p.id === editingLog.product_id) ||
+      products.find((p) => p.product_name === editingLog.product_name);
+
+    const unitsByPlant: Record<string, Record<string, number>> = {
+      "1공장 옥외저장소": getPlantUnitsMap("1공장 옥외저장소"),
+      "2공장 옥외저장소": getPlantUnitsMap("2공장 옥외저장소"),
+    };
+
+    if (oldProd && unitsByPlant[editingLog.plant_name]) {
+      const oldCur = unitsByPlant[editingLog.plant_name][oldProd.id] ?? 0;
+      unitsByPlant[editingLog.plant_name][oldProd.id] = roundNum(
+        Math.max(0, oldCur - (Number(editingLog.delta_units) || 0))
+      );
+    }
+
+    if (!unitsByPlant[editLogPlant]) {
+      unitsByPlant[editLogPlant] = {};
+    }
+    const baseOnTarget = unitsByPlant[editLogPlant][newProd.id] ?? 0;
+    const finalNewUnits = roundNum(baseOnTarget + newDeltaUnits);
+
+    if (finalNewUnits < 0) {
+      alert(
+        `수정 후 [${editLogPlant}] ${newProd.product_name} 보유 재고가 0보다 작아집니다(${finalNewUnits}${newProd.container_unit}). 구분 또는 수량을 확인해 주세요.`
+      );
+      return;
+    }
+    unitsByPlant[editLogPlant][newProd.id] = finalNewUnits;
+
+    // 지정수량 한도 초과 검증
+    for (const pl of PLANTS) {
+      const exceeded = calcPlantRowsFromUnits(pl, unitsByPlant[pl]).find(
+        (r) => r.limit !== null && r.stored > r.limit
+      );
+      if (exceeded && exceeded.limit !== null) {
+        alert(
+          `지정수량 한도 초과입니다!\n${pl} [${exceeded.label}] 한도: ${exceeded.limit.toLocaleString()}L (수정 후 예상: ${exceeded.stored.toLocaleString()}L)`
+        );
+        return;
+      }
+    }
+
+    setSavingLogEdit(true);
+    const nowIso = new Date().toISOString();
+    const actor = managerLabel || "담당자";
+
+    // 기존 품목/공장이 달라진 경우 기존 재고도 업데이트
+    if (
+      oldProd &&
+      (editingLog.plant_name !== editLogPlant || oldProd.id !== newProd.id)
+    ) {
+      const revertedOldUnits = unitsByPlant[editingLog.plant_name][oldProd.id] ?? 0;
+      const revertedOldLiters = roundNum(
+        revertedOldUnits * (Number(oldProd.liters_per_unit) || 0)
+      );
+      await supabase.from("hazmat_stocks").upsert(
+        {
+          plant_name: editingLog.plant_name,
+          product_id: oldProd.id,
+          unit_count: revertedOldUnits,
+          total_liters: revertedOldLiters,
+          updated_by: actor,
+          updated_at: nowIso,
+        },
+        { onConflict: "plant_name,product_id" }
+      );
+    }
+
+    const finalNewLiters = roundNum(finalNewUnits * newUnitL);
+    const { error: stockErr } = await supabase.from("hazmat_stocks").upsert(
+      {
+        plant_name: editLogPlant,
+        product_id: newProd.id,
+        unit_count: finalNewUnits,
+        total_liters: finalNewLiters,
+        updated_by: actor,
+        updated_at: nowIso,
+      },
+      { onConflict: "plant_name,product_id" }
+    );
+
+    if (stockErr) {
+      setSavingLogEdit(false);
+      alert("재고 재계산 반영 실패: " + stockErr.message);
+      return;
+    }
+
+    const { error: logErr } = await supabase
+      .from("hazmat_logs")
+      .update({
+        work_date: editLogDate,
+        plant_name: editLogPlant,
+        product_id: newProd.id,
+        product_name: newProd.product_name,
+        hazard_class: newProd.hazard_class,
+        container_unit: newProd.container_unit,
+        liters_per_unit: newUnitL,
+        change_type: editLogType,
+        delta_units: newDeltaUnits,
+        delta_liters: newDeltaLiters,
+        after_units: finalNewUnits,
+        after_liters: finalNewLiters,
+        memo: editLogMemo.trim(),
+      })
+      .eq("id", editingLog.id);
+
+    setSavingLogEdit(false);
+    if (logErr) {
+      alert("이력 수정 저장 실패: " + logErr.message);
+      return;
+    }
+
+    setExpandedDates((prev) => ({ ...prev, [editLogDate]: true }));
+    setEditingLog(null);
+    setMsg(
+      `이력이 수정되었으며 [${editLogPlant}] ${newProd.product_name} 현재 재고(${finalNewUnits}${newProd.container_unit} / ${finalNewLiters.toLocaleString()}L)가 자동 재계산되었습니다.`
+    );
+    await loadAll();
+  }
+
+  async function handleDeleteLog(lg: HazmatLog) {
+    const signU =
+      lg.delta_units > 0
+        ? `+${lg.delta_units}${lg.container_unit}`
+        : `${lg.delta_units}${lg.container_unit}`;
+
+    if (
+      !window.confirm(
+        `[${lg.work_date} / ${lg.plant_name}] ${lg.product_name} (${lg.change_type} ${signU}) 이력을 삭제하시겠습니까?\n\n※ 삭제 시 해당 변동량만큼 현재 보유 재고도 자동으로 원복됩니다.`
+      )
+    ) {
+      return;
+    }
+
+    const matchedProd =
+      products.find((p) => p.id === lg.product_id) ||
+      products.find((p) => p.product_name === lg.product_name);
+
+    if (matchedProd) {
+      const curUnits = getPlantUnitsMap(lg.plant_name)[matchedProd.id] ?? 0;
+      const rolledBackUnits = roundNum(
+        Math.max(0, curUnits - (Number(lg.delta_units) || 0))
+      );
+      const rolledBackLiters = roundNum(
+        rolledBackUnits * (Number(matchedProd.liters_per_unit) || 0)
+      );
+
+      const { error: stockErr } = await supabase.from("hazmat_stocks").upsert(
+        {
+          plant_name: lg.plant_name,
+          product_id: matchedProd.id,
+          unit_count: rolledBackUnits,
+          total_liters: rolledBackLiters,
+          updated_by: managerLabel || "담당자",
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "plant_name,product_id" }
+      );
+
+      if (stockErr) {
+        alert("재고 원복 실패: " + stockErr.message);
+        return;
+      }
+    }
+
+    const { error: delErr } = await supabase
+      .from("hazmat_logs")
+      .delete()
+      .eq("id", lg.id);
+
+    if (delErr) {
+      alert("이력 삭제 실패: " + delErr.message);
+      return;
+    }
+
+    setMsg(
+      `[${lg.plant_name}] ${lg.product_name} (${lg.change_type}) 이력이 삭제되고 현재 재고가 자동 원복되었습니다.`
     );
     await loadAll();
   }
@@ -702,7 +1114,7 @@ const logInserts = auditDiffList.map((d) => {
         await supabase
           .from("hazmat_stocks")
           .update({
-            total_liters: (Number(st.unit_count) || 0) * litersVal,
+            total_liters: roundNum((Number(st.unit_count) || 0) * litersVal),
             updated_at: new Date().toISOString(),
           })
           .eq("id", st.id);
@@ -831,8 +1243,8 @@ const logInserts = auditDiffList.map((d) => {
         l1,
         u2,
         l2,
-        totalUnits: u1 + u2,
-        totalLiters: l1 + l2,
+        totalUnits: roundNum(u1 + u2),
+        totalLiters: roundNum(l1 + l2),
       };
     })
     .filter((row) => showZeroErpRows || row.totalUnits > 0);
@@ -843,7 +1255,12 @@ const logInserts = auditDiffList.map((d) => {
       return lg.change_type === "입고" || lg.change_type === "출고";
     }
     if (logFilter === "audit") {
-      return lg.change_type === "현장실사" || lg.change_type === "실사조정";
+      return (
+        lg.change_type === "현장실사" ||
+        lg.change_type === "실사조정" ||
+        lg.change_type === "재고수정" ||
+        lg.change_type === "재고삭제"
+      );
     }
     return true;
   });
@@ -917,7 +1334,7 @@ const logInserts = auditDiffList.map((d) => {
           </p>
         )}
 
-        {/* 1. 공장별 · 위험물 종류별 보관량 / 한도 / 가능량 */}
+{/* 1. 공장별 · 위험물 종류별 보관량 / 한도 / 가능량 (가로 스크롤 없이 한눈에 표시) */}
         <div
           style={{
             display: "grid",
@@ -929,29 +1346,61 @@ const logInserts = auditDiffList.map((d) => {
           {PLANTS.map((plant) => {
             const rows = getPlantSummaryRows(plant);
             return (
-              <div key={plant} className="card" style={{ margin: 0 }}>
+              <div key={plant} className="card" style={{ margin: 0, padding: "16px 14px" }}>
                 <div
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    marginBottom: 12,
+                    marginBottom: 10,
                   }}
                 >
-                  <h2 style={{ margin: 0, fontSize: 17 }}>🛢️ {plant}</h2>
+                  <h2 style={{ margin: 0, fontSize: 16.5 }}>🛢️ {plant}</h2>
                   <span className="muted" style={{ fontSize: 12 }}>
                     단위: L
                   </span>
                 </div>
 
-                <div className="tablewrap">
-                  <table>
+                <div className="tablewrap" style={{ overflowX: "visible" }}>
+                  <table style={{ width: "100%", minWidth: 0, tableLayout: "fixed" }}>
+                    <colgroup>
+                      <col style={{ width: "34%" }} />
+                      <col style={{ width: "22%" }} />
+                      <col style={{ width: "22%" }} />
+                      <col style={{ width: "22%" }} />
+                    </colgroup>
                     <thead>
                       <tr>
-                        <th>구분</th>
-                        <th style={{ textAlign: "right" }}>보관량</th>
-                        <th style={{ textAlign: "right" }}>한도</th>
-                        <th style={{ textAlign: "right" }}>가능량</th>
+                        <th style={{ padding: "8px 4px 8px 8px", fontSize: 12.5 }}>
+                          구분
+                        </th>
+                        <th
+                          style={{
+                            textAlign: "right",
+                            padding: "8px 4px",
+                            fontSize: 12.5,
+                          }}
+                        >
+                          보관량
+                        </th>
+                        <th
+                          style={{
+                            textAlign: "right",
+                            padding: "8px 4px",
+                            fontSize: 12.5,
+                          }}
+                        >
+                          한도
+                        </th>
+                        <th
+                          style={{
+                            textAlign: "right",
+                            padding: "8px 8px 8px 4px",
+                            fontSize: 12.5,
+                          }}
+                        >
+                          가능량
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
@@ -961,25 +1410,45 @@ const logInserts = auditDiffList.map((d) => {
                         const isWarn = ratio >= 0.8;
                         return (
                           <tr key={r.label}>
-                            <td>
+                            <td
+                              style={{
+                                padding: "9px 4px 9px 8px",
+                                fontSize: 13,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
                               <b>{r.label}</b>
                             </td>
                             <td
                               style={{
                                 textAlign: "right",
+                                padding: "9px 4px",
+                                fontSize: 13,
                                 fontWeight: 800,
+                                whiteSpace: "nowrap",
                                 color: isWarn ? "#dc2626" : "#0f172a",
                               }}
                             >
                               {r.stored > 0 ? `${r.stored.toLocaleString()}L` : "-"}
                             </td>
-                            <td style={{ textAlign: "right", color: "#475569" }}>
+                            <td
+                              style={{
+                                textAlign: "right",
+                                padding: "9px 4px",
+                                fontSize: 13,
+                                whiteSpace: "nowrap",
+                                color: "#475569",
+                              }}
+                            >
                               {r.limit !== null ? `${r.limit.toLocaleString()}L` : "-"}
                             </td>
                             <td
                               style={{
                                 textAlign: "right",
+                                padding: "9px 8px 9px 4px",
+                                fontSize: 13,
                                 fontWeight: 700,
+                                whiteSpace: "nowrap",
                                 color:
                                   r.available === null
                                     ? "#94a3b8"
@@ -1003,7 +1472,7 @@ const logInserts = auditDiffList.map((d) => {
           })}
         </div>
 
-        {/* 2. 공장별 세부 제품 보유 현황 */}
+        {/* 2. 공장별 세부 제품 보유 현황 (직접 수정·삭제 가능) */}
         <div className="card section">
           <div
             style={{
@@ -1017,7 +1486,7 @@ const logInserts = auditDiffList.map((d) => {
           >
             <h2 style={{ margin: 0 }}>📦 공장별 세부 제품 보유 현황</h2>
             <span className="muted" style={{ fontSize: 12.5 }}>
-              현재 보유 수량이 1단위 이상인 품목이 표시됩니다.
+              각 항목의 [수정] 또는 [삭제] 버튼으로 현재 보유 수량을 바로 정정할 수 있습니다.
             </span>
           </div>
 
@@ -1074,11 +1543,12 @@ const logInserts = auditDiffList.map((d) => {
                               background: "#fff",
                               border: "1px solid #cbd5e1",
                               borderRadius: 8,
-                              padding: "7px 12px",
+                              padding: "7px 10px",
                               fontSize: 13.5,
                               display: "inline-flex",
                               alignItems: "center",
-                              gap: 6,
+                              gap: 7,
+                              flexWrap: "wrap",
                             }}
                           >
                             <span
@@ -1104,6 +1574,41 @@ const logInserts = auditDiffList.map((d) => {
                               {Number(stock.unit_count)}
                               {product!.container_unit} (
                               {Number(stock.total_liters).toLocaleString()}L)
+                            </span>
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                gap: 4,
+                                marginLeft: 2,
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{
+                                  padding: "2px 7px",
+                                  fontSize: 11.5,
+                                  lineHeight: 1.35,
+                                }}
+                                onClick={() => openStockEditModal(stock, product!)}
+                              >
+                                수정
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{
+                                  padding: "2px 7px",
+                                  fontSize: 11.5,
+                                  lineHeight: 1.35,
+                                  color: "#ef4444",
+                                  background: "#fee2e2",
+                                  borderColor: "#fca5a5",
+                                }}
+                                onClick={() => handleDeleteStock(stock, product!)}
+                              >
+                                삭제
+                              </button>
                             </span>
                           </div>
                         ))}
@@ -1212,7 +1717,7 @@ const logInserts = auditDiffList.map((d) => {
           </div>
         </div>
 
-        {/* 4. 일자별 재고 최신화 누적 이력 */}
+        {/* 4. 일자별 재고 최신화 누적 이력 (수정·삭제 시 현재 재고 자동 재계산) */}
         <div className="card section">
           <div
             style={{
@@ -1227,7 +1732,7 @@ const logInserts = auditDiffList.map((d) => {
             <div>
               <h2 style={{ margin: 0 }}>📋 일자별 재고 최신화 누적 이력</h2>
               <div className="muted" style={{ fontSize: 12.5 }}>
-                가장 최근 갱신 내역이 상단에 펼쳐지며 이전 일자는 클릭해 확인할 수 있습니다.
+                잘못 등록된 이력을 [수정]하거나 [삭제]하면 현재 보유 재고도 자동으로 원복·재계산됩니다.
               </div>
             </div>
 
@@ -1259,7 +1764,7 @@ const logInserts = auditDiffList.map((d) => {
                 }}
                 onClick={() => setLogFilter("audit")}
               >
-                현장실사(차이)만
+                실사·정정만
               </button>
             </div>
           </div>
@@ -1337,6 +1842,7 @@ const logInserts = auditDiffList.map((d) => {
                               <th>확정 재고</th>
                               <th>상세 / 비고</th>
                               <th>담당자</th>
+                              <th>관리</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -1345,7 +1851,8 @@ const logInserts = auditDiffList.map((d) => {
                               const isOut = lg.delta_liters < 0;
                               const isAudit =
                                 lg.change_type === "현장실사" ||
-                                lg.change_type === "실사조정";
+                                lg.change_type === "실사조정" ||
+                                lg.change_type === "재고수정";
                               return (
                                 <tr key={lg.id}>
                                   <td>{lg.plant_name.replace(" 옥외저장소", "")}</td>
@@ -1356,7 +1863,8 @@ const logInserts = auditDiffList.map((d) => {
                                         background:
                                           lg.change_type === "입고"
                                             ? "#dcfce7"
-                                            : lg.change_type === "출고"
+                                            : lg.change_type === "출고" ||
+                                              lg.change_type === "재고삭제"
                                             ? "#fee2e2"
                                             : isAudit
                                             ? "#fef3c7"
@@ -1364,7 +1872,8 @@ const logInserts = auditDiffList.map((d) => {
                                         color:
                                           lg.change_type === "입고"
                                             ? "#15803d"
-                                            : lg.change_type === "출고"
+                                            : lg.change_type === "출고" ||
+                                              lg.change_type === "재고삭제"
                                             ? "#dc2626"
                                             : isAudit
                                             ? "#b45309"
@@ -1415,6 +1924,32 @@ const logInserts = auditDiffList.map((d) => {
                                   </td>
                                   <td>{lg.memo || "-"}</td>
                                   <td>{lg.actor_name || "-"}</td>
+                                  <td>
+                                    <div style={{ display: "flex", gap: 4 }}>
+                                      <button
+                                        type="button"
+                                        className="btn secondary"
+                                        style={{ padding: "4px 8px", fontSize: 12 }}
+                                        onClick={() => openEditLogModal(lg)}
+                                      >
+                                        수정
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn secondary"
+                                        style={{
+                                          padding: "4px 8px",
+                                          fontSize: 12,
+                                          color: "#ef4444",
+                                          background: "#fee2e2",
+                                          borderColor: "#fca5a5",
+                                        }}
+                                        onClick={() => handleDeleteLog(lg)}
+                                      >
+                                        삭제
+                                      </button>
+                                    </div>
+                                  </td>
                                 </tr>
                               );
                             })}
@@ -1639,7 +2174,7 @@ const logInserts = auditDiffList.map((d) => {
         </div>
       )}
 
-{/* 모달 2: [📋 현장 실사 일괄 등록] (1·2공장 동시 입력 후 일괄 확정) */}
+      {/* 모달 2: [📋 현장 실사 일괄 등록] */}
       {showAuditModal && (
         <div
           style={{
@@ -1665,7 +2200,7 @@ const logInserts = auditDiffList.map((d) => {
               <div>
                 <h3 style={{ margin: 0 }}>📋 현장 실사 일괄 등록 (실물 재고 기준점 동기화)</h3>
                 <div className="muted" style={{ fontSize: 12.5 }}>
-                  1공장·2공장 탭을 오가며 실제 수량을 모두 입력한 뒤 하단 버튼으로 한 번에 확정할 수 있습니다.
+                  1공장·2공장 탭을 오가며 실제 수량과 메모를 모두 입력한 뒤 한 번에 확정할 수 있습니다.
                 </div>
               </div>
               <button
@@ -1748,7 +2283,12 @@ const logInserts = auditDiffList.map((d) => {
 
             <div
               className="tablewrap"
-              style={{ maxHeight: 380, overflowY: "auto", border: "1px solid #e2e8f0", borderRadius: 8 }}
+              style={{
+                maxHeight: 380,
+                overflowY: "auto",
+                border: "1px solid #e2e8f0",
+                borderRadius: 8,
+              }}
             >
               <table>
                 <thead>
@@ -1764,8 +2304,8 @@ const logInserts = auditDiffList.map((d) => {
                   {products.map((p) => {
                     const bookU = getPlantUnitsMap(auditPlant)[p.id] ?? 0;
                     const actualU = auditProposedUnitsByPlant[auditPlant]?.[p.id] ?? 0;
-                    const diffU = actualU - bookU;
-                    const diffL = diffU * (Number(p.liters_per_unit) || 0);
+                    const diffU = roundNum(actualU - bookU);
+                    const diffL = roundNum(diffU * (Number(p.liters_per_unit) || 0));
                     return (
                       <tr
                         key={p.id}
@@ -1844,7 +2384,7 @@ const logInserts = auditDiffList.map((d) => {
               </table>
             </div>
 
-<div className="field" style={{ marginTop: 12 }}>
+            <div className="field" style={{ marginTop: 12 }}>
               <label>{auditPlant} 실사 메모 / 특이사항 (선택)</label>
               <input
                 className="input"
@@ -1899,7 +2439,267 @@ const logInserts = auditDiffList.map((d) => {
         </div>
       )}
 
-      {/* 모달 3: [⚙️ 제품별 용량] 관리 */}
+      {/* 모달 3: [보유 재고 직접 수정] */}
+      {editingStockTarget && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.6)",
+            zIndex: 1000,
+            overflowY: "auto",
+            padding: 16,
+          }}
+        >
+          <div className="card" style={{ maxWidth: 440, margin: "24px auto", background: "#fff" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 12,
+                paddingBottom: 10,
+                borderBottom: "1px solid #e2e8f0",
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0 }}>보유 재고 수량 직접 수정</h3>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  {editingStockTarget.stock.plant_name} ·{" "}
+                  {editingStockTarget.product.product_name}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setEditingStockTarget(null)}
+              >
+                닫기
+              </button>
+            </div>
+
+            <div className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
+              현재 등록된 수량:{" "}
+              <b>
+                {Number(editingStockTarget.stock.unit_count)}
+                {editingStockTarget.product.container_unit} (
+                {Number(editingStockTarget.stock.total_liters).toLocaleString()}L)
+              </b>{" "}
+              / 1{editingStockTarget.product.container_unit} ={" "}
+              {editingStockTarget.product.liters_per_unit}L
+            </div>
+
+            <div className="field">
+              <label>
+                수정할 현재 보유 수량 ({editingStockTarget.product.container_unit})
+              </label>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                className="input"
+                value={editStockUnits}
+                onChange={(e) => setEditStockUnits(e.target.value)}
+                autoFocus
+              />
+              <small className="muted" style={{ display: "block", marginTop: 4 }}>
+                환산 용량:{" "}
+                <b>
+                  {roundNum(
+                    (Math.max(0, Number(editStockUnits)) || 0) *
+                      (Number(editingStockTarget.product.liters_per_unit) || 0)
+                  ).toLocaleString()}{" "}
+                  L
+                </b>{" "}
+                (0 입력 시 보유 목록에서 제거됩니다)
+              </small>
+            </div>
+
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>수정 사유 / 메모 (선택)</label>
+              <input
+                className="input"
+                placeholder="예: 오기입 정정"
+                value={editStockMemo}
+                onChange={(e) => setEditStockMemo(e.target.value)}
+              />
+            </div>
+
+            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ flex: 1 }}
+                onClick={() => setEditingStockTarget(null)}
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 2 }}
+                disabled={savingStockEdit}
+                onClick={submitStockDirectEdit}
+              >
+                {savingStockEdit ? "저장 중..." : "재고 수정 반영"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 모달 4: [입·출고 / 실사 이력 수정] */}
+      {editingLog && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.6)",
+            zIndex: 1000,
+            overflowY: "auto",
+            padding: 16,
+          }}
+        >
+          <div className="card" style={{ maxWidth: 480, margin: "20px auto", background: "#fff" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 12,
+                paddingBottom: 10,
+                borderBottom: "1px solid #e2e8f0",
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0 }}>재고 변동 이력 수정</h3>
+                <div className="muted" style={{ fontSize: 12 }}>
+                  이력을 수정하면 현재 공장별 보유 재고도 자동으로 재계산됩니다.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setEditingLog(null)}
+              >
+                닫기
+              </button>
+            </div>
+
+            <div className="formgrid">
+              <div className="field">
+                <label>일자</label>
+                <input
+                  type="date"
+                  className="input"
+                  value={editLogDate}
+                  onChange={(e) => setEditLogDate(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label>옥외저장소</label>
+                <select
+                  className="input"
+                  value={editLogPlant}
+                  onChange={(e) => setEditLogPlant(e.target.value)}
+                >
+                  {PLANTS.map((pl) => (
+                    <option key={pl} value={pl}>
+                      {pl}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>구분</label>
+              <select
+                className="input"
+                value={editLogType}
+                onChange={(e) => setEditLogType(e.target.value)}
+              >
+                <option value="입고">입고 (+)</option>
+                <option value="출고">출고 (-)</option>
+                <option value="현장실사">현장실사 (차이 +/-)</option>
+                <option value="재고수정">재고수정 (차이 +/-)</option>
+              </select>
+            </div>
+
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>제품 선택</label>
+              <select
+                className="input"
+                value={editLogProductId}
+                onChange={(e) => setEditLogProductId(e.target.value)}
+              >
+                {HAZARD_CLASSES.map((hc) => {
+                  const group = products.filter((p) => p.hazard_class === hc);
+                  if (group.length === 0) return null;
+                  return (
+                    <optgroup key={hc} label={`■ ${hc}`}>
+                      {group.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.product_name} (1{p.container_unit} = {p.liters_per_unit}L)
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>
+                {editLogType === "입고"
+                  ? "입고 수량"
+                  : editLogType === "출고"
+                  ? "출고 수량"
+                  : "변동 차이 수량 (+/- 입력)"}
+              </label>
+              <input
+                type="number"
+                step="any"
+                className="input"
+                value={editLogQtyInput}
+                onChange={(e) => setEditLogQtyInput(e.target.value)}
+              />
+            </div>
+
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>상세 / 비고</label>
+              <input
+                className="input"
+                value={editLogMemo}
+                onChange={(e) => setEditLogMemo(e.target.value)}
+              />
+            </div>
+
+            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ flex: 1 }}
+                onClick={() => setEditingLog(null)}
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{ flex: 2 }}
+                disabled={savingLogEdit}
+                onClick={submitEditLog}
+              >
+                {savingLogEdit ? "저장 중..." : "수정 및 재고 재계산 반영"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 모달 5: [⚙️ 제품별 용량] 관리 */}
       {showProductModal && (
         <div
           style={{
