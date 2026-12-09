@@ -155,9 +155,12 @@ function simulateLedgerAndStocks(
     productList.find((p) => p.product_name === lg.product_name) ||
     null;
 
-  const sorted = candidateLogs.slice().sort((a, b) => {
+const sorted = candidateLogs.slice().sort((a, b) => {
     const dCmp = (a.work_date || "").localeCompare(b.work_date || "");
     if (dCmp !== 0) return dCmp;
+    const isAuditA = a.change_type !== "입고" && a.change_type !== "출고" ? 1 : 0;
+    const isAuditB = b.change_type !== "입고" && b.change_type !== "출고" ? 1 : 0;
+    if (isAuditA !== isAuditB) return isAuditA - isAuditB;
     const cCmp = (a.created_at || "").localeCompare(b.created_at || "");
     if (cCmp !== 0) return cCmp;
     return (a.id || "").localeCompare(b.id || "");
