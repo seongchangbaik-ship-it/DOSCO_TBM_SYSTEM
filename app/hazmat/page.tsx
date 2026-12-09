@@ -2312,103 +2312,7 @@ function downloadSummaryExcel() {
           )}
         </div>
 
-        {/* 3. ERP 전산 대조용: 1+2공장 합산 총량표 */}
-        <div className="card section">
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: 12,
-              flexWrap: "wrap",
-              gap: 8,
-            }}
-          >
-            <div>
-              <h2 style={{ margin: 0 }}>📊 1+2공장 합산 총량 (ERP 전산 대조용)</h2>
-              <div className="muted" style={{ fontSize: 12.5 }}>
-                ERP 전산의 통합 재고 수량과 1·2공장 분산 재고 합계를 바로 대조할 수 있습니다.
-              </div>
-            </div>
-            <label
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                fontSize: 13,
-                cursor: "pointer",
-                color: "#334155",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={showZeroErpRows}
-                onChange={(e) => setShowZeroErpRows(e.target.checked)}
-              />
-              재고 0 품목도 모두 보기
-            </label>
-          </div>
-
-          <div className="tablewrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>유별</th>
-                  <th>제품명</th>
-                  <th style={{ textAlign: "right" }}>1공장</th>
-                  <th style={{ textAlign: "right" }}>2공장</th>
-                  <th style={{ textAlign: "right", background: "#eff6ff", color: "#1e3a8a" }}>
-                    1+2공장 합계 (ERP 대조)
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {erpCombinedProducts.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="empty">
-                      현재 보유 중인 재고 품목이 없습니다.
-                    </td>
-                  </tr>
-                ) : (
-                  erpCombinedProducts.map((row) => {
-                    const u = row.product.container_unit;
-                    return (
-                      <tr key={row.product.id}>
-                        <td>{row.product.hazard_class}</td>
-                        <td>
-                          <b>{row.product.product_name}</b>
-                        </td>
-                        <td style={{ textAlign: "right" }}>
-                          {row.u1 > 0
-                            ? `${row.u1}${u} (${row.l1.toLocaleString()}L)`
-                            : "-"}
-                        </td>
-                        <td style={{ textAlign: "right" }}>
-                          {row.u2 > 0
-                            ? `${row.u2}${u} (${row.l2.toLocaleString()}L)`
-                            : "-"}
-                        </td>
-                        <td
-                          style={{
-                            textAlign: "right",
-                            fontWeight: 800,
-                            background: "#f8fbff",
-                            color: "#1e3a8a",
-                          }}
-                        >
-                          {row.totalUnits}
-                          {u} ({row.totalLiters.toLocaleString()}L)
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* 4. 입출고 현황 (체크박스 일괄 삭제 + 수정 버튼) */}
+{/* 4. 입출고 현황 (체크박스 일괄 삭제 + 수정 버튼) */}
         <div className="card section">
           <div
             style={{
@@ -2852,15 +2756,111 @@ function downloadSummaryExcel() {
                             })}
                           </tbody>
                         </table>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+</div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 5. ERP 전산 대조용: 1+2공장 합산 총량표 */}
+          <div className="card section">
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 12,
+                flexWrap: "wrap",
+                gap: 8,
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0 }}>📊 1+2공장 합산 총량 (ERP 전산 대조용)</h2>
+                <div className="muted" style={{ fontSize: 12.5 }}>
+                  ERP 전산의 통합 재고 수량과 1·2공장 분산 재고 합계를 바로 대조할 수 있습니다.
+                </div>
+              </div>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  fontSize: 13,
+                  cursor: "pointer",
+                  color: "#334155",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={showZeroErpRows}
+                  onChange={(e) => setShowZeroErpRows(e.target.checked)}
+                />
+                재고 0 품목도 모두 보기
+              </label>
             </div>
-          )}
-        </div>
-      </main>
+
+            <div className="tablewrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>유별</th>
+                    <th>제품명</th>
+                    <th style={{ textAlign: "right" }}>1공장</th>
+                    <th style={{ textAlign: "right" }}>2공장</th>
+                    <th style={{ textAlign: "right", background: "#eff6ff", color: "#1e3a8a" }}>
+                      1+2공장 합계 (ERP 대조)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {erpCombinedProducts.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="empty">
+                        현재 보유 중인 재고 품목이 없습니다.
+                      </td>
+                    </tr>
+                  ) : (
+                    erpCombinedProducts.map((row) => {
+                      const u = row.product.container_unit;
+                      return (
+                        <tr key={row.product.id}>
+                          <td>{row.product.hazard_class}</td>
+                          <td>
+                            <b>{row.product.product_name}</b>
+                          </td>
+                          <td style={{ textAlign: "right" }}>
+                            {row.u1 > 0
+                              ? `${row.u1}${u} (${row.l1.toLocaleString()}L)`
+                              : "-"}
+                          </td>
+                          <td style={{ textAlign: "right" }}>
+                            {row.u2 > 0
+                              ? `${row.u2}${u} (${row.l2.toLocaleString()}L)`
+                              : "-"}
+                          </td>
+                          <td
+                            style={{
+                              textAlign: "right",
+                              fontWeight: 800,
+                              background: "#f8fbff",
+                              color: "#1e3a8a",
+                            }}
+                          >
+                            {row.totalUnits}
+                            {u} ({row.totalLiters.toLocaleString()}L)
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </main>
 
       {/* 모달 1: [+ 입·출고 등록] */}
       {showTxModal && (
