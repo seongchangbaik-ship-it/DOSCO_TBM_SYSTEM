@@ -1640,63 +1640,136 @@ initAllAuditInputs();
     );
   }
 
-  function downloadSummaryExcel() {
+function downloadSummaryExcel() {
     const today = getTodayYmd();
-    const rows: (string | number)[][] = [];
 
-    for (const plant of PLANTS) {
-      const summaryRows = getPlantSummaryRows(plant);
+    const escapeXml = (val: string | number | null | undefined) =>
+      String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+
+    const makeCell = (
+      val: string | number,
+      styleId: string,
+      type: "String" | "Number" = "String",
+      mergeAcross?: number
+    ) => {
+      const mergeAttr =
+        mergeAcross && mergeAcross > 0 ? ` ss:MergeAcross="${mergeAcross}"` : "";
+      return `<Cell ss:StyleID="${styleId}"${mergeAttr}><Data ss:Type="${type}">${escapeXml(
+        val
+      )}</Data></Cell>`;
+    };
+
+    const makeRow = (cells: string[], height: number) =>
+      `<Row ss:AutoFitHeight="0" ss:Height="${height}">${cells.join("")}</Row>`;
+
+    const blankRow = `<Row ss:AutoFitHeight="0" ss:Height="17.25"></Row>`;
+
+    const xmlRows: string[] = [];
+
+    // 1. 상단 요약표 헤더 (행 높이 32)
+    xmlRows.push(
+      makeRow(
+        [
+          "기준일자",
+          "저장소",
+          "위험물 구분",
+          "지정수량(L)",
+          "보관량(L)",
+          "허가량(L)",
+          "가능량(L)",
+          "지정수량 배수",
+        ].map((h) => makeCell(h, "sHeader")),
+        32
+      )
+    );
+
+    // 2. 1공장 · 2공장별 요약 (기타 비위험물 제외, 공장 사이 빈 행 구분, 행 높이 17.25)
+    PLANTS.forEach((plant, pIdx) => {
+      if (pIdx > 0) {
+        xmlRows.push(blankRow);
+      }
+
+      const summaryRows = getPlantSummaryRows(plant).filter(
+        (r) => r.designated !== null && r.limit !== null
+      );
+
       let totalMultiple = 0;
       let maxMultiple = 0;
 
       for (const r of summaryRows) {
-        const mult =
-          r.designated && r.designated > 0 ? roundNum(r.stored / r.designated) : 0;
-        const maxM =
-          r.designated && r.limit && r.designated > 0
-            ? roundNum(r.limit / r.designated)
-            : 0;
+        const designated = r.designated!;
+        const limit = r.limit!;
+        const available = r.available ?? 0;
+        const mult = designated > 0 ? roundNum(r.stored / designated) : 0;
+        const maxM = designated > 0 ? roundNum(limit / designated) : 0;
         totalMultiple += mult;
         maxMultiple += maxM;
 
-        rows.push([
-          today,
-          plant,
-          r.label,
-          r.designated !== null ? r.designated : "",
-          r.stored,
-          r.limit !== null ? r.limit : "",
-          r.available !== null ? r.available : "",
-          r.designated !== null ? `${mult.toFixed(2)}배` : "-",
-        ]);
+        xmlRows.push(
+          makeRow(
+            [
+              makeCell(today, "sData"),
+              makeCell(plant, "sData"),
+              makeCell(r.label, "sData"),
+              makeCell(designated, "sData", "Number"),
+              makeCell(r.stored, "sData", "Number"),
+              makeCell(limit, "sData", "Number"),
+              makeCell(available, "sData", "Number"),
+              makeCell(`${mult.toFixed(2)}배`, "sData"),
+            ],
+            17.25
+          )
+        );
       }
 
-      rows.push([
-        today,
-        plant,
-        "합계 (지정수량 배수)",
-        "",
-        "",
-        "",
-        "",
-        `${totalMultiple.toFixed(2)} / ${maxMultiple.toFixed(1)}배`,
-      ]);
-    }
+      // 합계 행 (C~G열 5칸 병합)
+      xmlRows.push(
+        makeRow(
+          [
+            makeCell(today, "sData"),
+            makeCell(plant, "sData"),
+            makeCell("합계 (지정수량 배수)", "sData", "String", 4),
+            makeCell(
+              `${totalMultiple.toFixed(2)} / ${maxMultiple.toFixed(1)}배`,
+              "sData"
+            ),
+          ],
+          17.25
+        )
+      );
+    });
 
-    // 하단에 공장별 세부 보유 제품 내역도 함께 포함
-    rows.push([]);
-    rows.push([
-      "기준일자",
-      "저장소",
-      "위험물 유별",
-      "제품명",
-      "용기 단위",
-      "보유 수량",
-      "단위당 용량(L)",
-      "총 보관용량(L)",
-    ]);
+    // 요약표와 세부 제품 보유 현황 사이 빈 행
+    xmlRows.push(blankRow);
 
-    for (const plant of PLANTS) {
+    // 3. 하단 세부 보유 제품 표 헤더 (행 높이 32)
+    xmlRows.push(
+      makeRow(
+        [
+          "기준일자",
+          "저장소",
+          "위험물 유별",
+          "제품명",
+          "용기 단위",
+          "보유 수량",
+          "단위당 용량(L)",
+          "총 보관용량(L)",
+        ].map((h) => makeCell(h, "sHeader")),
+        32
+      )
+    );
+
+    // 4. 1공장 · 2공장별 세부 제품 보유 현황 (공장 사이 빈 행 구분, 행 높이 17.25)
+    PLANTS.forEach((plant, pIdx) => {
+      if (pIdx > 0) {
+        xmlRows.push(blankRow);
+      }
+
       const activeStocks = stocks
         .filter((s) => s.plant_name === plant && Number(s.unit_count) > 0)
         .map((s) => ({
@@ -1709,34 +1782,101 @@ initAllAuditInputs();
             (a.product?.sort_order || 99) - (b.product?.sort_order || 99)
         );
 
-      for (const { stock, product } of activeStocks) {
-        rows.push([
-          today,
-          plant,
-          product!.hazard_class,
-          product!.product_name,
-          product!.container_unit,
-          Number(stock.unit_count) || 0,
-          Number(product!.liters_per_unit) || 0,
-          Number(stock.total_liters) || 0,
-        ]);
+      if (activeStocks.length === 0) {
+        xmlRows.push(
+          makeRow(
+            [
+              makeCell(today, "sData"),
+              makeCell(plant, "sData"),
+              makeCell("-", "sData"),
+              makeCell("등록된 보유 재고 없음", "sData"),
+              makeCell("-", "sData"),
+              makeCell(0, "sData", "Number"),
+              makeCell(0, "sData", "Number"),
+              makeCell(0, "sData", "Number"),
+            ],
+            17.25
+          )
+        );
+      } else {
+        for (const { stock, product } of activeStocks) {
+          xmlRows.push(
+            makeRow(
+              [
+                makeCell(today, "sData"),
+                makeCell(plant, "sData"),
+                makeCell(product!.hazard_class, "sData"),
+                makeCell(product!.product_name, "sData"),
+                makeCell(product!.container_unit, "sData"),
+                makeCell(Number(stock.unit_count) || 0, "sData", "Number"),
+                makeCell(Number(product!.liters_per_unit) || 0, "sData", "Number"),
+                makeCell(Number(stock.total_liters) || 0, "sData", "Number"),
+              ],
+              17.25
+            )
+          );
+        }
       }
-    }
+    });
 
-    triggerCsvDownload(
-      [
-        "기준일자",
-        "저장소",
-        "위험물 구분",
-        "지정수량(L)",
-        "보관량(L)",
-        "허가량(L)",
-        "가능량(L)",
-        "지정수량 배수",
-      ],
-      rows,
-      `옥외저장소_공장별_재고현황_${today}.csv`
-    );
+    const workbookXml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+ xmlns:o="urn:schemas-microsoft-com:office:office"
+ xmlns:x="urn:schemas-microsoft-com:office:excel"
+ xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+ <Styles>
+  <Style ss:ID="Default" ss:Name="Normal">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+   <Font ss:FontName="맑은 고딕" x:CharSet="129" ss:Size="10" ss:Color="#000000"/>
+  </Style>
+  <Style ss:ID="sHeader">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+   <Borders>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/>
+    <Border ss:Position="Bottom" ss:LineStyle="Double" ss:Weight="3"/>
+   </Borders>
+   <Font ss:FontName="맑은 고딕" x:CharSet="129" ss:Size="10" ss:Color="#000000"/>
+  </Style>
+  <Style ss:ID="sData">
+   <Alignment ss:Horizontal="Center" ss:Vertical="Center"/>
+   <Borders>
+    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/>
+    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/>
+    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/>
+    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/>
+   </Borders>
+   <Font ss:FontName="맑은 고딕" x:CharSet="129" ss:Size="10" ss:Color="#000000"/>
+  </Style>
+ </Styles>
+ <Worksheet ss:Name="공장별 재고현황">
+  <Table>
+   <Column ss:AutoFitWidth="0" ss:Width="85"/>
+   <Column ss:AutoFitWidth="0" ss:Width="125"/>
+   <Column ss:AutoFitWidth="0" ss:Width="135"/>
+   <Column ss:AutoFitWidth="0" ss:Width="230"/>
+   <Column ss:AutoFitWidth="0" ss:Width="85"/>
+   <Column ss:AutoFitWidth="0" ss:Width="85"/>
+   <Column ss:AutoFitWidth="0" ss:Width="110"/>
+   <Column ss:AutoFitWidth="0" ss:Width="110"/>
+   ${xmlRows.join("\n   ")}
+  </Table>
+ </Worksheet>
+</Workbook>`;
+
+    const blob = new Blob(["\uFEFF" + workbookXml], {
+      type: "application/vnd.ms-excel;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `옥외저장소_공장별_재고현황_${today}.xls`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   return (
