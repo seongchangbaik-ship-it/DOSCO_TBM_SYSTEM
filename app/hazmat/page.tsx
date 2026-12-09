@@ -88,9 +88,10 @@ export default function HazmatInventoryPage() {
   const [txMemo, setTxMemo] = useState<string>("");
   const [savingTx, setSavingTx] = useState(false);
 
-  // [📋 현장 실사 일괄 등록] 모달 상태 (1·2공장 동시 입력 보관)
+// [📋 현장 실사 일괄 등록] 모달 상태 (1·2공장 동시 입력 보관)
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [auditDate, setAuditDate] = useState<string>(() => getTodayYmd());
+  const [auditActorName, setAuditActorName] = useState<string>("");
   const [auditPlant, setAuditPlant] = useState<string>("1공장 옥외저장소");
   const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, string>>>({});
   const [auditMemos, setAuditMemos] = useState<Record<string, string>>({});
@@ -112,7 +113,7 @@ export default function HazmatInventoryPage() {
   const [editProdLiters, setEditProdLiters] = useState("200");
   const [editProdNote, setEditProdNote] = useState("");
 
-  // [입출고 / 실사 이력 수정] 모달 상태
+// [입출고 / 실사 이력 수정] 모달 상태
   const [editingLog, setEditingLog] = useState<HazmatLog | null>(null);
   const [editLogDate, setEditLogDate] = useState("");
   const [editLogPlant, setEditLogPlant] = useState<string>("1공장 옥외저장소");
@@ -120,6 +121,7 @@ export default function HazmatInventoryPage() {
   const [editLogProductId, setEditLogProductId] = useState<string>("");
   const [editLogQtyInput, setEditLogQtyInput] = useState<string>("");
   const [editLogMemo, setEditLogMemo] = useState<string>("");
+  const [editLogActorName, setEditLogActorName] = useState<string>("");
   const [savingLogEdit, setSavingLogEdit] = useState(false);
 
   async function verifyPermission() {
@@ -538,13 +540,14 @@ export default function HazmatInventoryPage() {
     setAuditInputs(next);
   }
 
-  function openAuditModal() {
+function openAuditModal() {
     if (products.length === 0) {
       alert("먼저 [⚙️ 제품별 용량]에서 관리할 제품을 등록해 주세요.");
       return;
     }
     setMsg("");
     setAuditDate(getTodayYmd());
+    setAuditActorName("");
     setAuditPlant("1공장 옥외저장소");
     initAllAuditInputs();
     setAuditMemos({
@@ -600,10 +603,14 @@ export default function HazmatInventoryPage() {
       .filter((x) => x.diffUnits !== 0);
   });
 
-  async function submitBulkAudit() {
+async function submitBulkAudit() {
     if (savingAudit) return;
     if (!auditDate) {
       alert("실사 일자를 선택해 주세요.");
+      return;
+    }
+    if (!auditActorName.trim()) {
+      alert("실사 담당자를 입력해 주세요.");
       return;
     }
     for (const pl of PLANTS) {
@@ -634,7 +641,7 @@ export default function HazmatInventoryPage() {
 
     setSavingAudit(true);
     const nowIso = new Date().toISOString();
-    const actor = managerLabel || "현장 담당자";
+    const actor = auditActorName.trim();
 
     const stockUpserts = auditDiffList.map((d) => ({
       plant_name: d.plantName,
@@ -708,12 +715,13 @@ export default function HazmatInventoryPage() {
       products[0];
     setEditLogProductId(matchedProd ? matchedProd.id : "");
 
-    if (lg.change_type === "입고" || lg.change_type === "출고") {
+if (lg.change_type === "입고" || lg.change_type === "출고") {
       setEditLogQtyInput(String(Math.abs(Number(lg.delta_units) || 0)));
     } else {
       setEditLogQtyInput(String(Number(lg.delta_units) || 0));
     }
     setEditLogMemo(lg.memo || "");
+    setEditLogActorName(lg.actor_name || "");
   }
 
   async function submitEditLog() {
@@ -793,9 +801,9 @@ export default function HazmatInventoryPage() {
       }
     }
 
-    setSavingLogEdit(true);
+setSavingLogEdit(true);
     const nowIso = new Date().toISOString();
-    const actor = managerLabel || "담당자";
+    const actor = editLogActorName.trim() || managerLabel || "담당자";
 
     if (
       oldProd &&
@@ -850,9 +858,10 @@ export default function HazmatInventoryPage() {
         change_type: editLogType,
         delta_units: newDeltaUnits,
         delta_liters: newDeltaLiters,
-        after_units: finalNewUnits,
+after_units: finalNewUnits,
         after_liters: finalNewLiters,
         memo: editLogMemo.trim(),
+        actor_name: actor,
       })
       .eq("id", editingLog.id);
 
@@ -2323,12 +2332,12 @@ export default function HazmatInventoryPage() {
               </button>
             </div>
 
-            <div
+<div
               style={{
                 display: "grid",
-                gridTemplateColumns: "1fr 1.4fr",
+                gridTemplateColumns: "1fr 1fr",
                 gap: 10,
-                marginBottom: 12,
+                marginBottom: 10,
               }}
             >
               <div className="field" style={{ margin: 0 }}>
@@ -2342,7 +2351,18 @@ export default function HazmatInventoryPage() {
               </div>
 
               <div className="field" style={{ margin: 0 }}>
-                <label>실사 대상 옥외저장소 (탭 전환 시 입력값 유지)</label>
+                <label>실사 담당자</label>
+                <input
+                  className="input"
+                  placeholder="실사 담당자 성명 입력"
+                  value={auditActorName}
+                  onChange={(e) => setAuditActorName(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="field" style={{ marginBottom: 12 }}>
+              <label>실사 대상 옥외저장소 (탭 전환 시 입력값 유지)</label>
                 <div style={{ display: "flex", gap: 6 }}>
                   {PLANTS.map((pl) => {
                     const plDiffCount = auditDiffList.filter(
@@ -2672,6 +2692,16 @@ export default function HazmatInventoryPage() {
                 className="input"
                 value={editLogQtyInput}
                 onChange={(e) => setEditLogQtyInput(e.target.value)}
+              />
+            </div>
+
+<div className="field" style={{ marginTop: 10 }}>
+              <label>담당자</label>
+              <input
+                className="input"
+                placeholder="담당자 성명 입력"
+                value={editLogActorName}
+                onChange={(e) => setEditLogActorName(e.target.value)}
               />
             </div>
 
