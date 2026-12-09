@@ -165,9 +165,9 @@ export default function HazmatInventoryPage() {
   const [txDestSelect, setTxDestSelect] = useState<string>("2공장 옥외저장소");
   const [txDestCustom, setTxDestCustom] = useState<string>("");
   const [txProductId, setTxProductId] = useState<string>("");
-  const [txUnits, setTxUnits] = useState<string>("");
-  const [txHazmatManager, setTxHazmatManager] = useState<string>("");
-  const [txInOutManager, setTxInOutManager] = useState<string>("");
+const [txUnits, setTxUnits] = useState<string>("");
+  const [txManagerSelect, setTxManagerSelect] = useState<string>("조상범");
+  const [txManagerCustom, setTxManagerCustom] = useState<string>("");
   const [txMemo, setTxMemo] = useState<string>("");
   const [savingTx, setSavingTx] = useState(false);
 
@@ -205,8 +205,10 @@ export default function HazmatInventoryPage() {
   const [editLogDestCustom, setEditLogDestCustom] = useState<string>("");
   const [editLogProductId, setEditLogProductId] = useState<string>("");
   const [editLogQtyInput, setEditLogQtyInput] = useState<string>("");
-  const [editLogHazmatManager, setEditLogHazmatManager] = useState<string>("");
+const [editLogHazmatManager, setEditLogHazmatManager] = useState<string>("");
   const [editLogMemo, setEditLogMemo] = useState<string>("");
+  const [editLogActorSelect, setEditLogActorSelect] = useState<string>("조상범");
+  const [editLogActorCustom, setEditLogActorCustom] = useState<string>("");
   const [editLogActorName, setEditLogActorName] = useState<string>("");
   const [savingLogEdit, setSavingLogEdit] = useState(false);
 
@@ -476,7 +478,7 @@ if (pList.length > 0 && !txProductId) {
     return calcPlantRowsFromUnits(plantName, getPlantUnitsMap(plantName));
   }
 
-  // ==================== [+ 입·출고 등록] ====================
+// ==================== [+ 입·출고 등록] ====================
   function openTxModal() {
     setMsg("");
     setTxDate(getTodayYmd());
@@ -488,11 +490,16 @@ if (pList.length > 0 && !txProductId) {
       setTxProductId(products[0].id);
     }
     setTxUnits("");
-    setTxHazmatManager("");
-    setTxInOutManager("");
+    setTxManagerSelect("조상범");
+    setTxManagerCustom("");
     setTxMemo("");
     setShowTxModal(true);
   }
+
+  const fixedTxHazmatManager =
+    txPlant === "1공장 옥외저장소" ? "박일동" : "백승창";
+  const resolvedTxManager =
+    txManagerSelect === "직접입력" ? txManagerCustom.trim() : txManagerSelect;
 
   const resolvedTxDest =
     txType === "출고"
@@ -562,16 +569,12 @@ if (pList.length > 0 && !txProductId) {
       );
       return;
     }
-    if (txUnits.trim() === "" || Number.isNaN(inputUnitsNum) || inputUnitsNum <= 0) {
+if (txUnits.trim() === "" || Number.isNaN(inputUnitsNum) || inputUnitsNum <= 0) {
       alert(`올바른 수량(${selectedTxProduct.container_unit})을 입력해 주세요.`);
       return;
     }
-    if (!txHazmatManager.trim()) {
-      alert("위험물 담당자를 입력해 주세요.");
-      return;
-    }
-    if (!txInOutManager.trim()) {
-      alert("입출고 담당자를 입력해 주세요.");
+    if (!resolvedTxManager) {
+      alert("담당자 성명을 입력해 주세요.");
       return;
     }
     if (txType === "출고" && inputUnitsNum > prevUnitsNum) {
@@ -599,8 +602,8 @@ if (pList.length > 0 && !txProductId) {
 
     const deltaUnits = txType === "입고" ? validUnitsNum : -validUnitsNum;
     const deltaLiters = txType === "입고" ? calcDeltaLiters : -calcDeltaLiters;
-    const hazmatMgr = txHazmatManager.trim();
-    const inOutMgr = txInOutManager.trim();
+    const hazmatMgr = fixedTxHazmatManager;
+    const inOutMgr = resolvedTxManager;
 
     setSavingTx(true);
     const nowIso = new Date().toISOString();
@@ -685,8 +688,11 @@ if (pList.length > 0 && !txProductId) {
         ? `${txPlant}에서 이동입고 (${txMemo.trim()})`
         : `${txPlant}에서 이동입고`;
 
+const destHazmatMgr =
+        resolvedTxDest === "1공장 옥외저장소" ? "박일동" : "백승창";
+
       const transferInMemo = formatTxMemo({
-        hazmatManager: hazmatMgr,
+        hazmatManager: destHazmatMgr,
         memo: transferBaseMemo,
       });
 
@@ -939,14 +945,25 @@ initAllAuditInputs();
       products[0];
     setEditLogProductId(matchedProd ? matchedProd.id : "");
 
-    if (lg.change_type === "입고" || lg.change_type === "출고") {
+if (lg.change_type === "입고" || lg.change_type === "출고") {
       setEditLogQtyInput(String(Math.abs(Number(lg.delta_units) || 0)));
     } else {
       setEditLogQtyInput(String(Number(lg.delta_units) || 0));
     }
-    setEditLogHazmatManager(hazmatManager);
+    const defaultHazMgr =
+      lg.plant_name === "1공장 옥외저장소" ? "박일동" : "백승창";
+    setEditLogHazmatManager(hazmatManager || defaultHazMgr);
     setEditLogMemo(cleanMemo);
-    setEditLogActorName(lg.actor_name || "");
+
+    const savedActor = (lg.actor_name || "").trim();
+    if (!savedActor || savedActor === "조상범") {
+      setEditLogActorSelect("조상범");
+      setEditLogActorCustom("");
+    } else {
+      setEditLogActorSelect("직접입력");
+      setEditLogActorCustom(savedActor);
+    }
+    setEditLogActorName(savedActor);
   }
 
   async function submitEditLog() {
@@ -1064,8 +1081,20 @@ initAllAuditInputs();
       }
     }
 
+const resolvedEditInOutActor =
+      editLogActorSelect === "직접입력"
+        ? editLogActorCustom.trim()
+        : editLogActorSelect;
+
+    if (isInOut && !resolvedEditInOutActor) {
+      alert("담당자 성명을 입력해 주세요.");
+      return;
+    }
+
     setSavingLogEdit(true);
-    const actor = editLogActorName.trim() || managerLabel || "담당자";
+    const actor = isInOut
+      ? resolvedEditInOutActor
+      : editLogActorName.trim() || managerLabel || "담당자";
     const finalNewLiters = roundNum(finalNewUnits * newUnitL);
 
     const updatedMemo = isInOut
@@ -1572,9 +1601,9 @@ initAllAuditInputs();
         "변동 용량(L)",
         "반영 후 재고 수량",
         "반영 후 재고 용량(L)",
-        "사유 / 비고",
-        "위험물 담당자",
-        "입출고 담당자",
+"사유 / 비고",
+        "위험물안전관리자",
+        "담당자",
       ],
       inOutLogs.map((lg) => {
         const { destination, hazmatManager, cleanMemo } = parseTxMemo(lg.memo);
@@ -2394,10 +2423,10 @@ function downloadSummaryExcel() {
                     <th>제품명</th>
                     <th>변동 수량</th>
                     <th>환산 용량(L)</th>
-                    <th>반영 후 재고</th>
+<th>반영 후 재고</th>
                     <th>사유 / 비고</th>
-                    <th>위험물 담당자</th>
-                    <th>입출고 담당자</th>
+                    <th>위험물안전관리자</th>
+                    <th>담당자</th>
                     <th>관리</th>
                   </tr>
                 </thead>
@@ -3107,25 +3136,50 @@ function downloadSummaryExcel() {
               </div>
             )}
 
-            <div className="field" style={{ marginTop: 10 }}>
-              <label>위험물 담당자</label>
-              <input
-                className="input"
-                placeholder="위험물 담당자 성명 입력"
-                value={txHazmatManager}
-                onChange={(e) => setTxHazmatManager(e.target.value)}
-              />
+<div className="formgrid" style={{ marginTop: 10 }}>
+              <div className="field">
+                <label>위험물안전관리자</label>
+                <input
+                  className="input"
+                  value={fixedTxHazmatManager}
+                  readOnly
+                  style={{
+                    background: "#f1f5f9",
+                    color: "#1e3a8a",
+                    fontWeight: 700,
+                  }}
+                />
+              </div>
+
+              <div className="field">
+                <label>담당자</label>
+                <select
+                  className="input"
+                  value={txManagerSelect}
+                  onChange={(e) => {
+                    setTxManagerSelect(e.target.value);
+                    if (e.target.value !== "직접입력") {
+                      setTxManagerCustom("");
+                    }
+                  }}
+                >
+                  <option value="조상범">조상범</option>
+                  <option value="직접입력">직접입력</option>
+                </select>
+              </div>
             </div>
 
-            <div className="field" style={{ marginTop: 10 }}>
-              <label>입출고 담당자</label>
-              <input
-                className="input"
-                placeholder="입출고 담당자 성명 입력"
-                value={txInOutManager}
-                onChange={(e) => setTxInOutManager(e.target.value)}
-              />
-            </div>
+            {txManagerSelect === "직접입력" && (
+              <div className="field" style={{ marginTop: 8 }}>
+                <input
+                  className="input"
+                  placeholder="담당자 성명을 직접 입력해 주세요"
+                  value={txManagerCustom}
+                  onChange={(e) => setTxManagerCustom(e.target.value)}
+                  autoFocus
+                />
+              </div>
+            )}
 
             <div className="field" style={{ marginTop: 10 }}>
               <label>사유 / 비고 (선택)</label>
@@ -3485,7 +3539,7 @@ function downloadSummaryExcel() {
                 />
               </div>
 
-              <div className="field">
+<div className="field">
                 <label>옥외저장소</label>
                 <select
                   className="input"
@@ -3493,6 +3547,9 @@ function downloadSummaryExcel() {
                   onChange={(e) => {
                     const nextPlant = e.target.value;
                     setEditLogPlant(nextPlant);
+                    setEditLogHazmatManager(
+                      nextPlant === "1공장 옥외저장소" ? "박일동" : "백승창"
+                    );
                     setEditLogDestSelect(OUTBOUND_DESTINATIONS[nextPlant]?.[0] || "기타");
                     setEditLogDestCustom("");
                   }}
@@ -3602,27 +3659,51 @@ function downloadSummaryExcel() {
               />
             </div>
 
-            {editingLog.change_type === "입고" || editingLog.change_type === "출고" ? (
+{editingLog.change_type === "입고" || editingLog.change_type === "출고" ? (
               <>
-                <div className="field" style={{ marginTop: 10 }}>
-                  <label>위험물 담당자</label>
-                  <input
-                    className="input"
-                    placeholder="위험물 담당자 성명 입력"
-                    value={editLogHazmatManager}
-                    onChange={(e) => setEditLogHazmatManager(e.target.value)}
-                  />
+                <div className="formgrid" style={{ marginTop: 10 }}>
+                  <div className="field">
+                    <label>위험물안전관리자</label>
+                    <input
+                      className="input"
+                      value={editLogHazmatManager}
+                      readOnly
+                      style={{
+                        background: "#f1f5f9",
+                        color: "#1e3a8a",
+                        fontWeight: 700,
+                      }}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label>담당자</label>
+                    <select
+                      className="input"
+                      value={editLogActorSelect}
+                      onChange={(e) => {
+                        setEditLogActorSelect(e.target.value);
+                        if (e.target.value !== "직접입력") {
+                          setEditLogActorCustom("");
+                        }
+                      }}
+                    >
+                      <option value="조상범">조상범</option>
+                      <option value="직접입력">직접입력</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div className="field" style={{ marginTop: 10 }}>
-                  <label>입출고 담당자</label>
-                  <input
-                    className="input"
-                    placeholder="입출고 담당자 성명 입력"
-                    value={editLogActorName}
-                    onChange={(e) => setEditLogActorName(e.target.value)}
-                  />
-                </div>
+                {editLogActorSelect === "직접입력" && (
+                  <div className="field" style={{ marginTop: 8 }}>
+                    <input
+                      className="input"
+                      placeholder="담당자 성명을 직접 입력해 주세요"
+                      value={editLogActorCustom}
+                      onChange={(e) => setEditLogActorCustom(e.target.value)}
+                    />
+                  </div>
+                )}
               </>
             ) : (
               <div className="field" style={{ marginTop: 10 }}>
