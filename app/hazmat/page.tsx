@@ -1647,7 +1647,106 @@ export default function HazmatInventoryPage() {
         lg.memo || "",
         lg.actor_name || "",
       ]),
-      `옥외저장소_위험물_일자별재고현황_${getTodayYmd()}.csv`
+`옥외저장소_위험물_일자별재고현황_${getTodayYmd()}.csv`
+    );
+  }
+
+  function downloadSummaryExcel() {
+    const today = getTodayYmd();
+    const rows: (string | number)[][] = [];
+
+    for (const plant of PLANTS) {
+      const summaryRows = getPlantSummaryRows(plant);
+      let totalMultiple = 0;
+      let maxMultiple = 0;
+
+      for (const r of summaryRows) {
+        const mult =
+          r.designated && r.designated > 0 ? roundNum(r.stored / r.designated) : 0;
+        const maxM =
+          r.designated && r.limit && r.designated > 0
+            ? roundNum(r.limit / r.designated)
+            : 0;
+        totalMultiple += mult;
+        maxMultiple += maxM;
+
+        rows.push([
+          today,
+          plant,
+          r.label,
+          r.designated !== null ? r.designated : "",
+          r.stored,
+          r.limit !== null ? r.limit : "",
+          r.available !== null ? r.available : "",
+          r.designated !== null ? `${mult.toFixed(2)}배` : "-",
+        ]);
+      }
+
+      rows.push([
+        today,
+        plant,
+        "합계 (지정수량 배수)",
+        "",
+        "",
+        "",
+        "",
+        `${totalMultiple.toFixed(2)} / ${maxMultiple.toFixed(1)}배`,
+      ]);
+    }
+
+    // 하단에 공장별 세부 보유 제품 내역도 함께 포함
+    rows.push([]);
+    rows.push([
+      "기준일자",
+      "저장소",
+      "위험물 유별",
+      "제품명",
+      "용기 단위",
+      "보유 수량",
+      "단위당 용량(L)",
+      "총 보관용량(L)",
+    ]);
+
+    for (const plant of PLANTS) {
+      const activeStocks = stocks
+        .filter((s) => s.plant_name === plant && Number(s.unit_count) > 0)
+        .map((s) => ({
+          stock: s,
+          product: products.find((p) => p.id === s.product_id),
+        }))
+        .filter((x) => !!x.product)
+        .sort(
+          (a, b) =>
+            (a.product?.sort_order || 99) - (b.product?.sort_order || 99)
+        );
+
+      for (const { stock, product } of activeStocks) {
+        rows.push([
+          today,
+          plant,
+          product!.hazard_class,
+          product!.product_name,
+          product!.container_unit,
+          Number(stock.unit_count) || 0,
+          Number(product!.liters_per_unit) || 0,
+          Number(stock.total_liters) || 0,
+        ]);
+      }
+    }
+
+    triggerCsvDownload(
+      [
+        "기준일자",
+        "저장소",
+        "위험물 구분",
+        "지정수량(L)",
+        "보관량(L)",
+        "허가량(L)",
+        "가능량(L)",
+        "지정수량 배수",
+      ],
+      rows,
+      `옥외저장소_공장별_재고현황_${today}.csv`
     );
   }
 
@@ -1717,7 +1816,97 @@ export default function HazmatInventoryPage() {
           </p>
         )}
 
-        {/* 1. 공장별 · 위험물 종류별 보관량 / 허가량 / 가능량 */}
+<style>{`
+          @media print {
+            .topbar,
+            .no-print {
+              display: none !important;
+            }
+            .shell {
+              max-width: 100% !important;
+              padding: 0 !important;
+              margin: 0 !important;
+            }
+            .card {
+              box-shadow: none !important;
+              border: 1px solid #cbd5e1 !important;
+              break-inside: avoid;
+            }
+          }
+        `}</style>
+
+        {/* 1. 공장별 옥외저장소 재고 현황 (기준일 + 엑셀 다운로드 + PDF/인쇄) */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 8,
+            marginBottom: 10,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <h2 style={{ margin: 0, fontSize: 17.5 }}>
+              🏭 공장별 옥외저장소 재고 현황
+            </h2>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              flexWrap: "wrap",
+            }}
+          >
+            <span
+              style={{
+                fontSize: 13,
+                fontWeight: 700,
+                color: "#334155",
+                background: "#f1f5f9",
+                border: "1px solid #cbd5e1",
+                padding: "5px 11px",
+                borderRadius: 6,
+                whiteSpace: "nowrap",
+              }}
+            >
+              📅 기준일: {getTodayYmd()}
+            </span>
+            <button
+              type="button"
+              className="btn secondary no-print"
+              style={{
+                padding: "5px 12px",
+                fontSize: 12.5,
+                background: "#f0fdf4",
+                color: "#15803d",
+                borderColor: "#86efac",
+                fontWeight: 700,
+              }}
+              onClick={downloadSummaryExcel}
+            >
+              📥 엑셀 다운로드
+            </button>
+            <button
+              type="button"
+              className="btn secondary no-print"
+              style={{
+                padding: "5px 12px",
+                fontSize: 12.5,
+                background: "#eff6ff",
+                color: "#1d4ed8",
+                borderColor: "#93c5fd",
+                fontWeight: 700,
+              }}
+              onClick={() => window.print()}
+            >
+              🖨️ PDF / 인쇄
+            </button>
+          </div>
+        </div>
+
         <div
           style={{
             display: "grid",
