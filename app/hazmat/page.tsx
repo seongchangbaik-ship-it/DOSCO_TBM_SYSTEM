@@ -89,8 +89,8 @@ export default function HazmatInventoryPage() {
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [auditDate, setAuditDate] = useState<string>(() => getTodayYmd());
   const [auditPlant, setAuditPlant] = useState<string>("1공장 옥외저장소");
-  const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, string>>>({});
-  const [auditMemo, setAuditMemo] = useState<string>("");
+const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, string>>>({});
+  const [auditMemos, setAuditMemos] = useState<Record<string, string>>({});
   const [savingAudit, setSavingAudit] = useState(false);
 
   // [⚙️ 제품별 용량] 마스터 관리 모달 상태
@@ -468,7 +468,7 @@ export default function HazmatInventoryPage() {
     setAuditInputs(next);
   }
 
-  function openAuditModal() {
+function openAuditModal() {
     if (products.length === 0) {
       alert("먼저 [⚙️ 제품별 용량]에서 관리할 제품을 등록해 주세요.");
       return;
@@ -477,7 +477,10 @@ export default function HazmatInventoryPage() {
     setAuditDate(getTodayYmd());
     setAuditPlant("1공장 옥외저장소");
     initAllAuditInputs();
-    setAuditMemo("");
+    setAuditMemos({
+      "1공장 옥외저장소": "",
+      "2공장 옥외저장소": "",
+    });
     setShowAuditModal(true);
   }
 
@@ -582,8 +585,9 @@ export default function HazmatInventoryPage() {
       return;
     }
 
-    const logInserts = auditDiffList.map((d) => {
+const logInserts = auditDiffList.map((d) => {
       const baseNote = `장부 ${d.bookUnits}${d.product.container_unit} → 실사 ${d.actualUnits}${d.product.container_unit}`;
+      const plantMemo = (auditMemos[d.plantName] || "").trim();
       return {
         work_date: auditDate,
         plant_name: d.plantName,
@@ -597,7 +601,7 @@ export default function HazmatInventoryPage() {
         delta_liters: d.diffLiters,
         after_units: d.actualUnits,
         after_liters: d.actualLiters,
-        memo: auditMemo.trim() ? `${baseNote} (${auditMemo.trim()})` : baseNote,
+        memo: plantMemo ? `${baseNote} (${plantMemo})` : baseNote,
         actor_name: actor,
       };
     });
@@ -1840,13 +1844,18 @@ export default function HazmatInventoryPage() {
               </table>
             </div>
 
-            <div className="field" style={{ marginTop: 12 }}>
-              <label>실사 메모 / 특이사항 (선택)</label>
+<div className="field" style={{ marginTop: 12 }}>
+              <label>{auditPlant} 실사 메모 / 특이사항 (선택)</label>
               <input
                 className="input"
-                placeholder="예: 금주 금요일 정기 실사 확인, 1공장 미보고 출고분 반영"
-                value={auditMemo}
-                onChange={(e) => setAuditMemo(e.target.value)}
+                placeholder={`예: ${auditPlant.replace(" 옥외저장소", "")} 정기 실사 확인, 특이사항 등`}
+                value={auditMemos[auditPlant] ?? ""}
+                onChange={(e) =>
+                  setAuditMemos((prev) => ({
+                    ...prev,
+                    [auditPlant]: e.target.value,
+                  }))
+                }
               />
             </div>
 
