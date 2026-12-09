@@ -907,13 +907,13 @@ export default function HazmatInventoryPage() {
     await loadAll();
   }
 
-  // ==================== [📋 현장 실사 일괄 등록] ====================
+// ==================== [📋 현장 실사 일괄 등록] ====================
   function initAllAuditInputs() {
     const next: Record<string, Record<string, string>> = {};
     for (const pl of PLANTS) {
       const plantMap: Record<string, string> = {};
       for (const p of products) {
-        plantMap[p.id] = "0";
+        plantMap[p.id] = "";
       }
       next[pl] = plantMap;
     }
@@ -937,18 +937,31 @@ export default function HazmatInventoryPage() {
     setShowAuditModal(true);
   }
 
+  const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = (() => {
+    if (logs.length === 0) {
+      return {
+        "1공장 옥외저장소": getPlantUnitsMap("1공장 옥외저장소"),
+        "2공장 옥외저장소": getPlantUnitsMap("2공장 옥외저장소"),
+      };
+    }
+    const priorLogs = logs.filter((lg) => (lg.work_date || "") <= auditDate);
+    return simulateLedgerAndStocks(priorLogs, products).finalUnitsByPlant;
+  })();
+
   const auditProposedUnitsByPlant: Record<string, Record<string, number>> = (() => {
     const result: Record<string, Record<string, number>> = {};
     for (const pl of PLANTS) {
       const plantRaw = auditInputs[pl] || {};
+      const bookMap = bookUnitsByPlantAsOfAuditDate[pl] || {};
       const map: Record<string, number> = {};
       for (const p of products) {
         const raw = plantRaw[p.id];
         const num = Number(raw);
-        map[p.id] =
-          raw !== undefined && raw.trim() !== "" && !Number.isNaN(num) && num >= 0
-            ? roundNum(num)
-            : 0;
+        if (raw !== undefined && raw.trim() !== "" && !Number.isNaN(num) && num >= 0) {
+          map[p.id] = roundNum(num);
+        } else {
+          map[p.id] = bookMap[p.id] ?? 0;
+        }
       }
       result[pl] = map;
     }
@@ -961,24 +974,17 @@ export default function HazmatInventoryPage() {
       .map((r) => ({ ...r, plant: pl }))
   );
 
-const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = (() => {
-    if (logs.length === 0) {
-      return {
-        "1공장 옥외저장소": getPlantUnitsMap("1공장 옥외저장소"),
-        "2공장 옥외저장소": getPlantUnitsMap("2공장 옥외저장소"),
-      };
-    }
-    const priorLogs = logs.filter((lg) => (lg.work_date || "") <= auditDate);
-    return simulateLedgerAndStocks(priorLogs, products).finalUnitsByPlant;
-  })();
-
   const auditDiffList = PLANTS.flatMap((pl) => {
+    const plantRaw = auditInputs[pl] || {};
     const bookMap = bookUnitsByPlantAsOfAuditDate[pl] || {};
-    const actualMap = auditProposedUnitsByPlant[pl] || {};
     return products
+      .filter((p) => {
+        const raw = plantRaw[p.id];
+        return raw !== undefined && raw.trim() !== "" && !Number.isNaN(Number(raw));
+      })
       .map((p) => {
         const bookUnits = bookMap[p.id] ?? 0;
-        const actualUnits = actualMap[p.id] ?? 0;
+        const actualUnits = roundNum(Math.max(0, Number(plantRaw[p.id])));
         const diffUnits = roundNum(actualUnits - bookUnits);
         const unitL = Number(p.liters_per_unit) || 0;
         return {
@@ -1008,8 +1014,9 @@ const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = ((
       const plantRaw = auditInputs[pl] || {};
       for (const p of products) {
         const raw = plantRaw[p.id];
+        if (raw === undefined || raw.trim() === "") continue;
         const num = Number(raw);
-        if (raw === undefined || raw.trim() === "" || Number.isNaN(num) || num < 0) {
+        if (Number.isNaN(num) || num < 0) {
           alert(`[${pl} - ${p.product_name}]의 실사 수량을 0 이상의 숫자로 입력해 주세요.`);
           return;
         }
@@ -1026,7 +1033,7 @@ const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = ((
       return;
     }
     if (auditDiffList.length === 0) {
-      alert("1·2공장 모두 현재 재고수량과 차이가 있는 품목이 없습니다.");
+      alert("입력된 실사 수량이 없거나 현재 재고수량과 차이가 있는 품목이 없습니다.");
       return;
     }
 
@@ -3601,16 +3608,21 @@ const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = ((
                 </thead>
                 <tbody>
 {products.map((p) => {
+                    const rawStr = auditInputs[auditPlant]?.[p.id] ?? "";
+                    const hasInput =
+                      rawStr.trim() !== "" && !Number.isNaN(Number(rawStr));
                     const bookU =
                       bookUnitsByPlantAsOfAuditDate[auditPlant]?.[p.id] ?? 0;
-                    const actualU = auditProposedUnitsByPlant[auditPlant]?.[p.id] ?? 0;
-                    const diffU = roundNum(actualU - bookU);
+                    const actualU = hasInput
+                      ? roundNum(Math.max(0, Number(rawStr)))
+                      : bookU;
+                    const diffU = hasInput ? roundNum(actualU - bookU) : 0;
                     const diffL = roundNum(diffU * (Number(p.liters_per_unit) || 0));
                     return (
                       <tr
                         key={p.id}
                         style={{
-                          background: diffU !== 0 ? "#fffbeb" : undefined,
+                          background: hasInput && diffU !== 0 ? "#fffbeb" : undefined,
                         }}
                       >
                         <td style={{ fontSize: 12.5 }}>{p.hazard_class}</td>
@@ -3637,14 +3649,14 @@ const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = ((
                               step="any"
                               min="0"
                               className="input"
+                              placeholder="-"
                               style={{
                                 width: 76,
                                 textAlign: "right",
                                 padding: "5px 8px",
                                 fontWeight: 700,
                               }}
-                              value={auditInputs[auditPlant]?.[p.id] ?? "0"}
-                              onFocus={(e) => e.target.select()}
+                              value={rawStr}
                               onChange={(e) =>
                                 setAuditInputs((prev) => ({
                                   ...prev,
@@ -3662,15 +3674,18 @@ const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = ((
                           style={{
                             textAlign: "right",
                             fontWeight: 700,
-                            color:
-                              diffU > 0
-                                ? "#15803d"
-                                : diffU < 0
-                                ? "#dc2626"
-                                : "#94a3b8",
+                            color: !hasInput
+                              ? "#94a3b8"
+                              : diffU > 0
+                              ? "#15803d"
+                              : diffU < 0
+                              ? "#dc2626"
+                              : "#94a3b8",
                           }}
                         >
-                          {diffU === 0
+                          {!hasInput
+                            ? "-"
+                            : diffU === 0
                             ? "일치"
                             : `${diffU > 0 ? `+${diffU}` : diffU}${p.container_unit} (${
                                 diffL > 0
