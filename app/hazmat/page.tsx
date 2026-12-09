@@ -130,6 +130,133 @@ function roundNum(n: number) {
   return Math.round(n * 1000) / 1000;
 }
 
+function updateAuditMemoText(
+  rawMemo: string | null | undefined,
+  bookUnits: number,
+  actualUnits: number,
+  unit: string
+): string {
+  const text = (rawMemo || "").trim();
+  const baseNote = `장부 ${bookUnits}${unit} → 실사 ${actualUnits}${unit}`;
+  if (!text) return baseNote;
+  const match = text.match(/^장부\s+[-0-9.]+\S*\s*→\s*실사\s+[-0-9.]+\S*(.*)$/);
+  if (match) {
+    return `${baseNote}${match[1]}`;
+  }
+  return `${baseNote} (${text})`;
+}
+
+function simulateLedgerAndStocks(
+  candidateLogs: HazmatLog[],
+  productList: HazmatProduct[]
+) {
+  const resolveProduct = (lg: HazmatLog) =>
+    productList.find((p) => p.id === lg.product_id) ||
+    productList.find((p) => p.product_name === lg.product_name) ||
+    null;
+
+  const sorted = candidateLogs.slice().sort((a, b) => {
+    const dCmp = (a.work_date || "").localeCompare(b.work_date || "");
+    if (dCmp !== 0) return dCmp;
+    const cCmp = (a.created_at || "").localeCompare(b.created_at || "");
+    if (cCmp !== 0) return cCmp;
+    return (a.id || "").localeCompare(b.id || "");
+  });
+
+  const runningByKey = new Map<string, number>();
+  const beforeUnitsByLogId = new Map<string, number>();
+  const recalculatedById = new Map<string, HazmatLog>();
+  const changedExistingLogs: HazmatLog[] = [];
+
+  for (const lg of sorted) {
+    const prod = resolveProduct(lg);
+    const unitL = prod
+      ? Number(prod.liters_per_unit) || 0
+      : Number(lg.liters_per_unit) || 0;
+    const unitName = prod ? prod.container_unit : lg.container_unit;
+    const key = `${lg.plant_name}::${prod ? prod.id : lg.product_name}`;
+    const prevUnits = runningByKey.get(key) ?? 0;
+
+    beforeUnitsByLogId.set(lg.id, prevUnits);
+
+    if (lg.change_type === "입고" || lg.change_type === "출고") {
+      const deltaU = roundNum(Number(lg.delta_units) || 0);
+      const deltaL = roundNum(deltaU * unitL);
+      const afterU = roundNum(Math.max(0, prevUnits + deltaU));
+      const afterL = roundNum(afterU * unitL);
+
+      runningByKey.set(key, afterU);
+
+      const nextLog: HazmatLog = {
+        ...lg,
+        delta_units: deltaU,
+        delta_liters: deltaL,
+        after_units: afterU,
+        after_liters: afterL,
+      };
+      recalculatedById.set(lg.id, nextLog);
+
+      if (
+        !lg.id.startsWith("__new_") &&
+        (roundNum(Number(lg.delta_liters) || 0) !== deltaL ||
+          roundNum(Number(lg.after_units) || 0) !== afterU ||
+          roundNum(Number(lg.after_liters) || 0) !== afterL)
+      ) {
+        changedExistingLogs.push(nextLog);
+      }
+    } else {
+      const actualU = roundNum(Math.max(0, Number(lg.after_units) || 0));
+      const actualL = roundNum(actualU * unitL);
+      const diffU = roundNum(actualU - prevUnits);
+      const diffL = roundNum(diffU * unitL);
+      const nextMemo = updateAuditMemoText(lg.memo, prevUnits, actualU, unitName);
+
+      runningByKey.set(key, actualU);
+
+      const nextLog: HazmatLog = {
+        ...lg,
+        delta_units: diffU,
+        delta_liters: diffL,
+        after_units: actualU,
+        after_liters: actualL,
+        memo: nextMemo,
+      };
+      recalculatedById.set(lg.id, nextLog);
+
+      if (
+        !lg.id.startsWith("__new_") &&
+        (roundNum(Number(lg.delta_units) || 0) !== diffU ||
+          roundNum(Number(lg.delta_liters) || 0) !== diffL ||
+          roundNum(Number(lg.after_units) || 0) !== actualU ||
+          roundNum(Number(lg.after_liters) || 0) !== actualL ||
+          (lg.memo || "") !== nextMemo)
+      ) {
+        changedExistingLogs.push(nextLog);
+      }
+    }
+  }
+
+  const finalUnitsByPlant: Record<string, Record<string, number>> = {
+    "1공장 옥외저장소": {},
+    "2공장 옥외저장소": {},
+  };
+
+  for (const pl of PLANTS) {
+    for (const p of productList) {
+      finalUnitsByPlant[pl][p.id] = roundNum(
+        Math.max(0, runningByKey.get(`${pl}::${p.id}`) ?? 0)
+      );
+    }
+  }
+
+  return {
+    beforeUnitsByLogId,
+    recalculatedById,
+    changedExistingLogs,
+    finalUnitsByPlant,
+  };
+}
+
 export default function HazmatInventoryPage() {
   const [products, setProducts] = useState<HazmatProduct[]>([]);
   const [stocks, setStocks] = useState<HazmatStock[]>([]);
@@ -577,144 +704,215 @@ if (txUnits.trim() === "" || Number.isNaN(inputUnitsNum) || inputUnitsNum <= 0) 
       alert("담당자 성명을 입력해 주세요.");
       return;
     }
-    if (txType === "출고" && inputUnitsNum > prevUnitsNum) {
-      alert(
-        `현재 보유 수량(${prevUnitsNum}${selectedTxProduct.container_unit})보다 많은 수량을 출고할 수 없습니다.`
-      );
-      return;
-    }
-    if (txLimitExceeded && txLimitExceeded.limit !== null) {
-      alert(
-        `허가량 한도 초과입니다!\n` +
-          `${txPlant} [${txLimitExceeded.label}] 허가량: ${txLimitExceeded.limit.toLocaleString()}L\n` +
-          `입고 후 예상 보관량: ${txLimitExceeded.stored.toLocaleString()}L`
-      );
-      return;
-    }
-    if (transferDestLimitExceeded && transferDestLimitExceeded.limit !== null) {
-      alert(
-        `이동 대상 저장소 허가량 한도 초과입니다!\n` +
-          `${resolvedTxDest} [${transferDestLimitExceeded.label}] 허가량: ${transferDestLimitExceeded.limit.toLocaleString()}L\n` +
-          `이동 후 예상 보관량: ${transferDestLimitExceeded.stored.toLocaleString()}L`
-      );
+const resolvedEditInOutActor =
+      editLogActorSelect === "직접입력"
+        ? editLogActorCustom.trim()
+        : editLogActorSelect;
+
+    if (isInOut && !resolvedEditInOutActor) {
+      alert("담당자 성명을 입력해 주세요.");
       return;
     }
 
-    const deltaUnits = txType === "입고" ? validUnitsNum : -validUnitsNum;
-    const deltaLiters = txType === "입고" ? calcDeltaLiters : -calcDeltaLiters;
-    const hazmatMgr = fixedTxHazmatManager;
-    const inOutMgr = resolvedTxManager;
+    const actor = isInOut
+      ? resolvedEditInOutActor
+      : editLogActorName.trim() || managerLabel || "담당자";
 
-    setSavingTx(true);
-    const nowIso = new Date().toISOString();
-
-    // 1) 선택된 저장소(txPlant) 재고 반영
-    const { error: stockErr } = await supabase.from("hazmat_stocks").upsert(
-      {
-        plant_name: txPlant,
-        product_id: selectedTxProduct.id,
-        unit_count: previewAfterUnits,
-        total_liters: previewAfterLiters,
-        updated_by: inOutMgr,
-        updated_at: nowIso,
-      },
-      { onConflict: "plant_name,product_id" }
-    );
-
-    if (stockErr) {
-      setSavingTx(false);
-      alert("재고 반영 실패: " + stockErr.message);
-      return;
-    }
-
-    const storedMemo = formatTxMemo({
-      destination: txType === "출고" ? resolvedTxDest : "",
-      hazmatManager: hazmatMgr,
-      memo: txMemo,
-    });
-
-    const { error: logErr } = await supabase.from("hazmat_logs").insert({
-      work_date: txDate,
-      plant_name: txPlant,
-      product_id: selectedTxProduct.id,
-      product_name: selectedTxProduct.product_name,
-      hazard_class: selectedTxProduct.hazard_class,
-      container_unit: selectedTxProduct.container_unit,
-      liters_per_unit: unitLiters,
-      change_type: txType,
-      delta_units: deltaUnits,
-      delta_liters: deltaLiters,
-      after_units: previewAfterUnits,
-      after_liters: previewAfterLiters,
-      memo: storedMemo,
-      actor_name: inOutMgr,
-    });
-
-    if (logErr) {
-      setSavingTx(false);
-      alert("이력 저장 실패: " + logErr.message);
-      return;
-    }
-
-    // 2) 반대편 옥외저장소로 이동 출고한 경우 도착 저장소에도 자동 입고 처리
-    if (isInterPlantTransfer) {
-      const destCurStock = stocks.find(
-        (s) => s.plant_name === resolvedTxDest && s.product_id === selectedTxProduct.id
+    // 실사 내역 수정 시 수정 시점 직전 장부 수량을 기준으로 실사 확정 수량 계산
+    let targetAfterUnits = Number(editingLog.after_units) || 0;
+    if (!isInOut) {
+      const probeLogs = logs.map((lg) =>
+        lg.id === editingLog.id
+          ? {
+              ...lg,
+              work_date: editLogDate,
+              plant_name: editLogPlant,
+              product_id: newProd.id,
+              product_name: newProd.product_name,
+              change_type: "입고",
+              delta_units: 0,
+            }
+          : lg
       );
-      const destPrevUnits = Number(destCurStock?.unit_count) || 0;
-      const destPrevLiters = Number(destCurStock?.total_liters) || 0;
-      const destAfterUnits = roundNum(destPrevUnits + validUnitsNum);
-      const destAfterLiters = roundNum(destPrevLiters + calcDeltaLiters);
-
-      const { error: destStockErr } = await supabase.from("hazmat_stocks").upsert(
-        {
-          plant_name: resolvedTxDest,
-          product_id: selectedTxProduct.id,
-          unit_count: destAfterUnits,
-          total_liters: destAfterLiters,
-          updated_by: inOutMgr,
-          updated_at: nowIso,
-        },
-        { onConflict: "plant_name,product_id" }
-      );
-
-      if (destStockErr) {
-        setSavingTx(false);
-        alert("이동 대상 저장소 재고 반영 실패: " + destStockErr.message);
+      const probeSim = simulateLedgerAndStocks(probeLogs, products);
+      const bookBefore = probeSim.beforeUnitsByLogId.get(editingLog.id) ?? 0;
+      targetAfterUnits = roundNum(bookBefore + newDeltaUnits);
+      if (targetAfterUnits < 0) {
+        alert(
+          `수정 후 실사 확정 수량이 0보다 작아집니다(${targetAfterUnits}${newProd.container_unit}). 차이 수량을 확인해 주세요.`
+        );
         return;
       }
-
-      const transferBaseMemo = txMemo.trim()
-        ? `${txPlant}에서 이동입고 (${txMemo.trim()})`
-        : `${txPlant}에서 이동입고`;
-
-const destHazmatMgr =
-        resolvedTxDest === "1공장 옥외저장소" ? "박일동" : "백승창";
-
-      const transferInMemo = formatTxMemo({
-        hazmatManager: destHazmatMgr,
-        memo: transferBaseMemo,
-      });
-
-      await supabase.from("hazmat_logs").insert({
-        work_date: txDate,
-        plant_name: resolvedTxDest,
-        product_id: selectedTxProduct.id,
-        product_name: selectedTxProduct.product_name,
-        hazard_class: selectedTxProduct.hazard_class,
-        container_unit: selectedTxProduct.container_unit,
-        liters_per_unit: unitLiters,
-        change_type: "입고",
-        delta_units: validUnitsNum,
-        delta_liters: calcDeltaLiters,
-        after_units: destAfterUnits,
-        after_liters: destAfterLiters,
-        memo: transferInMemo,
-        actor_name: inOutMgr,
-      });
     }
 
-    setSavingTx(false);
+    const updatedMemo = isInOut
+      ? formatTxMemo({
+          destination: editLogType === "출고" ? resolvedEditDest : "",
+          hazmatManager: editLogHazmatManager.trim(),
+          memo: editLogMemo,
+        })
+      : editLogMemo.trim();
+
+    const simulatedLogs = logs.map((lg) =>
+      lg.id === editingLog.id
+        ? {
+            ...lg,
+            work_date: editLogDate,
+            plant_name: editLogPlant,
+            product_id: newProd.id,
+            product_name: newProd.product_name,
+            hazard_class: newProd.hazard_class,
+            container_unit: newProd.container_unit,
+            liters_per_unit: newUnitL,
+            change_type: editLogType,
+            delta_units: newDeltaUnits,
+            delta_liters: newDeltaLiters,
+            after_units: targetAfterUnits,
+            after_liters: roundNum(targetAfterUnits * newUnitL),
+            memo: updatedMemo,
+            actor_name: actor,
+          }
+        : lg
+    );
+
+    const sim = simulateLedgerAndStocks(simulatedLogs, products);
+    const recalcEdited = sim.recalculatedById.get(editingLog.id)!;
+
+    if (editLogType === "출고") {
+      const availBefore = sim.beforeUnitsByLogId.get(editingLog.id) ?? 0;
+      if (Math.abs(newDeltaUnits) > availBefore) {
+        alert(
+          `해당 일자(${editLogDate}) 기준 보유 수량(${availBefore}${newProd.container_unit})보다 많은 수량을 출고할 수 없습니다.`
+        );
+        return;
+      }
+    }
+
+    for (const pl of PLANTS) {
+      const exceeded = calcPlantRowsFromUnits(
+        pl,
+        sim.finalUnitsByPlant[pl] || {}
+      ).find((r) => r.limit !== null && r.stored > r.limit);
+      if (exceeded && exceeded.limit !== null) {
+        alert(
+          `허가량 한도 초과입니다!\n${pl} [${exceeded.label}] 허가량: ${exceeded.limit.toLocaleString()}L (수정 후 예상: ${exceeded.stored.toLocaleString()}L)`
+        );
+        return;
+      }
+    }
+
+    setSavingLogEdit(true);
+
+    const { error: logErr } = await supabase
+      .from("hazmat_logs")
+      .update({
+        work_date: editLogDate,
+        plant_name: editLogPlant,
+        product_id: newProd.id,
+        product_name: newProd.product_name,
+        hazard_class: newProd.hazard_class,
+        container_unit: newProd.container_unit,
+        liters_per_unit: newUnitL,
+        change_type: editLogType,
+        delta_units: recalcEdited.delta_units,
+        delta_liters: recalcEdited.delta_liters,
+        after_units: recalcEdited.after_units,
+        after_liters: recalcEdited.after_liters,
+        memo: recalcEdited.memo,
+        actor_name: actor,
+      })
+      .eq("id", editingLog.id);
+
+    if (logErr) {
+      setSavingLogEdit(false);
+      alert("이력 수정 저장 실패: " + logErr.message);
+      return;
+    }
+
+    const syncErr = await syncStocksFromLogs(simulatedLogs, actor);
+    setSavingLogEdit(false);
+
+    if (syncErr) {
+      alert("재고 재계산 반영 실패: " + syncErr);
+      return;
+    }
+
+    const finalNewUnits = sim.finalUnitsByPlant[editLogPlant]?.[newProd.id] ?? 0;
+    const finalNewLiters = roundNum(finalNewUnits * newUnitL);
+
+    setEditingLog(null);
+    setMsg(
+      `내역이 수정되었으며 [${editLogPlant}] ${newProd.product_name} 현재 재고(${finalNewUnits}${newProd.container_unit} / ${finalNewLiters.toLocaleString()}L) 및 실사 차이가 자동 재계산되었습니다.`
+    );
+    await loadAll();
+  }
+
+  async function syncStocksFromLogs(
+    targetLogs: HazmatLog[],
+    actorName?: string
+  ): Promise<string | null> {
+    const nowIso = new Date().toISOString();
+    const actor = actorName || managerLabel || "담당자";
+
+    const validProdIds = new Set(products.map((p) => p.id));
+    const orphanStockIds = stocks
+      .filter((s) => !validProdIds.has(s.product_id))
+      .map((s) => s.id);
+    if (orphanStockIds.length > 0) {
+      await supabase.from("hazmat_stocks").delete().in("id", orphanStockIds);
+    }
+
+    const sim = simulateLedgerAndStocks(targetLogs, products);
+
+    for (const chLog of sim.changedExistingLogs) {
+      await supabase
+        .from("hazmat_logs")
+        .update({
+          delta_units: chLog.delta_units,
+          delta_liters: chLog.delta_liters,
+          after_units: chLog.after_units,
+          after_liters: chLog.after_liters,
+          memo: chLog.memo,
+        })
+        .eq("id", chLog.id);
+    }
+
+    const upserts: {
+      plant_name: string;
+      product_id: string;
+      unit_count: number;
+      total_liters: number;
+      updated_by: string;
+      updated_at: string;
+    }[] = [];
+
+    for (const pl of PLANTS) {
+      for (const p of products) {
+        const finalUnits = sim.finalUnitsByPlant[pl]?.[p.id] ?? 0;
+        const finalLiters = roundNum(
+          finalUnits * (Number(p.liters_per_unit) || 0)
+        );
+
+        upserts.push({
+          plant_name: pl,
+          product_id: p.id,
+          unit_count: finalUnits,
+          total_liters: finalLiters,
+          updated_by: actor,
+          updated_at: nowIso,
+        });
+      }
+    }
+
+    if (upserts.length > 0) {
+      const { error } = await supabase
+        .from("hazmat_stocks")
+        .upsert(upserts, { onConflict: "plant_name,product_id" });
+      if (error) return error.message;
+    }
+
+    return null;
+  }
     setShowTxModal(false);
 
     if (isInterPlantTransfer) {
@@ -2929,7 +3127,7 @@ function downloadSummaryExcel() {
               </button>
             </div>
 
-            <div className="formgrid">
+<div className="formgrid">
               <div className="field">
                 <label>일자</label>
                 <input
@@ -2938,6 +3136,9 @@ function downloadSummaryExcel() {
                   value={txDate}
                   onChange={(e) => setTxDate(e.target.value)}
                 />
+                <small className="muted" style={{ display: "block", marginTop: 4, fontSize: 11.5 }}>
+                  ※ 실사 이전 내역은 실제 입·출고일로 입력 시 실사 차이가 자동 재계산됩니다.
+                </small>
               </div>
 
               <div className="field">
