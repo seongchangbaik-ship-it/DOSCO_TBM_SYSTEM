@@ -961,8 +961,19 @@ export default function HazmatInventoryPage() {
       .map((r) => ({ ...r, plant: pl }))
   );
 
+const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = (() => {
+    if (logs.length === 0) {
+      return {
+        "1공장 옥외저장소": getPlantUnitsMap("1공장 옥외저장소"),
+        "2공장 옥외저장소": getPlantUnitsMap("2공장 옥외저장소"),
+      };
+    }
+    const priorLogs = logs.filter((lg) => (lg.work_date || "") <= auditDate);
+    return simulateLedgerAndStocks(priorLogs, products).finalUnitsByPlant;
+  })();
+
   const auditDiffList = PLANTS.flatMap((pl) => {
-    const bookMap = getPlantUnitsMap(pl);
+    const bookMap = bookUnitsByPlantAsOfAuditDate[pl] || {};
     const actualMap = auditProposedUnitsByPlant[pl] || {};
     return products
       .map((p) => {
@@ -3589,8 +3600,9 @@ export default function HazmatInventoryPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {products.map((p) => {
-                    const bookU = getPlantUnitsMap(auditPlant)[p.id] ?? 0;
+{products.map((p) => {
+                    const bookU =
+                      bookUnitsByPlantAsOfAuditDate[auditPlant]?.[p.id] ?? 0;
                     const actualU = auditProposedUnitsByPlant[auditPlant]?.[p.id] ?? 0;
                     const diffU = roundNum(actualU - bookU);
                     const diffL = roundNum(diffU * (Number(p.liters_per_unit) || 0));
