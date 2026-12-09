@@ -282,6 +282,11 @@ export default function HazmatInventoryPage() {
   // 일자별 재고 현황(실사) 접기/펼치기 상태 (기본 모두 접힘)
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
 
+// 입출고 현황 기간(시작일~종료일) 및 제품명 검색 필터
+  const [inOutStartDate, setInOutStartDate] = useState<string>("");
+  const [inOutEndDate, setInOutEndDate] = useState<string>("");
+  const [inOutFilterProductId, setInOutFilterProductId] = useState<string>("");
+
   // 일괄 삭제용 체크박스 선택 상태
   const [selectedInOutIds, setSelectedInOutIds] = useState<string[]>([]);
   const [selectedAuditIds, setSelectedAuditIds] = useState<string[]>([]);
@@ -1762,10 +1767,29 @@ const auditDiffList = PLANTS.flatMap((pl) => {
     })
     .filter((row) => showZeroErpRows || row.totalUnits > 0);
 
-  // 1) 입출고 현황 목록 (전체 표 형태)
-  const inOutLogs = logs.filter(
+// 1) 입출고 현황 목록 (기간 + 제품명 복합 필터 적용)
+  const allInOutLogs = logs.filter(
     (lg) => lg.change_type === "입고" || lg.change_type === "출고"
   );
+  const selectedFilterProd =
+    products.find((p) => p.id === inOutFilterProductId) || null;
+  const hasInOutFilter = Boolean(
+    inOutStartDate || inOutEndDate || inOutFilterProductId
+  );
+
+  const inOutLogs = allInOutLogs.filter((lg) => {
+    const d = lg.work_date || "";
+    if (inOutStartDate && d < inOutStartDate) return false;
+    if (inOutEndDate && d > inOutEndDate) return false;
+    if (inOutFilterProductId) {
+      const matchById = lg.product_id === inOutFilterProductId;
+      const matchByName =
+        !!selectedFilterProd && lg.product_name === selectedFilterProd.product_name;
+      if (!matchById && !matchByName) return false;
+    }
+    return true;
+  });
+
   const validInOutIds = selectedInOutIds.filter((id) =>
     inOutLogs.some((lg) => lg.id === id)
   );
@@ -1874,7 +1898,13 @@ const auditDiffList = PLANTS.flatMap((pl) => {
           lg.actor_name || "",
         ];
       }),
-      `옥외저장소_위험물_입출고현황_${getTodayYmd()}.csv`
+`옥외저장소_위험물_입출고현황${
+        selectedFilterProd ? `_${selectedFilterProd.product_name}` : ""
+      }_${
+        inOutStartDate || inOutEndDate
+          ? `${inOutStartDate || "처음"}_${inOutEndDate || "현재"}`
+          : getTodayYmd()
+      }.csv`
     );
   }
 
@@ -2609,9 +2639,147 @@ const auditDiffList = PLANTS.flatMap((pl) => {
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+<div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                <select
+                  className="input"
+                  aria-label="입출고 제품명 검색"
+                  style={{
+                    padding: "4px 8px",
+                    fontSize: 12.5,
+                    height: 31,
+                    minWidth: 165,
+                    maxWidth: 220,
+                  }}
+                  value={inOutFilterProductId}
+                  onChange={(e) => {
+                    setInOutFilterProductId(e.target.value);
+                    setSelectedInOutIds([]);
+                  }}
+                >
+                  <option value="">전체 제품</option>
+                  {HAZARD_CLASSES.map((hc) => {
+                    const group = products.filter((p) => p.hazard_class === hc);
+                    if (group.length === 0) return null;
+                    return (
+                      <optgroup key={hc} label={`■ ${hc}`}>
+                        {group.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.product_name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
+                </select>
+
+                <input
+                  type="date"
+                  className="input"
+                  aria-label="입출고 조회 시작일"
+                  style={{
+                    padding: "4px 8px",
+                    fontSize: 12.5,
+                    height: 31,
+                    width: 136,
+                  }}
+                  value={inOutStartDate}
+                  onChange={(e) => {
+                    const nextStart = e.target.value;
+                    setInOutStartDate(nextStart);
+                    if (inOutEndDate && nextStart && nextStart > inOutEndDate) {
+                      setInOutEndDate(nextStart);
+                    }
+                    setSelectedInOutIds([]);
+                  }}
+                />
+                <span className="muted" style={{ fontSize: 12.5, fontWeight: 700 }}>
+                  ~
+                </span>
+                <input
+                  type="date"
+                  className="input"
+                  aria-label="입출고 조회 종료일"
+                  style={{
+                    padding: "4px 8px",
+                    fontSize: 12.5,
+                    height: 31,
+                    width: 136,
+                  }}
+                  value={inOutEndDate}
+                  onChange={(e) => {
+                    const nextEnd = e.target.value;
+                    setInOutEndDate(nextEnd);
+                    if (inOutStartDate && nextEnd && nextEnd < inOutStartDate) {
+                      setInOutStartDate(nextEnd);
+                    }
+                    setSelectedInOutIds([]);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ padding: "5px 9px", fontSize: 12 }}
+                  onClick={() => {
+                    const today = getTodayYmd();
+                    setInOutStartDate(today);
+                    setInOutEndDate(today);
+                    setSelectedInOutIds([]);
+                  }}
+                >
+                  오늘
+                </button>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ padding: "5px 9px", fontSize: 12 }}
+                  onClick={() => {
+                    const end = getTodayYmd();
+                    const d = new Date();
+                    d.setDate(d.getDate() - 7);
+                    const pad = (n: number) => String(n).padStart(2, "0");
+                    const start = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+                    setInOutStartDate(start);
+                    setInOutEndDate(end);
+                    setSelectedInOutIds([]);
+                  }}
+                >
+                  최근 7일
+                </button>
+                {hasInOutFilter && (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{
+                      padding: "5px 9px",
+                      fontSize: 12,
+                      background: "#eff6ff",
+                      color: "#1d4ed8",
+                      borderColor: "#93c5fd",
+                      fontWeight: 700,
+                    }}
+                    onClick={() => {
+                      setInOutStartDate("");
+                      setInOutEndDate("");
+                      setInOutFilterProductId("");
+                      setSelectedInOutIds([]);
+                    }}
+                  >
+                    전체 보기
+                  </button>
+                )}
+              </div>
+
               <span className="muted" style={{ fontSize: 12.5 }}>
-                총 <b>{inOutLogs.length}</b>건
+                {hasInOutFilter ? (
+                  <>
+                    검색 <b>{inOutLogs.length}</b>건 (전체 {allInOutLogs.length}건)
+                  </>
+                ) : (
+                  <>
+                    총 <b>{inOutLogs.length}</b>건
+                  </>
+                )}
               </span>
               <button
                 type="button"
@@ -2649,8 +2817,12 @@ const auditDiffList = PLANTS.flatMap((pl) => {
             </div>
           </div>
 
-          {inOutLogs.length === 0 ? (
-            <div className="empty">기록된 입·출고 내역이 없습니다.</div>
+{inOutLogs.length === 0 ? (
+            <div className="empty">
+              {hasInOutFilter
+                ? "선택한 조건(제품·기간)에 해당하는 입·출고 내역이 없습니다."
+                : "기록된 입·출고 내역이 없습니다."}
+            </div>
           ) : (
             <div className="tablewrap">
               <table>
