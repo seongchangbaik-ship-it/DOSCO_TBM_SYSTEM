@@ -152,6 +152,11 @@ export default function HazmatInventoryPage() {
   // 일자별 재고 현황(실사) 접기/펼치기 상태
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
 
+  // 일괄 삭제용 체크박스 선택 상태
+  const [selectedInOutIds, setSelectedInOutIds] = useState<string[]>([]);
+  const [selectedAuditIds, setSelectedAuditIds] = useState<string[]>([]);
+  const [deletingBulk, setDeletingBulk] = useState(false);
+
   // [+ 입·출고 등록] 모달 상태
   const [showTxModal, setShowTxModal] = useState(false);
   const [txDate, setTxDate] = useState<string>(() => getTodayYmd());
@@ -359,6 +364,8 @@ export default function HazmatInventoryPage() {
     setProducts([]);
     setStocks([]);
     setLogs([]);
+    setSelectedInOutIds([]);
+    setSelectedAuditIds([]);
     setMsg("");
   }
 
@@ -917,7 +924,7 @@ export default function HazmatInventoryPage() {
     await loadAll();
   }
 
-  // ==================== [입출고 / 실사 이력 수정 · 삭제] ====================
+  // ==================== [입출고 / 실사 이력 수정 · 체크항목 일괄 삭제] ====================
   function openEditLogModal(lg: HazmatLog) {
     setEditingLog(lg);
     setEditLogDate(lg.work_date || getTodayYmd());
@@ -1134,47 +1141,88 @@ export default function HazmatInventoryPage() {
     await loadAll();
   }
 
-  async function handleDeleteLog(lg: HazmatLog) {
-    const signU =
-      lg.delta_units > 0
-        ? `+${lg.delta_units}${lg.container_unit}`
-        : `${lg.delta_units}${lg.container_unit}`;
+  async function handleBulkDeleteLogs(
+    targetIds: string[],
+    sectionLabel: "입출고 현황" | "일자별 재고 현황"
+  ) {
+    if (targetIds.length === 0 || deletingBulk) return;
+
+    const targetLogs = logs.filter((lg) => targetIds.includes(lg.id));
+    if (targetLogs.length === 0) return;
 
     if (
       !window.confirm(
-        `[${lg.work_date} / ${lg.plant_name}] ${lg.product_name} (${lg.change_type} ${signU}) 내역을 삭제하시겠습니까?\n\n※ 삭제 시 해당 변동량만큼 현재 보유 재고도 자동으로 원복됩니다.`
+        `선택한 ${sectionLabel} ${targetLogs.length}건을 일괄 삭제하시겠습니까?\n\n※ 삭제 시 각 항목의 변동량만큼 현재 보유 재고도 자동으로 원복됩니다.`
       )
     ) {
       return;
     }
 
-    const matchedProd =
-      products.find((p) => p.id === lg.product_id) ||
-      products.find((p) => p.product_name === lg.product_name);
+    setDeletingBulk(true);
 
-    if (matchedProd) {
-      const curUnits = getPlantUnitsMap(lg.plant_name)[matchedProd.id] ?? 0;
-      const rolledBackUnits = roundNum(
-        Math.max(0, curUnits - (Number(lg.delta_units) || 0))
-      );
-      const rolledBackLiters = roundNum(
-        rolledBackUnits * (Number(matchedProd.liters_per_unit) || 0)
-      );
+    // 공장·제품별 현재 재고에서 삭제 대상 항목들의 변동량 누적 차감(원복)
+    const stockMap = new Map<
+      string,
+      { plant_name: string; product_id: string; unit_count: number; liters_per_unit: number }
+    >();
 
-      const { error: stockErr } = await supabase.from("hazmat_stocks").upsert(
-        {
-          plant_name: lg.plant_name,
-          product_id: matchedProd.id,
-          unit_count: rolledBackUnits,
-          total_liters: rolledBackLiters,
-          updated_by: managerLabel || "담당자",
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "plant_name,product_id" }
+    for (const st of stocks) {
+      const prod = products.find((p) => p.id === st.product_id);
+      stockMap.set(`${st.plant_name}::${st.product_id}`, {
+        plant_name: st.plant_name,
+        product_id: st.product_id,
+        unit_count: Number(st.unit_count) || 0,
+        liters_per_unit: Number(prod?.liters_per_unit) || 0,
+      });
+    }
+
+    const touchedKeys = new Set<string>();
+
+    for (const lg of targetLogs) {
+      const matchedProd =
+        products.find((p) => p.id === lg.product_id) ||
+        products.find((p) => p.product_name === lg.product_name);
+
+      if (!matchedProd) continue;
+
+      const key = `${lg.plant_name}::${matchedProd.id}`;
+      const existing = stockMap.get(key) || {
+        plant_name: lg.plant_name,
+        product_id: matchedProd.id,
+        unit_count: 0,
+        liters_per_unit: Number(matchedProd.liters_per_unit) || 0,
+      };
+
+      existing.unit_count = roundNum(
+        Math.max(0, existing.unit_count - (Number(lg.delta_units) || 0))
       );
+      existing.liters_per_unit = Number(matchedProd.liters_per_unit) || existing.liters_per_unit;
+      stockMap.set(key, existing);
+      touchedKeys.add(key);
+    }
+
+    if (touchedKeys.size > 0) {
+      const nowIso = new Date().toISOString();
+      const actor = managerLabel || "담당자";
+      const upserts = Array.from(touchedKeys).map((k) => {
+        const item = stockMap.get(k)!;
+        return {
+          plant_name: item.plant_name,
+          product_id: item.product_id,
+          unit_count: item.unit_count,
+          total_liters: roundNum(item.unit_count * item.liters_per_unit),
+          updated_by: actor,
+          updated_at: nowIso,
+        };
+      });
+
+      const { error: stockErr } = await supabase
+        .from("hazmat_stocks")
+        .upsert(upserts, { onConflict: "plant_name,product_id" });
 
       if (stockErr) {
-        alert("재고 원복 실패: " + stockErr.message);
+        setDeletingBulk(false);
+        alert("재고 일괄 원복 실패: " + stockErr.message);
         return;
       }
     }
@@ -1182,15 +1230,23 @@ export default function HazmatInventoryPage() {
     const { error: delErr } = await supabase
       .from("hazmat_logs")
       .delete()
-      .eq("id", lg.id);
+      .in("id", targetIds);
+
+    setDeletingBulk(false);
 
     if (delErr) {
-      alert("내역 삭제 실패: " + delErr.message);
+      alert("선택 항목 일괄 삭제 실패: " + delErr.message);
       return;
     }
 
+    if (sectionLabel === "입출고 현황") {
+      setSelectedInOutIds((prev) => prev.filter((id) => !targetIds.includes(id)));
+    } else {
+      setSelectedAuditIds((prev) => prev.filter((id) => !targetIds.includes(id)));
+    }
+
     setMsg(
-      `[${lg.plant_name}] ${lg.product_name} (${lg.change_type}) 내역이 삭제되고 현재 재고가 자동 원복되었습니다.`
+      `${sectionLabel} ${targetLogs.length}건이 일괄 삭제되었으며 현재 보유 재고가 자동 원복되었습니다.`
     );
     await loadAll();
   }
@@ -1438,6 +1494,25 @@ export default function HazmatInventoryPage() {
   const inOutLogs = logs.filter(
     (lg) => lg.change_type === "입고" || lg.change_type === "출고"
   );
+  const validInOutIds = selectedInOutIds.filter((id) =>
+    inOutLogs.some((lg) => lg.id === id)
+  );
+  const allInOutSelected =
+    inOutLogs.length > 0 && validInOutIds.length === inOutLogs.length;
+
+  function toggleSelectAllInOut() {
+    if (allInOutSelected) {
+      setSelectedInOutIds([]);
+    } else {
+      setSelectedInOutIds(inOutLogs.map((lg) => lg.id));
+    }
+  }
+
+  function toggleSelectInOutItem(id: string) {
+    setSelectedInOutIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
 
   // 2) 일자별 재고 현황 목록 (현장실사: 날짜 내림차순 -> 1공장 먼저 -> 2공장 다음 -> 제품 순서)
   const auditLogs = logs
@@ -1452,6 +1527,26 @@ export default function HazmatInventoryPage() {
       const prodB = products.find((p) => p.id === b.product_id)?.sort_order ?? 99;
       return prodA - prodB;
     });
+
+  const validAuditIds = selectedAuditIds.filter((id) =>
+    auditLogs.some((lg) => lg.id === id)
+  );
+
+  function toggleSelectAuditItem(id: string) {
+    setSelectedAuditIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
+  function toggleSelectAuditDay(dayIds: string[]) {
+    const allDaySelected =
+      dayIds.length > 0 && dayIds.every((id) => validAuditIds.includes(id));
+    if (allDaySelected) {
+      setSelectedAuditIds((prev) => prev.filter((id) => !dayIds.includes(id)));
+    } else {
+      setSelectedAuditIds((prev) => Array.from(new Set([...prev, ...dayIds])));
+    }
+  }
 
   const auditDateGroups = (() => {
     const map = new Map<string, HazmatLog[]>();
@@ -1982,7 +2077,7 @@ export default function HazmatInventoryPage() {
           </div>
         </div>
 
-        {/* 4. 입출고 현황 (전체 현황 표 형태 + 출고장소 + 위험물 담당자 + 입출고 담당자) */}
+        {/* 4. 입출고 현황 (체크박스 일괄 삭제 + 수정 버튼) */}
         <div className="card section">
           <div
             style={{
@@ -1997,14 +2092,32 @@ export default function HazmatInventoryPage() {
             <div>
               <h2 style={{ margin: 0 }}>🚚 입출고 현황</h2>
               <div className="muted" style={{ fontSize: 12.5 }}>
-                전체 입·출고 및 출고장소 내역이 최신순으로 표시되며, 수정·삭제 시 현재 재고가 자동 재계산됩니다.
+                항목을 체크해 일괄 삭제하거나 수정할 수 있으며, 변경 시 현재 재고가 자동 재계산됩니다.
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <span className="muted" style={{ fontSize: 12.5 }}>
                 총 <b>{inOutLogs.length}</b>건
               </span>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={validInOutIds.length === 0 || deletingBulk}
+                style={{
+                  padding: "5px 12px",
+                  fontSize: 12.5,
+                  background: validInOutIds.length > 0 ? "#fee2e2" : undefined,
+                  color: validInOutIds.length > 0 ? "#dc2626" : "#94a3b8",
+                  borderColor: validInOutIds.length > 0 ? "#fca5a5" : undefined,
+                  fontWeight: 700,
+                  cursor: validInOutIds.length === 0 ? "not-allowed" : "pointer",
+                }}
+                onClick={() => handleBulkDeleteLogs(validInOutIds, "입출고 현황")}
+              >
+                🗑️ 체크항목 일괄 삭제
+                {validInOutIds.length > 0 ? ` (${validInOutIds.length}건)` : ""}
+              </button>
               <button
                 type="button"
                 className="btn secondary"
@@ -2030,6 +2143,14 @@ export default function HazmatInventoryPage() {
               <table>
                 <thead>
                   <tr>
+                    <th style={{ width: 36, textAlign: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={allInOutSelected}
+                        onChange={toggleSelectAllInOut}
+                        aria-label="입출고 현황 전체 선택"
+                      />
+                    </th>
                     <th>일자</th>
                     <th>저장소</th>
                     <th>구분</th>
@@ -2048,11 +2169,25 @@ export default function HazmatInventoryPage() {
                 <tbody>
                   {inOutLogs.map((lg) => {
                     const isIn = lg.change_type === "입고";
+                    const isChecked = validInOutIds.includes(lg.id);
                     const { destination, hazmatManager, cleanMemo } = parseTxMemo(
                       lg.memo
                     );
                     return (
-                      <tr key={lg.id}>
+                      <tr
+                        key={lg.id}
+                        style={{
+                          background: isChecked ? "#fef2f2" : undefined,
+                        }}
+                      >
+                        <td style={{ textAlign: "center" }}>
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleSelectInOutItem(lg.id)}
+                            aria-label={`${lg.product_name} 선택`}
+                          />
+                        </td>
                         <td style={{ whiteSpace: "nowrap" }}>{lg.work_date}</td>
                         <td style={{ whiteSpace: "nowrap" }}>
                           {lg.plant_name.replace(" 옥외저장소", "")}
@@ -2110,30 +2245,14 @@ export default function HazmatInventoryPage() {
                         </td>
                         <td style={{ whiteSpace: "nowrap" }}>{lg.actor_name || "-"}</td>
                         <td>
-                          <div style={{ display: "flex", gap: 4 }}>
-                            <button
-                              type="button"
-                              className="btn secondary"
-                              style={{ padding: "4px 8px", fontSize: 12 }}
-                              onClick={() => openEditLogModal(lg)}
-                            >
-                              수정
-                            </button>
-                            <button
-                              type="button"
-                              className="btn secondary"
-                              style={{
-                                padding: "4px 8px",
-                                fontSize: 12,
-                                color: "#ef4444",
-                                background: "#fee2e2",
-                                borderColor: "#fca5a5",
-                              }}
-                              onClick={() => handleDeleteLog(lg)}
-                            >
-                              삭제
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{ padding: "4px 8px", fontSize: 12 }}
+                            onClick={() => openEditLogModal(lg)}
+                          >
+                            수정
+                          </button>
                         </td>
                       </tr>
                     );
@@ -2144,7 +2263,7 @@ export default function HazmatInventoryPage() {
           )}
         </div>
 
-        {/* 5. 일자별 재고 현황 (저장소별 정렬: 1공장 먼저, 그다음 2공장) */}
+        {/* 5. 일자별 재고 현황 (체크박스 일괄 삭제 + 수정 버튼 + 저장소별 정렬) */}
         <div className="card section">
           <div
             style={{
@@ -2159,14 +2278,32 @@ export default function HazmatInventoryPage() {
             <div>
               <h2 style={{ margin: 0 }}>📋 일자별 재고 현황</h2>
               <div className="muted" style={{ fontSize: 12.5 }}>
-                현장 실사 내역이 일자별·저장소별(1공장 → 2공장 순)로 기록되며 이전 일자는 클릭해 확인할 수 있습니다.
+                현장 실사 내역이 일자별·저장소별(1공장 → 2공장 순)로 기록되며 체크한 항목을 일괄 삭제할 수 있습니다.
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <span className="muted" style={{ fontSize: 12.5 }}>
                 총 <b>{auditLogs.length}</b>건
               </span>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={validAuditIds.length === 0 || deletingBulk}
+                style={{
+                  padding: "5px 12px",
+                  fontSize: 12.5,
+                  background: validAuditIds.length > 0 ? "#fee2e2" : undefined,
+                  color: validAuditIds.length > 0 ? "#dc2626" : "#94a3b8",
+                  borderColor: validAuditIds.length > 0 ? "#fca5a5" : undefined,
+                  fontWeight: 700,
+                  cursor: validAuditIds.length === 0 ? "not-allowed" : "pointer",
+                }}
+                onClick={() => handleBulkDeleteLogs(validAuditIds, "일자별 재고 현황")}
+              >
+                🗑️ 체크항목 일괄 삭제
+                {validAuditIds.length > 0 ? ` (${validAuditIds.length}건)` : ""}
+              </button>
               <button
                 type="button"
                 className="btn secondary"
@@ -2192,6 +2329,12 @@ export default function HazmatInventoryPage() {
               {auditDateGroups.map(([dateKey, dayLogs], idx) => {
                 const isLatest = idx === 0;
                 const isOpen = !!expandedDates[dateKey];
+                const dayIds = dayLogs.map((lg) => lg.id);
+                const dayCheckedCount = dayIds.filter((id) =>
+                  validAuditIds.includes(id)
+                ).length;
+                const allDaySelected =
+                  dayIds.length > 0 && dayCheckedCount === dayIds.length;
 
                 return (
                   <div
@@ -2230,7 +2373,8 @@ export default function HazmatInventoryPage() {
                           {dateKey} {isLatest ? "(최신 실사)" : "실사 내역"}
                         </b>
                         <span className="muted" style={{ fontSize: 12.5 }}>
-                          ({dayLogs.length}건)
+                          ({dayLogs.length}건
+                          {dayCheckedCount > 0 ? ` · ${dayCheckedCount}건 선택됨` : ""})
                         </span>
                       </div>
                       <span
@@ -2249,6 +2393,14 @@ export default function HazmatInventoryPage() {
                         <table>
                           <thead>
                             <tr>
+                              <th style={{ width: 36, textAlign: "center" }}>
+                                <input
+                                  type="checkbox"
+                                  checked={allDaySelected}
+                                  onChange={() => toggleSelectAuditDay(dayIds)}
+                                  aria-label={`${dateKey} 실사 내역 전체 선택`}
+                                />
+                              </th>
                               <th>저장소</th>
                               <th>구분</th>
                               <th>유별</th>
@@ -2265,6 +2417,7 @@ export default function HazmatInventoryPage() {
                             {dayLogs.map((lg, rowIdx) => {
                               const isPlus = lg.delta_liters > 0;
                               const isMinus = lg.delta_liters < 0;
+                              const isChecked = validAuditIds.includes(lg.id);
                               const prevRow = rowIdx > 0 ? dayLogs[rowIdx - 1] : null;
                               const isPlantBoundary =
                                 !!prevRow && prevRow.plant_name !== lg.plant_name;
@@ -2276,8 +2429,17 @@ export default function HazmatInventoryPage() {
                                     borderTop: isPlantBoundary
                                       ? "2px solid #94a3b8"
                                       : undefined,
+                                    background: isChecked ? "#fef2f2" : undefined,
                                   }}
                                 >
+                                  <td style={{ textAlign: "center" }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={() => toggleSelectAuditItem(lg.id)}
+                                      aria-label={`${lg.product_name} 선택`}
+                                    />
+                                  </td>
                                   <td
                                     style={{
                                       whiteSpace: "nowrap",
@@ -2345,30 +2507,14 @@ export default function HazmatInventoryPage() {
                                   <td>{lg.memo || "-"}</td>
                                   <td style={{ whiteSpace: "nowrap" }}>{lg.actor_name || "-"}</td>
                                   <td>
-                                    <div style={{ display: "flex", gap: 4 }}>
-                                      <button
-                                        type="button"
-                                        className="btn secondary"
-                                        style={{ padding: "4px 8px", fontSize: 12 }}
-                                        onClick={() => openEditLogModal(lg)}
-                                      >
-                                        수정
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn secondary"
-                                        style={{
-                                          padding: "4px 8px",
-                                          fontSize: 12,
-                                          color: "#ef4444",
-                                          background: "#fee2e2",
-                                          borderColor: "#fca5a5",
-                                        }}
-                                        onClick={() => handleDeleteLog(lg)}
-                                      >
-                                        삭제
-                                      </button>
-                                    </div>
+                                    <button
+                                      type="button"
+                                      className="btn secondary"
+                                      style={{ padding: "4px 8px", fontSize: 12 }}
+                                      onClick={() => openEditLogModal(lg)}
+                                    >
+                                      수정
+                                    </button>
                                   </td>
                                 </tr>
                               );
@@ -2809,14 +2955,26 @@ export default function HazmatInventoryPage() {
                 borderRadius: 8,
               }}
             >
-              <table>
+<table style={{ width: "100%", minWidth: 0 }}>
                 <thead>
                   <tr>
-                    <th>유별</th>
-                    <th>제품명 (단위용량)</th>
-                    <th style={{ textAlign: "right" }}>현재 재고수량</th>
-                    <th style={{ textAlign: "center", width: 125 }}>실사 확인 수량</th>
-                    <th style={{ textAlign: "right" }}>실사 대비 차이</th>
+                    <th style={{ whiteSpace: "nowrap" }}>유별</th>
+                    <th style={{ whiteSpace: "nowrap" }}>제품명 (단위용량)</th>
+                    <th style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      현재 재고수량
+                    </th>
+                    <th
+                      style={{
+                        textAlign: "center",
+                        width: 125,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      실사 확인 수량
+                    </th>
+                    <th style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      실사 대비 차이
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
