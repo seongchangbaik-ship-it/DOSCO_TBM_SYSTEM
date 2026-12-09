@@ -282,18 +282,8 @@ export default function HazmatInventoryPage() {
     setStocks(sList);
     setLogs(lList);
 
-    if (pList.length > 0 && !txProductId) {
+if (pList.length > 0 && !txProductId) {
       setTxProductId(pList[0].id);
-    }
-
-    const auditOnly = lList.filter(
-      (lg) => lg.change_type !== "입고" && lg.change_type !== "출고"
-    );
-    if (auditOnly.length > 0) {
-      const latestAuditDate = auditOnly[0].work_date;
-      setExpandedDates((prev) =>
-        Object.keys(prev).length === 0 ? { [latestAuditDate]: true } : prev
-      );
     }
 
     setLoading(false);
@@ -910,13 +900,12 @@ export default function HazmatInventoryPage() {
     const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length;
     const c2 = auditDiffList.filter((d) => d.plantName === "2공장 옥외저장소").length;
 
-    initAllAuditInputs();
+initAllAuditInputs();
     setAuditMemos({
       "1공장 옥외저장소": "",
       "2공장 옥외저장소": "",
     });
     setAuditActorName("");
-    setExpandedDates((prev) => ({ ...prev, [auditDate]: true }));
     setShowAuditModal(false);
     setMsg(
       `[1·2공장 옥외저장소] 현장 실사 일괄 반영 완료 — 총 ${auditDiffList.length}건(1공장 ${c1}건, 2공장 ${c2}건)의 실물 재고가 새로운 기준점으로 확정되었습니다.`
