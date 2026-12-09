@@ -276,7 +276,7 @@ export default function HazmatInventoryPage() {
   // ERP 합산표 표시 옵션
   const [showZeroErpRows, setShowZeroErpRows] = useState(false);
 
-  // 일자별 재고 현황(실사) 접기/펼치기 상태
+  // 일자별 재고 현황(실사) 접기/펼치기 상태 (기본 모두 접힘)
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
 
   // 일괄 삭제용 체크박스 선택 상태
@@ -292,7 +292,7 @@ export default function HazmatInventoryPage() {
   const [txDestSelect, setTxDestSelect] = useState<string>("2공장 옥외저장소");
   const [txDestCustom, setTxDestCustom] = useState<string>("");
   const [txProductId, setTxProductId] = useState<string>("");
-const [txUnits, setTxUnits] = useState<string>("");
+  const [txUnits, setTxUnits] = useState<string>("");
   const [txManagerSelect, setTxManagerSelect] = useState<string>("조상범");
   const [txManagerCustom, setTxManagerCustom] = useState<string>("");
   const [txMemo, setTxMemo] = useState<string>("");
@@ -332,7 +332,7 @@ const [txUnits, setTxUnits] = useState<string>("");
   const [editLogDestCustom, setEditLogDestCustom] = useState<string>("");
   const [editLogProductId, setEditLogProductId] = useState<string>("");
   const [editLogQtyInput, setEditLogQtyInput] = useState<string>("");
-const [editLogHazmatManager, setEditLogHazmatManager] = useState<string>("");
+  const [editLogHazmatManager, setEditLogHazmatManager] = useState<string>("");
   const [editLogMemo, setEditLogMemo] = useState<string>("");
   const [editLogActorSelect, setEditLogActorSelect] = useState<string>("조상범");
   const [editLogActorCustom, setEditLogActorCustom] = useState<string>("");
@@ -411,7 +411,7 @@ const [editLogHazmatManager, setEditLogHazmatManager] = useState<string>("");
     setStocks(sList);
     setLogs(lList);
 
-if (pList.length > 0 && !txProductId) {
+    if (pList.length > 0 && !txProductId) {
       setTxProductId(pList[0].id);
     }
 
@@ -605,7 +605,7 @@ if (pList.length > 0 && !txProductId) {
     return calcPlantRowsFromUnits(plantName, getPlantUnitsMap(plantName));
   }
 
-// ==================== [+ 입·출고 등록] ====================
+  // ==================== [+ 입·출고 등록] ====================
   function openTxModal() {
     setMsg("");
     setTxDate(getTodayYmd());
@@ -663,7 +663,7 @@ if (pList.length > 0 && !txProductId) {
       ? roundNum(prevLitersNum + calcDeltaLiters)
       : roundNum(Math.max(0, prevLitersNum - calcDeltaLiters));
 
-  // 입고 시 현재 저장소 한도 초과 여부
+  // 입고 시 현재 저장소 한도 초과 여부 미리보기
   const txLimitExceeded = (() => {
     if (!selectedTxProduct || txType !== "입고") return null;
     const nextMap = getPlantUnitsMap(txPlant);
@@ -672,7 +672,7 @@ if (pList.length > 0 && !txProductId) {
     return nextRows.find((r) => r.limit !== null && r.stored > r.limit) || null;
   })();
 
-  // 저장소 간 이동 시 도착 저장소 한도 초과 여부
+  // 저장소 간 이동 시 도착 저장소 한도 초과 여부 미리보기
   const transferDestLimitExceeded = (() => {
     if (!selectedTxProduct || !isInterPlantTransfer) return null;
     const destMap = getPlantUnitsMap(resolvedTxDest);
@@ -696,7 +696,7 @@ if (pList.length > 0 && !txProductId) {
       );
       return;
     }
-if (txUnits.trim() === "" || Number.isNaN(inputUnitsNum) || inputUnitsNum <= 0) {
+    if (txUnits.trim() === "" || Number.isNaN(inputUnitsNum) || inputUnitsNum <= 0) {
       alert(`올바른 수량(${selectedTxProduct.container_unit})을 입력해 주세요.`);
       return;
     }
@@ -704,7 +704,529 @@ if (txUnits.trim() === "" || Number.isNaN(inputUnitsNum) || inputUnitsNum <= 0) 
       alert("담당자 성명을 입력해 주세요.");
       return;
     }
-const resolvedEditInOutActor =
+
+    const deltaUnits = txType === "입고" ? validUnitsNum : -validUnitsNum;
+    const deltaLiters = txType === "입고" ? calcDeltaLiters : -calcDeltaLiters;
+    const hazmatMgr = fixedTxHazmatManager;
+    const inOutMgr = resolvedTxManager;
+    const nowIso = new Date().toISOString();
+
+    const storedMemo = formatTxMemo({
+      destination: txType === "출고" ? resolvedTxDest : "",
+      hazmatManager: hazmatMgr,
+      memo: txMemo,
+    });
+
+    const newPrimaryLog: HazmatLog = {
+      id: "__new_primary__",
+      work_date: txDate,
+      plant_name: txPlant,
+      product_id: selectedTxProduct.id,
+      product_name: selectedTxProduct.product_name,
+      hazard_class: selectedTxProduct.hazard_class,
+      container_unit: selectedTxProduct.container_unit,
+      liters_per_unit: unitLiters,
+      change_type: txType,
+      delta_units: deltaUnits,
+      delta_liters: deltaLiters,
+      after_units: previewAfterUnits,
+      after_liters: previewAfterLiters,
+      memo: storedMemo,
+      actor_name: inOutMgr,
+      created_at: nowIso,
+    };
+
+    const candidateLogs: HazmatLog[] = [...logs, newPrimaryLog];
+
+    let transferInMemo = "";
+    if (isInterPlantTransfer) {
+      const transferBaseMemo = txMemo.trim()
+        ? `${txPlant}에서 이동입고 (${txMemo.trim()})`
+        : `${txPlant}에서 이동입고`;
+      const destHazmatMgr =
+        resolvedTxDest === "1공장 옥외저장소" ? "박일동" : "백승창";
+      transferInMemo = formatTxMemo({
+        hazmatManager: destHazmatMgr,
+        memo: transferBaseMemo,
+      });
+
+      candidateLogs.push({
+        id: "__new_transfer__",
+        work_date: txDate,
+        plant_name: resolvedTxDest,
+        product_id: selectedTxProduct.id,
+        product_name: selectedTxProduct.product_name,
+        hazard_class: selectedTxProduct.hazard_class,
+        container_unit: selectedTxProduct.container_unit,
+        liters_per_unit: unitLiters,
+        change_type: "입고",
+        delta_units: validUnitsNum,
+        delta_liters: calcDeltaLiters,
+        after_units: 0,
+        after_liters: 0,
+        memo: transferInMemo,
+        actor_name: inOutMgr,
+        created_at: nowIso,
+      });
+    }
+
+    const sim = simulateLedgerAndStocks(candidateLogs, products);
+    const availableAtTx = sim.beforeUnitsByLogId.get("__new_primary__") ?? 0;
+
+    if (txType === "출고" && inputUnitsNum > availableAtTx) {
+      alert(
+        `해당 일자(${txDate}) 기준 보유 수량(${availableAtTx}${selectedTxProduct.container_unit})보다 많은 수량을 출고할 수 없습니다.`
+      );
+      return;
+    }
+
+    for (const pl of PLANTS) {
+      const exceeded = calcPlantRowsFromUnits(
+        pl,
+        sim.finalUnitsByPlant[pl] || {}
+      ).find((r) => r.limit !== null && r.stored > r.limit);
+      if (exceeded && exceeded.limit !== null) {
+        alert(
+          `허가량 한도 초과입니다!\n` +
+            `${pl} [${exceeded.label}] 허가량: ${exceeded.limit.toLocaleString()}L\n` +
+            `반영 후 예상 보관량: ${exceeded.stored.toLocaleString()}L`
+        );
+        return;
+      }
+    }
+
+    setSavingTx(true);
+
+    const calcPrimary = sim.recalculatedById.get("__new_primary__")!;
+    const logsToInsert: Record<string, unknown>[] = [
+      {
+        work_date: txDate,
+        plant_name: txPlant,
+        product_id: selectedTxProduct.id,
+        product_name: selectedTxProduct.product_name,
+        hazard_class: selectedTxProduct.hazard_class,
+        container_unit: selectedTxProduct.container_unit,
+        liters_per_unit: unitLiters,
+        change_type: txType,
+        delta_units: deltaUnits,
+        delta_liters: deltaLiters,
+        after_units: calcPrimary.after_units,
+        after_liters: calcPrimary.after_liters,
+        memo: storedMemo,
+        actor_name: inOutMgr,
+        created_at: nowIso,
+      },
+    ];
+
+    if (isInterPlantTransfer) {
+      const calcTransfer = sim.recalculatedById.get("__new_transfer__")!;
+      logsToInsert.push({
+        work_date: txDate,
+        plant_name: resolvedTxDest,
+        product_id: selectedTxProduct.id,
+        product_name: selectedTxProduct.product_name,
+        hazard_class: selectedTxProduct.hazard_class,
+        container_unit: selectedTxProduct.container_unit,
+        liters_per_unit: unitLiters,
+        change_type: "입고",
+        delta_units: validUnitsNum,
+        delta_liters: calcDeltaLiters,
+        after_units: calcTransfer.after_units,
+        after_liters: calcTransfer.after_liters,
+        memo: transferInMemo,
+        actor_name: inOutMgr,
+        created_at: nowIso,
+      });
+    }
+
+    const { error: logErr } = await supabase.from("hazmat_logs").insert(logsToInsert);
+    if (logErr) {
+      setSavingTx(false);
+      alert("이력 저장 실패: " + logErr.message);
+      return;
+    }
+
+    for (const chLog of sim.changedExistingLogs) {
+      await supabase
+        .from("hazmat_logs")
+        .update({
+          delta_units: chLog.delta_units,
+          delta_liters: chLog.delta_liters,
+          after_units: chLog.after_units,
+          after_liters: chLog.after_liters,
+          memo: chLog.memo,
+        })
+        .eq("id", chLog.id);
+    }
+
+    const stockUpserts = PLANTS.flatMap((pl) =>
+      products.map((p) => {
+        const u = sim.finalUnitsByPlant[pl]?.[p.id] ?? 0;
+        return {
+          plant_name: pl,
+          product_id: p.id,
+          unit_count: u,
+          total_liters: roundNum(u * (Number(p.liters_per_unit) || 0)),
+          updated_by: inOutMgr,
+          updated_at: nowIso,
+        };
+      })
+    );
+
+    const { error: stockErr } = await supabase
+      .from("hazmat_stocks")
+      .upsert(stockUpserts, { onConflict: "plant_name,product_id" });
+
+    setSavingTx(false);
+    if (stockErr) {
+      alert("재고 반영 실패: " + stockErr.message);
+      return;
+    }
+
+    setShowTxModal(false);
+
+    if (isInterPlantTransfer) {
+      setMsg(
+        `[${txPlant} → ${resolvedTxDest}] ${selectedTxProduct.product_name} ${validUnitsNum}${
+          selectedTxProduct.container_unit
+        } (${calcDeltaLiters.toLocaleString()}L) 이동(출고·입고) 반영 완료`
+      );
+    } else {
+      setMsg(
+        `[${txPlant}] ${selectedTxProduct.product_name} ${txType}${
+          txType === "출고" ? ` → ${resolvedTxDest}` : ""
+        } (${deltaUnits >= 0 ? `+${deltaUnits}` : deltaUnits}${
+          selectedTxProduct.container_unit
+        } / ${
+          deltaLiters >= 0
+            ? `+${deltaLiters.toLocaleString()}`
+            : deltaLiters.toLocaleString()
+        }L) 반영 완료`
+      );
+    }
+    await loadAll();
+  }
+
+  // ==================== [📋 현장 실사 일괄 등록] ====================
+  function initAllAuditInputs() {
+    const next: Record<string, Record<string, string>> = {};
+    for (const pl of PLANTS) {
+      const plantMap: Record<string, string> = {};
+      for (const p of products) {
+        plantMap[p.id] = "0";
+      }
+      next[pl] = plantMap;
+    }
+    setAuditInputs(next);
+  }
+
+  function openAuditModal() {
+    if (products.length === 0) {
+      alert("먼저 [⚙️ 제품별 용량]에서 관리할 제품을 등록해 주세요.");
+      return;
+    }
+    setMsg("");
+    setAuditDate(getTodayYmd());
+    setAuditActorName("");
+    setAuditPlant("1공장 옥외저장소");
+    initAllAuditInputs();
+    setAuditMemos({
+      "1공장 옥외저장소": "",
+      "2공장 옥외저장소": "",
+    });
+    setShowAuditModal(true);
+  }
+
+  const auditProposedUnitsByPlant: Record<string, Record<string, number>> = (() => {
+    const result: Record<string, Record<string, number>> = {};
+    for (const pl of PLANTS) {
+      const plantRaw = auditInputs[pl] || {};
+      const map: Record<string, number> = {};
+      for (const p of products) {
+        const raw = plantRaw[p.id];
+        const num = Number(raw);
+        map[p.id] =
+          raw !== undefined && raw.trim() !== "" && !Number.isNaN(num) && num >= 0
+            ? roundNum(num)
+            : 0;
+      }
+      result[pl] = map;
+    }
+    return result;
+  })();
+
+  const auditExceededRows = PLANTS.flatMap((pl) =>
+    calcPlantRowsFromUnits(pl, auditProposedUnitsByPlant[pl] || {})
+      .filter((r) => r.limit !== null && r.stored > r.limit)
+      .map((r) => ({ ...r, plant: pl }))
+  );
+
+  const auditDiffList = PLANTS.flatMap((pl) => {
+    const bookMap = getPlantUnitsMap(pl);
+    const actualMap = auditProposedUnitsByPlant[pl] || {};
+    return products
+      .map((p) => {
+        const bookUnits = bookMap[p.id] ?? 0;
+        const actualUnits = actualMap[p.id] ?? 0;
+        const diffUnits = roundNum(actualUnits - bookUnits);
+        const unitL = Number(p.liters_per_unit) || 0;
+        return {
+          plantName: pl,
+          product: p,
+          bookUnits,
+          actualUnits,
+          diffUnits,
+          diffLiters: roundNum(diffUnits * unitL),
+          actualLiters: roundNum(actualUnits * unitL),
+        };
+      })
+      .filter((x) => x.diffUnits !== 0);
+  });
+
+  async function submitBulkAudit() {
+    if (savingAudit) return;
+    if (!auditDate) {
+      alert("실사 일자를 선택해 주세요.");
+      return;
+    }
+    if (!auditActorName.trim()) {
+      alert("실사 담당자를 입력해 주세요.");
+      return;
+    }
+    for (const pl of PLANTS) {
+      const plantRaw = auditInputs[pl] || {};
+      for (const p of products) {
+        const raw = plantRaw[p.id];
+        const num = Number(raw);
+        if (raw === undefined || raw.trim() === "" || Number.isNaN(num) || num < 0) {
+          alert(`[${pl} - ${p.product_name}]의 실사 수량을 0 이상의 숫자로 입력해 주세요.`);
+          return;
+        }
+      }
+    }
+    if (auditExceededRows.length > 0) {
+      const warnText = auditExceededRows
+        .map(
+          (r) =>
+            `- ${r.plant} [${r.label}]: 예상 ${r.stored.toLocaleString()}L (허가량 ${r.limit!.toLocaleString()}L)`
+        )
+        .join("\n");
+      alert(`허가량 한도 초과 항목이 있어 저장할 수 없습니다:\n${warnText}`);
+      return;
+    }
+    if (auditDiffList.length === 0) {
+      alert("1·2공장 모두 현재 재고수량과 차이가 있는 품목이 없습니다.");
+      return;
+    }
+
+    setSavingAudit(true);
+    const nowIso = new Date().toISOString();
+    const actor = auditActorName.trim();
+
+    const newAuditLogs: HazmatLog[] = auditDiffList.map((d, idx) => {
+      const baseNote = `장부 ${d.bookUnits}${d.product.container_unit} → 실사 ${d.actualUnits}${d.product.container_unit}`;
+      const plantMemo = (auditMemos[d.plantName] || "").trim();
+      return {
+        id: `__new_audit_${idx}__`,
+        work_date: auditDate,
+        plant_name: d.plantName,
+        product_id: d.product.id,
+        product_name: d.product.product_name,
+        hazard_class: d.product.hazard_class,
+        container_unit: d.product.container_unit,
+        liters_per_unit: Number(d.product.liters_per_unit) || 0,
+        change_type: "현장실사",
+        delta_units: d.diffUnits,
+        delta_liters: d.diffLiters,
+        after_units: d.actualUnits,
+        after_liters: d.actualLiters,
+        memo: plantMemo ? `${baseNote} (${plantMemo})` : baseNote,
+        actor_name: actor,
+        created_at: nowIso,
+      };
+    });
+
+    const candidateLogs = [...logs, ...newAuditLogs];
+    const sim = simulateLedgerAndStocks(candidateLogs, products);
+
+    const logInserts = newAuditLogs.map((nl) => {
+      const recalc = sim.recalculatedById.get(nl.id)!;
+      return {
+        work_date: nl.work_date,
+        plant_name: nl.plant_name,
+        product_id: nl.product_id,
+        product_name: nl.product_name,
+        hazard_class: nl.hazard_class,
+        container_unit: nl.container_unit,
+        liters_per_unit: nl.liters_per_unit,
+        change_type: nl.change_type,
+        delta_units: recalc.delta_units,
+        delta_liters: recalc.delta_liters,
+        after_units: recalc.after_units,
+        after_liters: recalc.after_liters,
+        memo: recalc.memo,
+        actor_name: nl.actor_name,
+        created_at: nowIso,
+      };
+    });
+
+    const { error: logErr } = await supabase.from("hazmat_logs").insert(logInserts);
+    if (logErr) {
+      setSavingAudit(false);
+      alert("실사 이력 저장 실패: " + logErr.message);
+      return;
+    }
+
+    for (const chLog of sim.changedExistingLogs) {
+      await supabase
+        .from("hazmat_logs")
+        .update({
+          delta_units: chLog.delta_units,
+          delta_liters: chLog.delta_liters,
+          after_units: chLog.after_units,
+          after_liters: chLog.after_liters,
+          memo: chLog.memo,
+        })
+        .eq("id", chLog.id);
+    }
+
+    const stockUpserts = PLANTS.flatMap((pl) =>
+      products.map((p) => {
+        const u = sim.finalUnitsByPlant[pl]?.[p.id] ?? 0;
+        return {
+          plant_name: pl,
+          product_id: p.id,
+          unit_count: u,
+          total_liters: roundNum(u * (Number(p.liters_per_unit) || 0)),
+          updated_by: actor,
+          updated_at: nowIso,
+        };
+      })
+    );
+
+    const { error: stockErr } = await supabase
+      .from("hazmat_stocks")
+      .upsert(stockUpserts, { onConflict: "plant_name,product_id" });
+
+    setSavingAudit(false);
+    if (stockErr) {
+      alert("실사 재고 반영 실패: " + stockErr.message);
+      return;
+    }
+
+    const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length;
+    const c2 = auditDiffList.filter((d) => d.plantName === "2공장 옥외저장소").length;
+
+    initAllAuditInputs();
+    setAuditMemos({
+      "1공장 옥외저장소": "",
+      "2공장 옥외저장소": "",
+    });
+    setAuditActorName("");
+    setShowAuditModal(false);
+    setMsg(
+      `[1·2공장 옥외저장소] 현장 실사 일괄 반영 완료 — 총 ${auditDiffList.length}건(1공장 ${c1}건, 2공장 ${c2}건)의 실물 재고가 새로운 기준점으로 확정되었습니다.`
+    );
+    await loadAll();
+  }
+
+  // ==================== [입출고 / 실사 이력 수정 · 동기화 · 체크항목 일괄 삭제] ====================
+  function openEditLogModal(lg: HazmatLog) {
+    setEditingLog(lg);
+    setEditLogDate(lg.work_date || getTodayYmd());
+    setEditLogPlant(lg.plant_name);
+    setEditLogType(lg.change_type);
+
+    const { destination, hazmatManager, cleanMemo } = parseTxMemo(lg.memo);
+    const destOptions = OUTBOUND_DESTINATIONS[lg.plant_name] || [];
+    if (destination && destOptions.includes(destination) && destination !== "기타") {
+      setEditLogDestSelect(destination);
+      setEditLogDestCustom("");
+    } else if (destination) {
+      setEditLogDestSelect("기타");
+      setEditLogDestCustom(destination);
+    } else {
+      setEditLogDestSelect(destOptions[0] || "기타");
+      setEditLogDestCustom("");
+    }
+
+    const matchedProd =
+      products.find((p) => p.id === lg.product_id) ||
+      products.find((p) => p.product_name === lg.product_name) ||
+      products[0];
+    setEditLogProductId(matchedProd ? matchedProd.id : "");
+
+    if (lg.change_type === "입고" || lg.change_type === "출고") {
+      setEditLogQtyInput(String(Math.abs(Number(lg.delta_units) || 0)));
+    } else {
+      setEditLogQtyInput(String(Number(lg.delta_units) || 0));
+    }
+    const defaultHazMgr =
+      lg.plant_name === "1공장 옥외저장소" ? "박일동" : "백승창";
+    setEditLogHazmatManager(hazmatManager || defaultHazMgr);
+    setEditLogMemo(cleanMemo);
+
+    const savedActor = (lg.actor_name || "").trim();
+    if (!savedActor || savedActor === "조상범") {
+      setEditLogActorSelect("조상범");
+      setEditLogActorCustom("");
+    } else {
+      setEditLogActorSelect("직접입력");
+      setEditLogActorCustom(savedActor);
+    }
+    setEditLogActorName(savedActor);
+  }
+
+  async function submitEditLog() {
+    if (!editingLog || savingLogEdit) return;
+    if (!editLogDate) {
+      alert("일자를 선택해 주세요.");
+      return;
+    }
+
+    const resolvedEditDest =
+      editLogType === "출고"
+        ? editLogDestSelect === "기타"
+          ? editLogDestCustom.trim()
+          : editLogDestSelect
+        : "";
+
+    if (editLogType === "출고" && !resolvedEditDest) {
+      alert(
+        editLogDestSelect === "기타"
+          ? "기타 출고장소를 직접 입력해 주세요."
+          : "출고장소를 선택해 주세요."
+      );
+      return;
+    }
+
+    const newProd = products.find((p) => p.id === editLogProductId);
+    if (!newProd) {
+      alert("제품을 선택해 주세요.");
+      return;
+    }
+
+    const rawNum = Number(editLogQtyInput);
+    if (editLogQtyInput.trim() === "" || Number.isNaN(rawNum)) {
+      alert("올바른 수량 숫자를 입력해 주세요.");
+      return;
+    }
+
+    const isInOut = editLogType === "입고" || editLogType === "출고";
+    if (isInOut && rawNum <= 0) {
+      alert(`입고·출고 수량(${newProd.container_unit})은 0보다 큰 숫자를 입력해 주세요.`);
+      return;
+    }
+
+    const newDeltaUnits = isInOut
+      ? editLogType === "입고"
+        ? roundNum(rawNum)
+        : roundNum(-rawNum)
+      : roundNum(rawNum);
+    const newUnitL = Number(newProd.liters_per_unit) || 0;
+    const newDeltaLiters = roundNum(newDeltaUnits * newUnitL);
+
+    const resolvedEditInOutActor =
       editLogActorSelect === "직접입력"
         ? editLogActorCustom.trim()
         : editLogActorSelect;
@@ -913,499 +1435,6 @@ const resolvedEditInOutActor =
 
     return null;
   }
-    setShowTxModal(false);
-
-    if (isInterPlantTransfer) {
-      setMsg(
-        `[${txPlant} → ${resolvedTxDest}] ${selectedTxProduct.product_name} ${validUnitsNum}${
-          selectedTxProduct.container_unit
-        } (${calcDeltaLiters.toLocaleString()}L) 이동(출고·입고) 반영 완료`
-      );
-    } else {
-      setMsg(
-        `[${txPlant}] ${selectedTxProduct.product_name} ${txType}${
-          txType === "출고" ? ` → ${resolvedTxDest}` : ""
-        } (${deltaUnits >= 0 ? `+${deltaUnits}` : deltaUnits}${
-          selectedTxProduct.container_unit
-        } / ${
-          deltaLiters >= 0
-            ? `+${deltaLiters.toLocaleString()}`
-            : deltaLiters.toLocaleString()
-        }L) 반영 완료`
-      );
-    }
-    await loadAll();
-  }
-
-  // ==================== [📋 현장 실사 일괄 등록] ====================
-  function initAllAuditInputs() {
-    const next: Record<string, Record<string, string>> = {};
-    for (const pl of PLANTS) {
-      const plantMap: Record<string, string> = {};
-      for (const p of products) {
-        plantMap[p.id] = "0";
-      }
-      next[pl] = plantMap;
-    }
-    setAuditInputs(next);
-  }
-
-  function openAuditModal() {
-    if (products.length === 0) {
-      alert("먼저 [⚙️ 제품별 용량]에서 관리할 제품을 등록해 주세요.");
-      return;
-    }
-    setMsg("");
-    setAuditDate(getTodayYmd());
-    setAuditActorName("");
-    setAuditPlant("1공장 옥외저장소");
-    initAllAuditInputs();
-    setAuditMemos({
-      "1공장 옥외저장소": "",
-      "2공장 옥외저장소": "",
-    });
-    setShowAuditModal(true);
-  }
-
-  const auditProposedUnitsByPlant: Record<string, Record<string, number>> = (() => {
-    const result: Record<string, Record<string, number>> = {};
-    for (const pl of PLANTS) {
-      const plantRaw = auditInputs[pl] || {};
-      const map: Record<string, number> = {};
-      for (const p of products) {
-        const raw = plantRaw[p.id];
-        const num = Number(raw);
-        map[p.id] =
-          raw !== undefined && raw.trim() !== "" && !Number.isNaN(num) && num >= 0
-            ? roundNum(num)
-            : 0;
-      }
-      result[pl] = map;
-    }
-    return result;
-  })();
-
-  const auditExceededRows = PLANTS.flatMap((pl) =>
-    calcPlantRowsFromUnits(pl, auditProposedUnitsByPlant[pl] || {})
-      .filter((r) => r.limit !== null && r.stored > r.limit)
-      .map((r) => ({ ...r, plant: pl }))
-  );
-
-  const auditDiffList = PLANTS.flatMap((pl) => {
-    const bookMap = getPlantUnitsMap(pl);
-    const actualMap = auditProposedUnitsByPlant[pl] || {};
-    return products
-      .map((p) => {
-        const bookUnits = bookMap[p.id] ?? 0;
-        const actualUnits = actualMap[p.id] ?? 0;
-        const diffUnits = roundNum(actualUnits - bookUnits);
-        const unitL = Number(p.liters_per_unit) || 0;
-        return {
-          plantName: pl,
-          product: p,
-          bookUnits,
-          actualUnits,
-          diffUnits,
-          diffLiters: roundNum(diffUnits * unitL),
-          actualLiters: roundNum(actualUnits * unitL),
-        };
-      })
-      .filter((x) => x.diffUnits !== 0);
-  });
-
-  async function submitBulkAudit() {
-    if (savingAudit) return;
-    if (!auditDate) {
-      alert("실사 일자를 선택해 주세요.");
-      return;
-    }
-    if (!auditActorName.trim()) {
-      alert("실사 담당자를 입력해 주세요.");
-      return;
-    }
-    for (const pl of PLANTS) {
-      const plantRaw = auditInputs[pl] || {};
-      for (const p of products) {
-        const raw = plantRaw[p.id];
-        const num = Number(raw);
-        if (raw === undefined || raw.trim() === "" || Number.isNaN(num) || num < 0) {
-          alert(`[${pl} - ${p.product_name}]의 실사 수량을 0 이상의 숫자로 입력해 주세요.`);
-          return;
-        }
-      }
-    }
-    if (auditExceededRows.length > 0) {
-      const warnText = auditExceededRows
-        .map(
-          (r) =>
-            `- ${r.plant} [${r.label}]: 예상 ${r.stored.toLocaleString()}L (허가량 ${r.limit!.toLocaleString()}L)`
-        )
-        .join("\n");
-      alert(`허가량 한도 초과 항목이 있어 저장할 수 없습니다:\n${warnText}`);
-      return;
-    }
-    if (auditDiffList.length === 0) {
-      alert("1·2공장 모두 현재 재고수량과 차이가 있는 품목이 없습니다.");
-      return;
-    }
-
-    setSavingAudit(true);
-    const nowIso = new Date().toISOString();
-    const actor = auditActorName.trim();
-
-    const stockUpserts = auditDiffList.map((d) => ({
-      plant_name: d.plantName,
-      product_id: d.product.id,
-      unit_count: d.actualUnits,
-      total_liters: d.actualLiters,
-      updated_by: actor,
-      updated_at: nowIso,
-    }));
-
-    const { error: stockErr } = await supabase
-      .from("hazmat_stocks")
-      .upsert(stockUpserts, { onConflict: "plant_name,product_id" });
-
-    if (stockErr) {
-      setSavingAudit(false);
-      alert("실사 재고 반영 실패: " + stockErr.message);
-      return;
-    }
-
-    const logInserts = auditDiffList.map((d) => {
-      const baseNote = `장부 ${d.bookUnits}${d.product.container_unit} → 실사 ${d.actualUnits}${d.product.container_unit}`;
-      const plantMemo = (auditMemos[d.plantName] || "").trim();
-      return {
-        work_date: auditDate,
-        plant_name: d.plantName,
-        product_id: d.product.id,
-        product_name: d.product.product_name,
-        hazard_class: d.product.hazard_class,
-        container_unit: d.product.container_unit,
-        liters_per_unit: Number(d.product.liters_per_unit) || 0,
-        change_type: "현장실사",
-        delta_units: d.diffUnits,
-        delta_liters: d.diffLiters,
-        after_units: d.actualUnits,
-        after_liters: d.actualLiters,
-        memo: plantMemo ? `${baseNote} (${plantMemo})` : baseNote,
-        actor_name: actor,
-      };
-    });
-
-    const { error: logErr } = await supabase.from("hazmat_logs").insert(logInserts);
-
-    setSavingAudit(false);
-    if (logErr) {
-      alert("실사 이력 저장 실패: " + logErr.message);
-      return;
-    }
-
-    const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length;
-    const c2 = auditDiffList.filter((d) => d.plantName === "2공장 옥외저장소").length;
-
-initAllAuditInputs();
-    setAuditMemos({
-      "1공장 옥외저장소": "",
-      "2공장 옥외저장소": "",
-    });
-    setAuditActorName("");
-    setShowAuditModal(false);
-    setMsg(
-      `[1·2공장 옥외저장소] 현장 실사 일괄 반영 완료 — 총 ${auditDiffList.length}건(1공장 ${c1}건, 2공장 ${c2}건)의 실물 재고가 새로운 기준점으로 확정되었습니다.`
-    );
-    await loadAll();
-  }
-
-  // ==================== [입출고 / 실사 이력 수정 · 체크항목 일괄 삭제] ====================
-  function openEditLogModal(lg: HazmatLog) {
-    setEditingLog(lg);
-    setEditLogDate(lg.work_date || getTodayYmd());
-    setEditLogPlant(lg.plant_name);
-    setEditLogType(lg.change_type);
-
-    const { destination, hazmatManager, cleanMemo } = parseTxMemo(lg.memo);
-    const destOptions = OUTBOUND_DESTINATIONS[lg.plant_name] || [];
-    if (destination && destOptions.includes(destination) && destination !== "기타") {
-      setEditLogDestSelect(destination);
-      setEditLogDestCustom("");
-    } else if (destination) {
-      setEditLogDestSelect("기타");
-      setEditLogDestCustom(destination);
-    } else {
-      setEditLogDestSelect(destOptions[0] || "기타");
-      setEditLogDestCustom("");
-    }
-
-    const matchedProd =
-      products.find((p) => p.id === lg.product_id) ||
-      products.find((p) => p.product_name === lg.product_name) ||
-      products[0];
-    setEditLogProductId(matchedProd ? matchedProd.id : "");
-
-if (lg.change_type === "입고" || lg.change_type === "출고") {
-      setEditLogQtyInput(String(Math.abs(Number(lg.delta_units) || 0)));
-    } else {
-      setEditLogQtyInput(String(Number(lg.delta_units) || 0));
-    }
-    const defaultHazMgr =
-      lg.plant_name === "1공장 옥외저장소" ? "박일동" : "백승창";
-    setEditLogHazmatManager(hazmatManager || defaultHazMgr);
-    setEditLogMemo(cleanMemo);
-
-    const savedActor = (lg.actor_name || "").trim();
-    if (!savedActor || savedActor === "조상범") {
-      setEditLogActorSelect("조상범");
-      setEditLogActorCustom("");
-    } else {
-      setEditLogActorSelect("직접입력");
-      setEditLogActorCustom(savedActor);
-    }
-    setEditLogActorName(savedActor);
-  }
-
-  async function submitEditLog() {
-    if (!editingLog || savingLogEdit) return;
-    if (!editLogDate) {
-      alert("일자를 선택해 주세요.");
-      return;
-    }
-
-    const resolvedEditDest =
-      editLogType === "출고"
-        ? editLogDestSelect === "기타"
-          ? editLogDestCustom.trim()
-          : editLogDestSelect
-        : "";
-
-    if (editLogType === "출고" && !resolvedEditDest) {
-      alert(
-        editLogDestSelect === "기타"
-          ? "기타 출고장소를 직접 입력해 주세요."
-          : "출고장소를 선택해 주세요."
-      );
-      return;
-    }
-
-    const newProd = products.find((p) => p.id === editLogProductId);
-    if (!newProd) {
-      alert("제품을 선택해 주세요.");
-      return;
-    }
-
-    const rawNum = Number(editLogQtyInput);
-    if (editLogQtyInput.trim() === "" || Number.isNaN(rawNum)) {
-      alert("올바른 수량 숫자를 입력해 주세요.");
-      return;
-    }
-
-    const isInOut = editLogType === "입고" || editLogType === "출고";
-    if (isInOut && rawNum <= 0) {
-      alert(`입고·출고 수량(${newProd.container_unit})은 0보다 큰 숫자를 입력해 주세요.`);
-      return;
-    }
-
-    const newDeltaUnits = isInOut
-      ? editLogType === "입고"
-        ? roundNum(rawNum)
-        : roundNum(-rawNum)
-      : roundNum(rawNum);
-    const newUnitL = Number(newProd.liters_per_unit) || 0;
-    const newDeltaLiters = roundNum(newDeltaUnits * newUnitL);
-
-// 전체 이력 기준 공장·제품별 최종 수량 시뮬레이션 (중간 클램핑 없이 합산)
-    const simulatedLogs = logs.map((lg) =>
-      lg.id === editingLog.id
-        ? {
-            ...lg,
-            work_date: editLogDate,
-            plant_name: editLogPlant,
-            product_id: newProd.id,
-            product_name: newProd.product_name,
-            delta_units: newDeltaUnits,
-          }
-        : lg
-    );
-
-    const unitsByPlant: Record<string, Record<string, number>> = {
-      "1공장 옥외저장소": {},
-      "2공장 옥외저장소": {},
-    };
-
-    for (const pl of PLANTS) {
-      for (const p of products) {
-        const sumDelta = simulatedLogs
-          .filter(
-            (lg) =>
-              lg.plant_name === pl &&
-              (lg.product_id === p.id ||
-                (!lg.product_id && lg.product_name === p.product_name))
-          )
-          .reduce((acc, lg) => acc + (Number(lg.delta_units) || 0), 0);
-        unitsByPlant[pl][p.id] = roundNum(sumDelta);
-      }
-    }
-
-    const finalNewUnits = unitsByPlant[editLogPlant]?.[newProd.id] ?? 0;
-    if (finalNewUnits < 0) {
-      alert(
-        `수정 후 [${editLogPlant}] ${newProd.product_name} 보유 재고가 0보다 작아집니다(${finalNewUnits}${newProd.container_unit}). 구분 또는 수량을 확인해 주세요.`
-      );
-      return;
-    }
-
-    const clampedByPlant: Record<string, Record<string, number>> = {
-      "1공장 옥외저장소": {},
-      "2공장 옥외저장소": {},
-    };
-    for (const pl of PLANTS) {
-      for (const p of products) {
-        clampedByPlant[pl][p.id] = roundNum(
-          Math.max(0, unitsByPlant[pl][p.id] ?? 0)
-        );
-      }
-    }
-
-    // 허가량 한도 초과 검증
-    for (const pl of PLANTS) {
-      const exceeded = calcPlantRowsFromUnits(pl, clampedByPlant[pl]).find(
-        (r) => r.limit !== null && r.stored > r.limit
-      );
-      if (exceeded && exceeded.limit !== null) {
-        alert(
-          `허가량 한도 초과입니다!\n${pl} [${exceeded.label}] 허가량: ${exceeded.limit.toLocaleString()}L (수정 후 예상: ${exceeded.stored.toLocaleString()}L)`
-        );
-        return;
-      }
-    }
-
-const resolvedEditInOutActor =
-      editLogActorSelect === "직접입력"
-        ? editLogActorCustom.trim()
-        : editLogActorSelect;
-
-    if (isInOut && !resolvedEditInOutActor) {
-      alert("담당자 성명을 입력해 주세요.");
-      return;
-    }
-
-    setSavingLogEdit(true);
-    const actor = isInOut
-      ? resolvedEditInOutActor
-      : editLogActorName.trim() || managerLabel || "담당자";
-    const finalNewLiters = roundNum(finalNewUnits * newUnitL);
-
-    const updatedMemo = isInOut
-      ? formatTxMemo({
-          destination: editLogType === "출고" ? resolvedEditDest : "",
-          hazmatManager: editLogHazmatManager.trim(),
-          memo: editLogMemo,
-        })
-      : editLogMemo.trim();
-
-    const { error: logErr } = await supabase
-      .from("hazmat_logs")
-      .update({
-        work_date: editLogDate,
-        plant_name: editLogPlant,
-        product_id: newProd.id,
-        product_name: newProd.product_name,
-        hazard_class: newProd.hazard_class,
-        container_unit: newProd.container_unit,
-        liters_per_unit: newUnitL,
-        change_type: editLogType,
-        delta_units: newDeltaUnits,
-        delta_liters: newDeltaLiters,
-        after_units: finalNewUnits,
-        after_liters: finalNewLiters,
-        memo: updatedMemo,
-        actor_name: actor,
-      })
-      .eq("id", editingLog.id);
-
-    if (logErr) {
-      setSavingLogEdit(false);
-      alert("이력 수정 저장 실패: " + logErr.message);
-      return;
-    }
-
-    const syncErr = await syncStocksFromLogs(simulatedLogs, actor);
-    setSavingLogEdit(false);
-
-    if (syncErr) {
-      alert("재고 재계산 반영 실패: " + syncErr);
-      return;
-    }
-
-    if (!isInOut) {
-      setExpandedDates((prev) => ({ ...prev, [editLogDate]: true }));
-    }
-    setEditingLog(null);
-    setMsg(
-      `내역이 수정되었으며 [${editLogPlant}] ${newProd.product_name} 현재 재고(${finalNewUnits}${newProd.container_unit} / ${finalNewLiters.toLocaleString()}L)가 자동 재계산되었습니다.`
-    );
-    await loadAll();
-  }
-
-  async function syncStocksFromLogs(
-    targetLogs: HazmatLog[],
-    actorName?: string
-  ): Promise<string | null> {
-    const nowIso = new Date().toISOString();
-    const actor = actorName || managerLabel || "담당자";
-
-    // 등록된 제품 목록에 없는 고아 재고 행 정리
-    const validProdIds = new Set(products.map((p) => p.id));
-    const orphanStockIds = stocks
-      .filter((s) => !validProdIds.has(s.product_id))
-      .map((s) => s.id);
-    if (orphanStockIds.length > 0) {
-      await supabase.from("hazmat_stocks").delete().in("id", orphanStockIds);
-    }
-
-    const upserts: {
-      plant_name: string;
-      product_id: string;
-      unit_count: number;
-      total_liters: number;
-      updated_by: string;
-      updated_at: string;
-    }[] = [];
-
-    for (const pl of PLANTS) {
-      for (const p of products) {
-        const sumDelta = targetLogs
-          .filter(
-            (lg) =>
-              lg.plant_name === pl &&
-              (lg.product_id === p.id ||
-                (!lg.product_id && lg.product_name === p.product_name))
-          )
-          .reduce((acc, lg) => acc + (Number(lg.delta_units) || 0), 0);
-
-        const finalUnits = roundNum(Math.max(0, sumDelta));
-        const finalLiters = roundNum(finalUnits * (Number(p.liters_per_unit) || 0));
-
-        upserts.push({
-          plant_name: pl,
-          product_id: p.id,
-          unit_count: finalUnits,
-          total_liters: finalLiters,
-          updated_by: actor,
-          updated_at: nowIso,
-        });
-      }
-    }
-
-    if (upserts.length > 0) {
-      const { error } = await supabase
-        .from("hazmat_stocks")
-        .upsert(upserts, { onConflict: "plant_name,product_id" });
-      if (error) return error.message;
-    }
-
-    return null;
-  }
 
   async function handleManualSyncStocks() {
     if (deletingBulk) return;
@@ -1416,7 +1445,9 @@ const resolvedEditInOutActor =
       alert("재고 동기화 실패: " + syncErr);
       return;
     }
-    setMsg("현재 등록된 입·출고 및 실사 이력 기준으로 1·2공장 보유 재고가 동기화되었습니다.");
+    setMsg(
+      "현재 등록된 입·출고 및 실사 이력 기준으로 실사 대비 차이와 1·2공장 보유 재고가 동기화되었습니다."
+    );
     await loadAll();
   }
 
@@ -1431,7 +1462,7 @@ const resolvedEditInOutActor =
 
     if (
       !window.confirm(
-        `선택한 ${sectionLabel} ${targetLogs.length}건을 일괄 삭제하시겠습니까?\n\n※ 삭제 시 남은 이력 기준으로 현재 보유 재고가 자동 재계산됩니다.`
+        `선택한 ${sectionLabel} ${targetLogs.length}건을 일괄 삭제하시겠습니까?\n\n※ 삭제 시 남은 이력 기준으로 실사 대비 차이와 현재 보유 재고가 자동 재계산됩니다.`
       )
     ) {
       return;
@@ -1467,7 +1498,7 @@ const resolvedEditInOutActor =
     }
 
     setMsg(
-      `${sectionLabel} ${targetLogs.length}건이 일괄 삭제되었으며 남은 이력 기준으로 보유 재고가 자동 재계산되었습니다.`
+      `${sectionLabel} ${targetLogs.length}건이 일괄 삭제되었으며 남은 이력 기준으로 실사 차이와 보유 재고가 자동 재계산되었습니다.`
     );
     await loadAll();
   }
@@ -1576,7 +1607,7 @@ const resolvedEditInOutActor =
     await loadAll();
   }
 
-  // ==================== [엑셀(CSV) 다운로드] ====================
+  // ==================== [엑셀 다운로드] ====================
   function triggerCsvDownload(
     headers: string[],
     rows: (string | number)[][],
@@ -1799,7 +1830,7 @@ const resolvedEditInOutActor =
         "변동 용량(L)",
         "반영 후 재고 수량",
         "반영 후 재고 용량(L)",
-"사유 / 비고",
+        "사유 / 비고",
         "위험물안전관리자",
         "담당자",
       ],
@@ -1863,11 +1894,11 @@ const resolvedEditInOutActor =
         lg.memo || "",
         lg.actor_name || "",
       ]),
-`옥외저장소_위험물_일자별재고현황_${getTodayYmd()}.csv`
+      `옥외저장소_위험물_일자별재고현황_${getTodayYmd()}.csv`
     );
   }
 
-function downloadSummaryExcel() {
+  function downloadSummaryExcel() {
     const today = getTodayYmd();
 
     const escapeXml = (val: string | number | null | undefined) =>
@@ -1915,7 +1946,7 @@ function downloadSummaryExcel() {
       )
     );
 
-    // 2. 1공장 · 2공장별 요약 (기타 비위험물 제외, 공장 사이 빈 행 구분, 행 높이 17.25)
+    // 2. 1공장 · 2공장별 요약 (공장 사이 빈 행 구분, 행 높이 17.25)
     PLANTS.forEach((plant, pIdx) => {
       if (pIdx > 0) {
         xmlRows.push(blankRow);
@@ -2149,7 +2180,7 @@ function downloadSummaryExcel() {
             >
               📋 현장 실사 일괄 등록
             </button>
-<button type="button" className="btn" onClick={openTxModal}>
+            <button type="button" className="btn" onClick={openTxModal}>
               + 입·출고 등록
             </button>
             <button
@@ -2172,7 +2203,7 @@ function downloadSummaryExcel() {
           </p>
         )}
 
-<style>{`
+        <style>{`
           @media print {
             .topbar,
             .no-print {
@@ -2539,7 +2570,7 @@ function downloadSummaryExcel() {
           )}
         </div>
 
-{/* 4. 입출고 현황 (체크박스 일괄 삭제 + 수정 버튼) */}
+        {/* 3. 입출고 현황 (체크박스 일괄 삭제 + 수정 버튼) */}
         <div className="card section">
           <div
             style={{
@@ -2554,7 +2585,7 @@ function downloadSummaryExcel() {
             <div>
               <h2 style={{ margin: 0 }}>🚚 입출고 현황</h2>
               <div className="muted" style={{ fontSize: 12.5 }}>
-                항목을 체크해 일괄 삭제하거나 수정할 수 있으며, 변경 시 현재 재고가 자동 재계산됩니다.
+                항목을 체크해 일괄 삭제하거나 수정할 수 있으며, 변경 시 실사 대비 차이와 현재 재고가 자동 재계산됩니다.
               </div>
             </div>
 
@@ -2621,7 +2652,7 @@ function downloadSummaryExcel() {
                     <th>제품명</th>
                     <th>변동 수량</th>
                     <th>환산 용량(L)</th>
-<th>반영 후 재고</th>
+                    <th>반영 후 재고</th>
                     <th>사유 / 비고</th>
                     <th>위험물안전관리자</th>
                     <th>담당자</th>
@@ -2725,7 +2756,7 @@ function downloadSummaryExcel() {
           )}
         </div>
 
-        {/* 5. 일자별 재고 현황 (체크박스 일괄 삭제 + 수정 버튼 + 저장소별 정렬) */}
+        {/* 4. 일자별 재고 현황 (체크박스 일괄 삭제 + 수정 버튼 + 저장소별 정렬 + 기본 접힘) */}
         <div className="card section">
           <div
             style={{
@@ -2983,111 +3014,111 @@ function downloadSummaryExcel() {
                             })}
                           </tbody>
                         </table>
-</div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
-          {/* 5. ERP 전산 대조용: 1+2공장 합산 총량표 */}
-          <div className="card section">
-            <div
+        {/* 5. ERP 전산 대조용: 1+2공장 합산 총량표 */}
+        <div className="card section">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 12,
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0 }}>📊 1+2공장 합산 총량 (ERP 전산 대조용)</h2>
+              <div className="muted" style={{ fontSize: 12.5 }}>
+                ERP 전산의 통합 재고 수량과 1·2공장 분산 재고 합계를 바로 대조할 수 있습니다.
+              </div>
+            </div>
+            <label
               style={{
-                display: "flex",
-                justifyContent: "space-between",
+                display: "inline-flex",
                 alignItems: "center",
-                marginBottom: 12,
-                flexWrap: "wrap",
-                gap: 8,
+                gap: 6,
+                fontSize: 13,
+                cursor: "pointer",
+                color: "#334155",
               }}
             >
-              <div>
-                <h2 style={{ margin: 0 }}>📊 1+2공장 합산 총량 (ERP 전산 대조용)</h2>
-                <div className="muted" style={{ fontSize: 12.5 }}>
-                  ERP 전산의 통합 재고 수량과 1·2공장 분산 재고 합계를 바로 대조할 수 있습니다.
-                </div>
-              </div>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 6,
-                  fontSize: 13,
-                  cursor: "pointer",
-                  color: "#334155",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={showZeroErpRows}
-                  onChange={(e) => setShowZeroErpRows(e.target.checked)}
-                />
-                재고 0 품목도 모두 보기
-              </label>
-            </div>
-
-            <div className="tablewrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>유별</th>
-                    <th>제품명</th>
-                    <th style={{ textAlign: "right" }}>1공장</th>
-                    <th style={{ textAlign: "right" }}>2공장</th>
-                    <th style={{ textAlign: "right", background: "#eff6ff", color: "#1e3a8a" }}>
-                      1+2공장 합계 (ERP 대조)
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {erpCombinedProducts.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="empty">
-                        현재 보유 중인 재고 품목이 없습니다.
-                      </td>
-                    </tr>
-                  ) : (
-                    erpCombinedProducts.map((row) => {
-                      const u = row.product.container_unit;
-                      return (
-                        <tr key={row.product.id}>
-                          <td>{row.product.hazard_class}</td>
-                          <td>
-                            <b>{row.product.product_name}</b>
-                          </td>
-                          <td style={{ textAlign: "right" }}>
-                            {row.u1 > 0
-                              ? `${row.u1}${u} (${row.l1.toLocaleString()}L)`
-                              : "-"}
-                          </td>
-                          <td style={{ textAlign: "right" }}>
-                            {row.u2 > 0
-                              ? `${row.u2}${u} (${row.l2.toLocaleString()}L)`
-                              : "-"}
-                          </td>
-                          <td
-                            style={{
-                              textAlign: "right",
-                              fontWeight: 800,
-                              background: "#f8fbff",
-                              color: "#1e3a8a",
-                            }}
-                          >
-                            {row.totalUnits}
-                            {u} ({row.totalLiters.toLocaleString()}L)
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+              <input
+                type="checkbox"
+                checked={showZeroErpRows}
+                onChange={(e) => setShowZeroErpRows(e.target.checked)}
+              />
+              재고 0 품목도 모두 보기
+            </label>
           </div>
-        </main>
+
+          <div className="tablewrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>유별</th>
+                  <th>제품명</th>
+                  <th style={{ textAlign: "right" }}>1공장</th>
+                  <th style={{ textAlign: "right" }}>2공장</th>
+                  <th style={{ textAlign: "right", background: "#eff6ff", color: "#1e3a8a" }}>
+                    1+2공장 합계 (ERP 대조)
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {erpCombinedProducts.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="empty">
+                      현재 보유 중인 재고 품목이 없습니다.
+                    </td>
+                  </tr>
+                ) : (
+                  erpCombinedProducts.map((row) => {
+                    const u = row.product.container_unit;
+                    return (
+                      <tr key={row.product.id}>
+                        <td>{row.product.hazard_class}</td>
+                        <td>
+                          <b>{row.product.product_name}</b>
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          {row.u1 > 0
+                            ? `${row.u1}${u} (${row.l1.toLocaleString()}L)`
+                            : "-"}
+                        </td>
+                        <td style={{ textAlign: "right" }}>
+                          {row.u2 > 0
+                            ? `${row.u2}${u} (${row.l2.toLocaleString()}L)`
+                            : "-"}
+                        </td>
+                        <td
+                          style={{
+                            textAlign: "right",
+                            fontWeight: 800,
+                            background: "#f8fbff",
+                            color: "#1e3a8a",
+                          }}
+                        >
+                          {row.totalUnits}
+                          {u} ({row.totalLiters.toLocaleString()}L)
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </main>
 
       {/* 모달 1: [+ 입·출고 등록] */}
       {showTxModal && (
@@ -3127,7 +3158,7 @@ function downloadSummaryExcel() {
               </button>
             </div>
 
-<div className="formgrid">
+            <div className="formgrid">
               <div className="field">
                 <label>일자</label>
                 <input
@@ -3337,7 +3368,7 @@ function downloadSummaryExcel() {
               </div>
             )}
 
-<div className="formgrid" style={{ marginTop: 10 }}>
+            <div className="formgrid" style={{ marginTop: 10 }}>
               <div className="field">
                 <label>위험물안전관리자</label>
                 <input
@@ -3482,7 +3513,7 @@ function downloadSummaryExcel() {
               </div>
             </div>
 
-<div className="field" style={{ marginBottom: 12 }}>
+            <div className="field" style={{ marginBottom: 12 }}>
               <label>실사 대상 옥외저장소</label>
               <div style={{ display: "flex", gap: 6 }}>
                 {PLANTS.map((pl) => (
@@ -3535,7 +3566,7 @@ function downloadSummaryExcel() {
                 borderRadius: 8,
               }}
             >
-<table style={{ width: "100%", minWidth: 0 }}>
+              <table style={{ width: "100%", minWidth: 0 }}>
                 <thead>
                   <tr>
                     <th style={{ whiteSpace: "nowrap" }}>유별</th>
@@ -3657,7 +3688,7 @@ function downloadSummaryExcel() {
               />
             </div>
 
-<div
+            <div
               style={{
                 display: "flex",
                 justifyContent: "flex-end",
@@ -3717,7 +3748,7 @@ function downloadSummaryExcel() {
                     : "현장 실사 내역 수정"}
                 </h3>
                 <div className="muted" style={{ fontSize: 12 }}>
-                  내역을 수정하면 현재 공장별 보유 재고도 자동으로 재계산됩니다.
+                  내역을 수정하면 실사 대비 차이와 현재 공장별 보유 재고도 자동으로 재계산됩니다.
                 </div>
               </div>
               <button
@@ -3740,7 +3771,7 @@ function downloadSummaryExcel() {
                 />
               </div>
 
-<div className="field">
+              <div className="field">
                 <label>옥외저장소</label>
                 <select
                   className="input"
@@ -3860,7 +3891,7 @@ function downloadSummaryExcel() {
               />
             </div>
 
-{editingLog.change_type === "입고" || editingLog.change_type === "출고" ? (
+            {editingLog.change_type === "입고" || editingLog.change_type === "출고" ? (
               <>
                 <div className="formgrid" style={{ marginTop: 10 }}>
                   <div className="field">
