@@ -69,31 +69,49 @@ const OUTBOUND_DESTINATIONS: Record<string, readonly string[]> = {
 };
 
 const DEST_PREFIX = "[출고장소:";
+const HAZMAT_MGR_PREFIX = "[위험물담당:";
 
-function formatMemoWithDest(dest: string, memo: string): string {
-  const cleanDest = dest.trim();
-  const cleanMemo = memo.trim();
-  if (!cleanDest) return cleanMemo;
-  return cleanMemo
-    ? `${DEST_PREFIX} ${cleanDest}] ${cleanMemo}`
-    : `${DEST_PREFIX} ${cleanDest}]`;
+function formatTxMemo(params: {
+  destination?: string;
+  hazmatManager?: string;
+  memo?: string;
+}): string {
+  const parts: string[] = [];
+  const cleanDest = (params.destination || "").trim();
+  const cleanHaz = (params.hazmatManager || "").trim();
+  const cleanMemo = (params.memo || "").trim();
+  if (cleanDest) parts.push(`${DEST_PREFIX} ${cleanDest}]`);
+  if (cleanHaz) parts.push(`${HAZMAT_MGR_PREFIX} ${cleanHaz}]`);
+  if (cleanMemo) parts.push(cleanMemo);
+  return parts.join(" ");
 }
 
-function parseMemoAndDest(rawMemo: string | null | undefined): {
+function parseTxMemo(rawMemo: string | null | undefined): {
   destination: string;
+  hazmatManager: string;
   cleanMemo: string;
 } {
-  const text = (rawMemo || "").trim();
-  if (!text.startsWith(DEST_PREFIX)) {
-    return { destination: "", cleanMemo: text };
+  let text = (rawMemo || "").trim();
+  let destination = "";
+  let hazmatManager = "";
+
+  if (text.startsWith(DEST_PREFIX)) {
+    const closeIdx = text.indexOf("]");
+    if (closeIdx !== -1) {
+      destination = text.slice(DEST_PREFIX.length, closeIdx).trim();
+      text = text.slice(closeIdx + 1).trim();
+    }
   }
-  const closeIdx = text.indexOf("]");
-  if (closeIdx === -1) {
-    return { destination: "", cleanMemo: text };
+
+  if (text.startsWith(HAZMAT_MGR_PREFIX)) {
+    const closeIdx = text.indexOf("]");
+    if (closeIdx !== -1) {
+      hazmatManager = text.slice(HAZMAT_MGR_PREFIX.length, closeIdx).trim();
+      text = text.slice(closeIdx + 1).trim();
+    }
   }
-  const destination = text.slice(DEST_PREFIX.length, closeIdx).trim();
-  const cleanMemo = text.slice(closeIdx + 1).trim();
-  return { destination, cleanMemo };
+
+  return { destination, hazmatManager, cleanMemo: text };
 }
 
 function getPlantOrder(plantName: string): number {
@@ -143,6 +161,8 @@ export default function HazmatInventoryPage() {
   const [txDestCustom, setTxDestCustom] = useState<string>("");
   const [txProductId, setTxProductId] = useState<string>("");
   const [txUnits, setTxUnits] = useState<string>("");
+  const [txHazmatManager, setTxHazmatManager] = useState<string>("");
+  const [txInOutManager, setTxInOutManager] = useState<string>("");
   const [txMemo, setTxMemo] = useState<string>("");
   const [savingTx, setSavingTx] = useState(false);
 
@@ -180,6 +200,7 @@ export default function HazmatInventoryPage() {
   const [editLogDestCustom, setEditLogDestCustom] = useState<string>("");
   const [editLogProductId, setEditLogProductId] = useState<string>("");
   const [editLogQtyInput, setEditLogQtyInput] = useState<string>("");
+  const [editLogHazmatManager, setEditLogHazmatManager] = useState<string>("");
   const [editLogMemo, setEditLogMemo] = useState<string>("");
   const [editLogActorName, setEditLogActorName] = useState<string>("");
   const [savingLogEdit, setSavingLogEdit] = useState(false);
@@ -470,6 +491,8 @@ export default function HazmatInventoryPage() {
       setTxProductId(products[0].id);
     }
     setTxUnits("");
+    setTxHazmatManager("");
+    setTxInOutManager("");
     setTxMemo("");
     setShowTxModal(true);
   }
@@ -546,6 +569,14 @@ export default function HazmatInventoryPage() {
       alert(`올바른 수량(${selectedTxProduct.container_unit})을 입력해 주세요.`);
       return;
     }
+    if (!txHazmatManager.trim()) {
+      alert("위험물 담당자를 입력해 주세요.");
+      return;
+    }
+    if (!txInOutManager.trim()) {
+      alert("입출고 담당자를 입력해 주세요.");
+      return;
+    }
     if (txType === "출고" && inputUnitsNum > prevUnitsNum) {
       alert(
         `현재 보유 수량(${prevUnitsNum}${selectedTxProduct.container_unit})보다 많은 수량을 출고할 수 없습니다.`
@@ -571,7 +602,8 @@ export default function HazmatInventoryPage() {
 
     const deltaUnits = txType === "입고" ? validUnitsNum : -validUnitsNum;
     const deltaLiters = txType === "입고" ? calcDeltaLiters : -calcDeltaLiters;
-    const actor = managerLabel || "담당자";
+    const hazmatMgr = txHazmatManager.trim();
+    const inOutMgr = txInOutManager.trim();
 
     setSavingTx(true);
     const nowIso = new Date().toISOString();
@@ -583,7 +615,7 @@ export default function HazmatInventoryPage() {
         product_id: selectedTxProduct.id,
         unit_count: previewAfterUnits,
         total_liters: previewAfterLiters,
-        updated_by: actor,
+        updated_by: inOutMgr,
         updated_at: nowIso,
       },
       { onConflict: "plant_name,product_id" }
@@ -595,8 +627,11 @@ export default function HazmatInventoryPage() {
       return;
     }
 
-    const storedMemo =
-      txType === "출고" ? formatMemoWithDest(resolvedTxDest, txMemo) : txMemo.trim();
+    const storedMemo = formatTxMemo({
+      destination: txType === "출고" ? resolvedTxDest : "",
+      hazmatManager: hazmatMgr,
+      memo: txMemo,
+    });
 
     const { error: logErr } = await supabase.from("hazmat_logs").insert({
       work_date: txDate,
@@ -612,7 +647,7 @@ export default function HazmatInventoryPage() {
       after_units: previewAfterUnits,
       after_liters: previewAfterLiters,
       memo: storedMemo,
-      actor_name: actor,
+      actor_name: inOutMgr,
     });
 
     if (logErr) {
@@ -637,7 +672,7 @@ export default function HazmatInventoryPage() {
           product_id: selectedTxProduct.id,
           unit_count: destAfterUnits,
           total_liters: destAfterLiters,
-          updated_by: actor,
+          updated_by: inOutMgr,
           updated_at: nowIso,
         },
         { onConflict: "plant_name,product_id" }
@@ -649,9 +684,14 @@ export default function HazmatInventoryPage() {
         return;
       }
 
-      const transferInMemo = txMemo.trim()
+      const transferBaseMemo = txMemo.trim()
         ? `${txPlant}에서 이동입고 (${txMemo.trim()})`
         : `${txPlant}에서 이동입고`;
+
+      const transferInMemo = formatTxMemo({
+        hazmatManager: hazmatMgr,
+        memo: transferBaseMemo,
+      });
 
       await supabase.from("hazmat_logs").insert({
         work_date: txDate,
@@ -667,7 +707,7 @@ export default function HazmatInventoryPage() {
         after_units: destAfterUnits,
         after_liters: destAfterLiters,
         memo: transferInMemo,
-        actor_name: actor,
+        actor_name: inOutMgr,
       });
     }
 
@@ -696,7 +736,7 @@ export default function HazmatInventoryPage() {
     await loadAll();
   }
 
-// ==================== [📋 현장 실사 일괄 등록] ====================
+  // ==================== [📋 현장 실사 일괄 등록] ====================
   function initAllAuditInputs() {
     const next: Record<string, Record<string, string>> = {};
     for (const pl of PLANTS) {
@@ -804,7 +844,7 @@ export default function HazmatInventoryPage() {
       return;
     }
     if (auditDiffList.length === 0) {
-      alert("1·2공장 모두 현재 장부 수량과 차이가 있는 품목이 없습니다.");
+      alert("1·2공장 모두 현재 재고수량과 차이가 있는 품목이 없습니다.");
       return;
     }
 
@@ -860,7 +900,7 @@ export default function HazmatInventoryPage() {
       return;
     }
 
-const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length;
+    const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length;
     const c2 = auditDiffList.filter((d) => d.plantName === "2공장 옥외저장소").length;
 
     initAllAuditInputs();
@@ -884,7 +924,7 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
     setEditLogPlant(lg.plant_name);
     setEditLogType(lg.change_type);
 
-    const { destination, cleanMemo } = parseMemoAndDest(lg.memo);
+    const { destination, hazmatManager, cleanMemo } = parseTxMemo(lg.memo);
     const destOptions = OUTBOUND_DESTINATIONS[lg.plant_name] || [];
     if (destination && destOptions.includes(destination) && destination !== "기타") {
       setEditLogDestSelect(destination);
@@ -908,6 +948,7 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
     } else {
       setEditLogQtyInput(String(Number(lg.delta_units) || 0));
     }
+    setEditLogHazmatManager(hazmatManager);
     setEditLogMemo(cleanMemo);
     setEditLogActorName(lg.actor_name || "");
   }
@@ -1049,10 +1090,13 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
       return;
     }
 
-    const updatedMemo =
-      editLogType === "출고"
-        ? formatMemoWithDest(resolvedEditDest, editLogMemo)
-        : editLogMemo.trim();
+    const updatedMemo = isInOut
+      ? formatTxMemo({
+          destination: editLogType === "출고" ? resolvedEditDest : "",
+          hazmatManager: editLogHazmatManager.trim(),
+          memo: editLogMemo,
+        })
+      : editLogMemo.trim();
 
     const { error: logErr } = await supabase
       .from("hazmat_logs")
@@ -1440,10 +1484,11 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
         "반영 후 재고 수량",
         "반영 후 재고 용량(L)",
         "사유 / 비고",
-        "담당자",
+        "위험물 담당자",
+        "입출고 담당자",
       ],
       inOutLogs.map((lg) => {
-        const { destination, cleanMemo } = parseMemoAndDest(lg.memo);
+        const { destination, hazmatManager, cleanMemo } = parseTxMemo(lg.memo);
         return [
           lg.work_date,
           lg.plant_name,
@@ -1458,6 +1503,7 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
           Number(lg.after_units) || 0,
           Number(lg.after_liters) || 0,
           cleanMemo,
+          hazmatManager,
           lg.actor_name || "",
         ];
       }),
@@ -1479,8 +1525,8 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
         "제품명",
         "단위",
         "단위당 용량(L)",
-        "장부 대비 차이 수량",
-        "장부 대비 차이 용량(L)",
+        "실사 대비 차이 수량",
+        "실사 대비 차이 용량(L)",
         "실사 확정 재고 수량",
         "실사 확정 재고 용량(L)",
         "상세 / 메모",
@@ -1936,7 +1982,7 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
           </div>
         </div>
 
-        {/* 4. 입출고 현황 (전체 현황 표 형태 + 출고장소 표시) */}
+        {/* 4. 입출고 현황 (전체 현황 표 형태 + 출고장소 + 위험물 담당자 + 입출고 담당자) */}
         <div className="card section">
           <div
             style={{
@@ -1994,14 +2040,17 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
                     <th>환산 용량(L)</th>
                     <th>반영 후 재고</th>
                     <th>사유 / 비고</th>
-                    <th>담당자</th>
+                    <th>위험물 담당자</th>
+                    <th>입출고 담당자</th>
                     <th>관리</th>
                   </tr>
                 </thead>
                 <tbody>
                   {inOutLogs.map((lg) => {
                     const isIn = lg.change_type === "입고";
-                    const { destination, cleanMemo } = parseMemoAndDest(lg.memo);
+                    const { destination, hazmatManager, cleanMemo } = parseTxMemo(
+                      lg.memo
+                    );
                     return (
                       <tr key={lg.id}>
                         <td style={{ whiteSpace: "nowrap" }}>{lg.work_date}</td>
@@ -2056,6 +2105,9 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
                           </b>
                         </td>
                         <td>{cleanMemo || "-"}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {hazmatManager || "-"}
+                        </td>
                         <td style={{ whiteSpace: "nowrap" }}>{lg.actor_name || "-"}</td>
                         <td>
                           <div style={{ display: "flex", gap: 4 }}>
@@ -2201,7 +2253,7 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
                               <th>구분</th>
                               <th>유별</th>
                               <th>제품명</th>
-                              <th>장부 대비 차이</th>
+                              <th>실사 대비 차이</th>
                               <th>환산 용량(L)</th>
                               <th>실사 확정 재고</th>
                               <th>상세 / 메모</th>
@@ -2427,6 +2479,43 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
               </div>
             </div>
 
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>제품 선택 (등록된 제품별 용량 기준)</label>
+              <select
+                className="input"
+                value={txProductId}
+                onChange={(e) => setTxProductId(e.target.value)}
+              >
+                {HAZARD_CLASSES.map((hc) => {
+                  const group = products.filter((p) => p.hazard_class === hc);
+                  if (group.length === 0) return null;
+                  return (
+                    <optgroup key={hc} label={`■ ${hc}`}>
+                      {group.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.product_name} (1{p.container_unit} = {p.liters_per_unit}L)
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+              {selectedTxProduct && (
+                <small className="muted" style={{ display: "block", marginTop: 4 }}>
+                  구분: <b>{selectedTxProduct.hazard_class}</b> · 단위용량:{" "}
+                  <b>
+                    1{selectedTxProduct.container_unit} ={" "}
+                    {selectedTxProduct.liters_per_unit}L
+                  </b>{" "}
+                  · 현재 {txPlant.replace(" 옥외저장소", "")} 보유:{" "}
+                  <b>
+                    {prevUnitsNum}
+                    {selectedTxProduct.container_unit} ({prevLitersNum.toLocaleString()}L)
+                  </b>
+                </small>
+              )}
+            </div>
+
             {txType === "출고" && (
               <div className="field" style={{ marginTop: 10 }}>
                 <label>출고장소</label>
@@ -2471,43 +2560,6 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
                 )}
               </div>
             )}
-
-            <div className="field" style={{ marginTop: 10 }}>
-              <label>제품 선택 (등록된 제품별 용량 기준)</label>
-              <select
-                className="input"
-                value={txProductId}
-                onChange={(e) => setTxProductId(e.target.value)}
-              >
-                {HAZARD_CLASSES.map((hc) => {
-                  const group = products.filter((p) => p.hazard_class === hc);
-                  if (group.length === 0) return null;
-                  return (
-                    <optgroup key={hc} label={`■ ${hc}`}>
-                      {group.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.product_name} (1{p.container_unit} = {p.liters_per_unit}L)
-                        </option>
-                      ))}
-                    </optgroup>
-                  );
-                })}
-              </select>
-              {selectedTxProduct && (
-                <small className="muted" style={{ display: "block", marginTop: 4 }}>
-                  구분: <b>{selectedTxProduct.hazard_class}</b> · 단위용량:{" "}
-                  <b>
-                    1{selectedTxProduct.container_unit} ={" "}
-                    {selectedTxProduct.liters_per_unit}L
-                  </b>{" "}
-                  · 현재 {txPlant.replace(" 옥외저장소", "")} 보유:{" "}
-                  <b>
-                    {prevUnitsNum}
-                    {selectedTxProduct.container_unit} ({prevLitersNum.toLocaleString()}L)
-                  </b>
-                </small>
-              )}
-            </div>
 
             {selectedTxProduct && (
               <div className="field" style={{ marginTop: 10 }}>
@@ -2577,6 +2629,26 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
                 </div>
               </div>
             )}
+
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>위험물 담당자</label>
+              <input
+                className="input"
+                placeholder="위험물 담당자 성명 입력"
+                value={txHazmatManager}
+                onChange={(e) => setTxHazmatManager(e.target.value)}
+              />
+            </div>
+
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>입출고 담당자</label>
+              <input
+                className="input"
+                placeholder="입출고 담당자 성명 입력"
+                value={txInOutManager}
+                onChange={(e) => setTxInOutManager(e.target.value)}
+              />
+            </div>
 
             <div className="field" style={{ marginTop: 10 }}>
               <label>사유 / 비고 (선택)</label>
@@ -2679,7 +2751,7 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
             </div>
 
             <div className="field" style={{ marginBottom: 12 }}>
-              <label>실사 대상 옥외저장소 (탭 전환 시 입력값 유지)</label>
+              <label>실사 대상 옥외저장소</label>
               <div style={{ display: "flex", gap: 6 }}>
                 {PLANTS.map((pl) => {
                   const plDiffCount = auditDiffList.filter(
@@ -2742,9 +2814,9 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
                   <tr>
                     <th>유별</th>
                     <th>제품명 (단위용량)</th>
-                    <th style={{ textAlign: "right" }}>현재 장부</th>
+                    <th style={{ textAlign: "right" }}>현재 재고수량</th>
                     <th style={{ textAlign: "center", width: 125 }}>실사 확인 수량</th>
-                    <th style={{ textAlign: "right" }}>장부 대비 차이</th>
+                    <th style={{ textAlign: "right" }}>실사 대비 차이</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2779,7 +2851,7 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
                               gap: 4,
                             }}
                           >
-<input
+                            <input
                               type="number"
                               step="any"
                               min="0"
@@ -2985,6 +3057,29 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
               )}
             </div>
 
+            <div className="field" style={{ marginTop: 10 }}>
+              <label>제품 선택</label>
+              <select
+                className="input"
+                value={editLogProductId}
+                onChange={(e) => setEditLogProductId(e.target.value)}
+              >
+                {HAZARD_CLASSES.map((hc) => {
+                  const group = products.filter((p) => p.hazard_class === hc);
+                  if (group.length === 0) return null;
+                  return (
+                    <optgroup key={hc} label={`■ ${hc}`}>
+                      {group.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.product_name} (1{p.container_unit} = {p.liters_per_unit}L)
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+            </div>
+
             {editLogType === "출고" && (
               <div className="field" style={{ marginTop: 10 }}>
                 <label>출고장소</label>
@@ -3018,35 +3113,12 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
             )}
 
             <div className="field" style={{ marginTop: 10 }}>
-              <label>제품 선택</label>
-              <select
-                className="input"
-                value={editLogProductId}
-                onChange={(e) => setEditLogProductId(e.target.value)}
-              >
-                {HAZARD_CLASSES.map((hc) => {
-                  const group = products.filter((p) => p.hazard_class === hc);
-                  if (group.length === 0) return null;
-                  return (
-                    <optgroup key={hc} label={`■ ${hc}`}>
-                      {group.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.product_name} (1{p.container_unit} = {p.liters_per_unit}L)
-                        </option>
-                      ))}
-                    </optgroup>
-                  );
-                })}
-              </select>
-            </div>
-
-            <div className="field" style={{ marginTop: 10 }}>
               <label>
                 {editLogType === "입고"
                   ? "입고 수량"
                   : editLogType === "출고"
                   ? "출고 수량"
-                  : "장부 대비 차이 수량 (+/- 입력)"}
+                  : "실사 대비 차이 수량 (+/- 입력)"}
               </label>
               <input
                 type="number"
@@ -3057,15 +3129,39 @@ const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소"
               />
             </div>
 
-            <div className="field" style={{ marginTop: 10 }}>
-              <label>담당자</label>
-              <input
-                className="input"
-                placeholder="담당자 성명 입력"
-                value={editLogActorName}
-                onChange={(e) => setEditLogActorName(e.target.value)}
-              />
-            </div>
+            {editingLog.change_type === "입고" || editingLog.change_type === "출고" ? (
+              <>
+                <div className="field" style={{ marginTop: 10 }}>
+                  <label>위험물 담당자</label>
+                  <input
+                    className="input"
+                    placeholder="위험물 담당자 성명 입력"
+                    value={editLogHazmatManager}
+                    onChange={(e) => setEditLogHazmatManager(e.target.value)}
+                  />
+                </div>
+
+                <div className="field" style={{ marginTop: 10 }}>
+                  <label>입출고 담당자</label>
+                  <input
+                    className="input"
+                    placeholder="입출고 담당자 성명 입력"
+                    value={editLogActorName}
+                    onChange={(e) => setEditLogActorName(e.target.value)}
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="field" style={{ marginTop: 10 }}>
+                <label>담당자</label>
+                <input
+                  className="input"
+                  placeholder="담당자 성명 입력"
+                  value={editLogActorName}
+                  onChange={(e) => setEditLogActorName(e.target.value)}
+                />
+              </div>
+            )}
 
             <div className="field" style={{ marginTop: 10 }}>
               <label>상세 / 비고</label>
