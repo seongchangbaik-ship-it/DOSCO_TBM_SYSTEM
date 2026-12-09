@@ -648,7 +648,7 @@ export default function HazmatInventoryPage() {
     (resolvedTxDest === "1공장 옥외저장소" || resolvedTxDest === "2공장 옥외저장소") &&
     resolvedTxDest !== txPlant;
 
-  const selectedTxProduct = products.find((p) => p.id === txProductId) || null;
+const selectedTxProduct = products.find((p) => p.id === txProductId) || null;
   const currentTxStock = selectedTxProduct
     ? stocks.find(
         (s) => s.plant_name === txPlant && s.product_id === selectedTxProduct.id
@@ -662,33 +662,115 @@ export default function HazmatInventoryPage() {
   const unitLiters = Number(selectedTxProduct?.liters_per_unit) || 0;
   const calcDeltaLiters = roundNum(validUnitsNum * unitLiters);
 
-  const previewAfterUnits =
-    txType === "입고"
-      ? roundNum(prevUnitsNum + validUnitsNum)
-      : roundNum(Math.max(0, prevUnitsNum - validUnitsNum));
-  const previewAfterLiters =
-    txType === "입고"
-      ? roundNum(prevLitersNum + calcDeltaLiters)
-      : roundNum(Math.max(0, prevLitersNum - calcDeltaLiters));
+  const txPreviewSim = (() => {
+    if (!selectedTxProduct) {
+      return {
+        dateBookUnits: 0,
+        finalUnits: 0,
+        finalLiters: 0,
+        overriddenAuditDate: null as string | null,
+        primaryExceeded: null as ReturnType<typeof calcPlantRowsFromUnits>[number] | null,
+        destExceeded: null as ReturnType<typeof calcPlantRowsFromUnits>[number] | null,
+      };
+    }
 
-  // 입고 시 현재 저장소 한도 초과 여부 미리보기
-  const txLimitExceeded = (() => {
-    if (!selectedTxProduct || txType !== "입고") return null;
-    const nextMap = getPlantUnitsMap(txPlant);
-    nextMap[selectedTxProduct.id] = previewAfterUnits;
-    const nextRows = calcPlantRowsFromUnits(txPlant, nextMap);
-    return nextRows.find((r) => r.limit !== null && r.stored > r.limit) || null;
+    const previewDeltaU = txType === "입고" ? validUnitsNum : -validUnitsNum;
+    const previewDeltaL = txType === "입고" ? calcDeltaLiters : -calcDeltaLiters;
+
+    const previewLogs: HazmatLog[] = [
+      ...logs,
+      {
+        id: "__preview_primary__",
+        work_date: txDate || getTodayYmd(),
+        plant_name: txPlant,
+        product_id: selectedTxProduct.id,
+        product_name: selectedTxProduct.product_name,
+        hazard_class: selectedTxProduct.hazard_class,
+        container_unit: selectedTxProduct.container_unit,
+        liters_per_unit: unitLiters,
+        change_type: txType,
+        delta_units: previewDeltaU,
+        delta_liters: previewDeltaL,
+        after_units: 0,
+        after_liters: 0,
+        memo: "",
+        actor_name: "",
+        created_at: "9999-12-31T23:59:59.999Z",
+      },
+    ];
+
+    if (isInterPlantTransfer) {
+      previewLogs.push({
+        id: "__preview_transfer__",
+        work_date: txDate || getTodayYmd(),
+        plant_name: resolvedTxDest,
+        product_id: selectedTxProduct.id,
+        product_name: selectedTxProduct.product_name,
+        hazard_class: selectedTxProduct.hazard_class,
+        container_unit: selectedTxProduct.container_unit,
+        liters_per_unit: unitLiters,
+        change_type: "입고",
+        delta_units: validUnitsNum,
+        delta_liters: calcDeltaLiters,
+        after_units: 0,
+        after_liters: 0,
+        memo: "",
+        actor_name: "",
+        created_at: "9999-12-31T23:59:59.999Z",
+      });
+    }
+
+    const sim = simulateLedgerAndStocks(previewLogs, products);
+    const dateBookUnits =
+      logs.length === 0
+        ? prevUnitsNum
+        : sim.beforeUnitsByLogId.get("__preview_primary__") ?? 0;
+    const finalUnits =
+      logs.length === 0
+        ? txType === "입고"
+          ? roundNum(prevUnitsNum + validUnitsNum)
+          : roundNum(Math.max(0, prevUnitsNum - validUnitsNum))
+        : sim.finalUnitsByPlant[txPlant]?.[selectedTxProduct.id] ?? 0;
+    const finalLiters = roundNum(finalUnits * unitLiters);
+
+    const laterAudits = logs
+      .filter(
+        (lg) =>
+          lg.change_type !== "입고" &&
+          lg.change_type !== "출고" &&
+          lg.plant_name === txPlant &&
+          (lg.product_id === selectedTxProduct.id ||
+            (!lg.product_id && lg.product_name === selectedTxProduct.product_name)) &&
+          (lg.work_date || "") >= (txDate || getTodayYmd())
+      )
+      .sort((a, b) => (b.work_date || "").localeCompare(a.work_date || ""));
+
+    const primaryExceeded =
+      calcPlantRowsFromUnits(txPlant, sim.finalUnitsByPlant[txPlant] || {}).find(
+        (r) => r.limit !== null && r.stored > r.limit
+      ) || null;
+
+    const destExceeded = isInterPlantTransfer
+      ? calcPlantRowsFromUnits(
+          resolvedTxDest,
+          sim.finalUnitsByPlant[resolvedTxDest] || {}
+        ).find((r) => r.limit !== null && r.stored > r.limit) || null
+      : null;
+
+    return {
+      dateBookUnits,
+      finalUnits,
+      finalLiters,
+      overriddenAuditDate: laterAudits[0]?.work_date || null,
+      primaryExceeded,
+      destExceeded,
+    };
   })();
 
-  // 저장소 간 이동 시 도착 저장소 한도 초과 여부 미리보기
-  const transferDestLimitExceeded = (() => {
-    if (!selectedTxProduct || !isInterPlantTransfer) return null;
-    const destMap = getPlantUnitsMap(resolvedTxDest);
-    const destCur = destMap[selectedTxProduct.id] ?? 0;
-    destMap[selectedTxProduct.id] = roundNum(destCur + validUnitsNum);
-    const destRows = calcPlantRowsFromUnits(resolvedTxDest, destMap);
-    return destRows.find((r) => r.limit !== null && r.stored > r.limit) || null;
-  })();
+  const previewAfterUnits = txPreviewSim.finalUnits;
+  const previewAfterLiters = txPreviewSim.finalLiters;
+  const txLimitExceeded = txPreviewSim.primaryExceeded;
+  const transferDestLimitExceeded = txPreviewSim.destExceeded;
 
   async function submitTransaction() {
     if (!selectedTxProduct || savingTx) return;
@@ -3533,14 +3615,24 @@ const auditDiffList = PLANTS.flatMap((pl) => {
                     {selectedTxProduct.container_unit} ×{" "}
                     {selectedTxProduct.liters_per_unit}L)
                   </div>
-                  <div>
-                    반영 후 {txPlant.replace(" 옥외저장소", "")} 재고:{" "}
+<div>
+                    {txDate} 기준 장부 재고:{" "}
+                    <b>
+                      {txPreviewSim.dateBookUnits}
+                      {selectedTxProduct.container_unit}
+                    </b>{" "}
+                    → 최종 현재 {txPlant.replace(" 옥외저장소", "")} 재고:{" "}
                     <b>
                       {previewAfterUnits}
                       {selectedTxProduct.container_unit} (
                       {previewAfterLiters.toLocaleString()} L)
                     </b>
                   </div>
+                  {txPreviewSim.overriddenAuditDate && (
+                    <div style={{ color: "#0f766e", fontSize: 12, marginTop: 4 }}>
+                      ※ {txPreviewSim.overriddenAuditDate} 현장실사(17시 마감) 이전 내역이므로 이후 실사 확정 재고는 유지되고 실사 대비 차이만 재계산됩니다.
+                    </div>
+                  )}
                   {txLimitExceeded && txLimitExceeded.limit !== null && (
                     <div style={{ color: "#dc2626", fontWeight: 700, marginTop: 4 }}>
                       ⚠️ [{txLimitExceeded.label}] 허가량 한도(
