@@ -85,11 +85,11 @@ export default function HazmatInventoryPage() {
   const [txMemo, setTxMemo] = useState<string>("");
   const [savingTx, setSavingTx] = useState(false);
 
-  // [📋 현장 실사 일괄 등록] 모달 상태
+// [📋 현장 실사 일괄 등록] 모달 상태 (1·2공장 동시 입력 보관)
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [auditDate, setAuditDate] = useState<string>(() => getTodayYmd());
   const [auditPlant, setAuditPlant] = useState<string>("1공장 옥외저장소");
-  const [auditInputs, setAuditInputs] = useState<Record<string, string>>({});
+  const [auditInputs, setAuditInputs] = useState<Record<string, Record<string, string>>>({});
   const [auditMemo, setAuditMemo] = useState<string>("");
   const [savingAudit, setSavingAudit] = useState(false);
 
@@ -454,14 +454,18 @@ export default function HazmatInventoryPage() {
     await loadAll();
   }
 
-  // ==================== [📋 현장 실사 일괄 등록] ====================
-  function initAuditInputsForPlant(targetPlant: string) {
-    const map: Record<string, string> = {};
-    const curUnits = getPlantUnitsMap(targetPlant);
-    for (const p of products) {
-      map[p.id] = String(curUnits[p.id] ?? 0);
+// ==================== [📋 현장 실사 일괄 등록] ====================
+  function initAllAuditInputs() {
+    const next: Record<string, Record<string, string>> = {};
+    for (const pl of PLANTS) {
+      const curUnits = getPlantUnitsMap(pl);
+      const plantMap: Record<string, string> = {};
+      for (const p of products) {
+        plantMap[p.id] = String(curUnits[p.id] ?? 0);
+      }
+      next[pl] = plantMap;
     }
-    setAuditInputs(map);
+    setAuditInputs(next);
   }
 
   function openAuditModal() {
@@ -470,45 +474,58 @@ export default function HazmatInventoryPage() {
       return;
     }
     setMsg("");
-    const defaultPlant = "1공장 옥외저장소";
     setAuditDate(getTodayYmd());
-    setAuditPlant(defaultPlant);
-    initAuditInputsForPlant(defaultPlant);
+    setAuditPlant("1공장 옥외저장소");
+    initAllAuditInputs();
     setAuditMemo("");
     setShowAuditModal(true);
   }
 
-  const auditProposedUnitsMap: Record<string, number> = (() => {
-    const map: Record<string, number> = {};
-    for (const p of products) {
-      const raw = auditInputs[p.id];
-      const num = Number(raw);
-      map[p.id] = raw !== undefined && raw.trim() !== "" && !Number.isNaN(num) && num >= 0 ? num : 0;
+  const auditProposedUnitsByPlant: Record<string, Record<string, number>> = (() => {
+    const result: Record<string, Record<string, number>> = {};
+    for (const pl of PLANTS) {
+      const plantRaw = auditInputs[pl] || {};
+      const map: Record<string, number> = {};
+      for (const p of products) {
+        const raw = plantRaw[p.id];
+        const num = Number(raw);
+        map[p.id] =
+          raw !== undefined && raw.trim() !== "" && !Number.isNaN(num) && num >= 0
+            ? num
+            : 0;
+      }
+      result[pl] = map;
     }
-    return map;
+    return result;
   })();
 
-  const auditExceededRows = calcPlantRowsFromUnits(
-    auditPlant,
-    auditProposedUnitsMap
-  ).filter((r) => r.limit !== null && r.stored > r.limit);
+  const auditExceededRows = PLANTS.flatMap((pl) =>
+    calcPlantRowsFromUnits(pl, auditProposedUnitsByPlant[pl] || {})
+      .filter((r) => r.limit !== null && r.stored > r.limit)
+      .map((r) => ({ ...r, plant: pl }))
+  );
 
-  const auditDiffList = products
-    .map((p) => {
-      const bookUnits = getPlantUnitsMap(auditPlant)[p.id] ?? 0;
-      const actualUnits = auditProposedUnitsMap[p.id] ?? 0;
-      const diffUnits = actualUnits - bookUnits;
-      const unitL = Number(p.liters_per_unit) || 0;
-      return {
-        product: p,
-        bookUnits,
-        actualUnits,
-        diffUnits,
-        diffLiters: diffUnits * unitL,
-        actualLiters: actualUnits * unitL,
-      };
-    })
-    .filter((x) => x.diffUnits !== 0);
+  const auditDiffList = PLANTS.flatMap((pl) => {
+    const bookMap = getPlantUnitsMap(pl);
+    const actualMap = auditProposedUnitsByPlant[pl] || {};
+    return products
+      .map((p) => {
+        const bookUnits = bookMap[p.id] ?? 0;
+        const actualUnits = actualMap[p.id] ?? 0;
+        const diffUnits = actualUnits - bookUnits;
+        const unitL = Number(p.liters_per_unit) || 0;
+        return {
+          plantName: pl,
+          product: p,
+          bookUnits,
+          actualUnits,
+          diffUnits,
+          diffLiters: diffUnits * unitL,
+          actualLiters: actualUnits * unitL,
+        };
+      })
+      .filter((x) => x.diffUnits !== 0);
+  });
 
   async function submitBulkAudit() {
     if (savingAudit) return;
@@ -516,26 +533,29 @@ export default function HazmatInventoryPage() {
       alert("실사 일자를 선택해 주세요.");
       return;
     }
-    for (const p of products) {
-      const raw = auditInputs[p.id];
-      const num = Number(raw);
-      if (raw === undefined || raw.trim() === "" || Number.isNaN(num) || num < 0) {
-        alert(`[${p.product_name}]의 실사 수량을 0 이상의 숫자로 입력해 주세요.`);
-        return;
+    for (const pl of PLANTS) {
+      const plantRaw = auditInputs[pl] || {};
+      for (const p of products) {
+        const raw = plantRaw[p.id];
+        const num = Number(raw);
+        if (raw === undefined || raw.trim() === "" || Number.isNaN(num) || num < 0) {
+          alert(`[${pl} - ${p.product_name}]의 실사 수량을 0 이상의 숫자로 입력해 주세요.`);
+          return;
+        }
       }
     }
     if (auditExceededRows.length > 0) {
       const warnText = auditExceededRows
         .map(
           (r) =>
-            `- ${r.label}: 예상 ${r.stored.toLocaleString()}L (한도 ${r.limit!.toLocaleString()}L)`
+            `- ${r.plant} [${r.label}]: 예상 ${r.stored.toLocaleString()}L (한도 ${r.limit!.toLocaleString()}L)`
         )
         .join("\n");
       alert(`지정수량 한도 초과 항목이 있어 저장할 수 없습니다:\n${warnText}`);
       return;
     }
     if (auditDiffList.length === 0) {
-      alert("현재 장부 수량과 차이가 있는 품목이 없습니다. 수량이 변경된 품목을 입력해 주세요.");
+      alert("1·2공장 모두 현재 장부 수량과 차이가 있는 품목이 없습니다.");
       return;
     }
 
@@ -544,7 +564,7 @@ export default function HazmatInventoryPage() {
     const actor = managerLabel || "현장 담당자";
 
     const stockUpserts = auditDiffList.map((d) => ({
-      plant_name: auditPlant,
+      plant_name: d.plantName,
       product_id: d.product.id,
       unit_count: d.actualUnits,
       total_liters: d.actualLiters,
@@ -566,7 +586,7 @@ export default function HazmatInventoryPage() {
       const baseNote = `장부 ${d.bookUnits}${d.product.container_unit} → 실사 ${d.actualUnits}${d.product.container_unit}`;
       return {
         work_date: auditDate,
-        plant_name: auditPlant,
+        plant_name: d.plantName,
         product_id: d.product.id,
         product_name: d.product.product_name,
         hazard_class: d.product.hazard_class,
@@ -590,10 +610,13 @@ export default function HazmatInventoryPage() {
       return;
     }
 
+    const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length;
+    const c2 = auditDiffList.filter((d) => d.plantName === "2공장 옥외저장소").length;
+
     setExpandedDates((prev) => ({ ...prev, [auditDate]: true }));
     setShowAuditModal(false);
     setMsg(
-      `[${auditPlant}] 현장 실사 일괄 반영 완료 — 총 ${auditDiffList.length}개 품목의 실물 재고가 새로운 기준점으로 확정되었습니다.`
+      `[1·2공장 옥외저장소] 현장 실사 일괄 반영 완료 — 총 ${auditDiffList.length}건(1공장 ${c1}건, 2공장 ${c2}건)의 실물 재고가 새로운 기준점으로 확정되었습니다.`
     );
     await loadAll();
   }
@@ -1612,7 +1635,7 @@ export default function HazmatInventoryPage() {
         </div>
       )}
 
-      {/* 모달 2: [📋 현장 실사 일괄 등록] (실물 조사 기준점 동기화) */}
+{/* 모달 2: [📋 현장 실사 일괄 등록] (1·2공장 동시 입력 후 일괄 확정) */}
       {showAuditModal && (
         <div
           style={{
@@ -1638,7 +1661,7 @@ export default function HazmatInventoryPage() {
               <div>
                 <h3 style={{ margin: 0 }}>📋 현장 실사 일괄 등록 (실물 재고 기준점 동기화)</h3>
                 <div className="muted" style={{ fontSize: 12.5 }}>
-                  창고에서 실제 확인한 드럼·통 수량을 입력하면 장부 대비 차이가 자동 기록되고 실물 수량으로 기준점이 맞춰집니다.
+                  1공장·2공장 탭을 오가며 실제 수량을 모두 입력한 뒤 하단 버튼으로 한 번에 확정할 수 있습니다.
                 </div>
               </div>
               <button
@@ -1669,26 +1692,29 @@ export default function HazmatInventoryPage() {
               </div>
 
               <div className="field" style={{ margin: 0 }}>
-                <label>실사 대상 옥외저장소</label>
+                <label>실사 대상 옥외저장소 (탭 전환 시 입력값 유지)</label>
                 <div style={{ display: "flex", gap: 6 }}>
-                  {PLANTS.map((pl) => (
-                    <button
-                      key={pl}
-                      type="button"
-                      className={auditPlant === pl ? "btn" : "btn secondary"}
-                      style={{
-                        flex: 1,
-                        background: auditPlant === pl ? "#0f766e" : undefined,
-                        borderColor: auditPlant === pl ? "#0f766e" : undefined,
-                      }}
-                      onClick={() => {
-                        setAuditPlant(pl);
-                        initAuditInputsForPlant(pl);
-                      }}
-                    >
-                      {pl}
-                    </button>
-                  ))}
+                  {PLANTS.map((pl) => {
+                    const plDiffCount = auditDiffList.filter(
+                      (d) => d.plantName === pl
+                    ).length;
+                    return (
+                      <button
+                        key={pl}
+                        type="button"
+                        className={auditPlant === pl ? "btn" : "btn secondary"}
+                        style={{
+                          flex: 1,
+                          background: auditPlant === pl ? "#0f766e" : undefined,
+                          borderColor: auditPlant === pl ? "#0f766e" : undefined,
+                        }}
+                        onClick={() => setAuditPlant(pl)}
+                      >
+                        {pl}
+                        {plDiffCount > 0 ? ` (${plDiffCount}건 변경)` : ""}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -1710,7 +1736,7 @@ export default function HazmatInventoryPage() {
                 {auditExceededRows
                   .map(
                     (r) =>
-                      `${r.label} ${r.stored.toLocaleString()}L (한도 ${r.limit!.toLocaleString()}L)`
+                      `${r.plant} [${r.label}] ${r.stored.toLocaleString()}L (한도 ${r.limit!.toLocaleString()}L)`
                   )
                   .join(" / ")}
               </div>
@@ -1733,7 +1759,7 @@ export default function HazmatInventoryPage() {
                 <tbody>
                   {products.map((p) => {
                     const bookU = getPlantUnitsMap(auditPlant)[p.id] ?? 0;
-                    const actualU = auditProposedUnitsMap[p.id] ?? 0;
+                    const actualU = auditProposedUnitsByPlant[auditPlant]?.[p.id] ?? 0;
                     const diffU = actualU - bookU;
                     const diffL = diffU * (Number(p.liters_per_unit) || 0);
                     return (
@@ -1773,11 +1799,14 @@ export default function HazmatInventoryPage() {
                                 padding: "5px 8px",
                                 fontWeight: 700,
                               }}
-                              value={auditInputs[p.id] ?? "0"}
+                              value={auditInputs[auditPlant]?.[p.id] ?? "0"}
                               onChange={(e) =>
                                 setAuditInputs((prev) => ({
                                   ...prev,
-                                  [p.id]: e.target.value,
+                                  [auditPlant]: {
+                                    ...(prev[auditPlant] || {}),
+                                    [p.id]: e.target.value,
+                                  },
                                 }))
                               }
                             />
@@ -1832,7 +1861,9 @@ export default function HazmatInventoryPage() {
               }}
             >
               <div style={{ fontSize: 13, color: "#334155" }}>
-                변경된 품목: <b>{auditDiffList.length}건</b>
+                변경된 품목: <b>총 {auditDiffList.length}건</b> (1공장{" "}
+                {auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length}건 · 2공장{" "}
+                {auditDiffList.filter((d) => d.plantName === "2공장 옥외저장소").length}건)
               </div>
               <div style={{ display: "flex", gap: 8 }}>
                 <button
@@ -1851,7 +1882,7 @@ export default function HazmatInventoryPage() {
                 >
                   {savingAudit
                     ? "일괄 반영 중..."
-                    : `실사 결과 일괄 확정 (${auditDiffList.length}건 변경)`}
+                    : `1·2공장 실사 결과 일괄 확정 (총 ${auditDiffList.length}건 변경)`}
                 </button>
               </div>
             </div>
