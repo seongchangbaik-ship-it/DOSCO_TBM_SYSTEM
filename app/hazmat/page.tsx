@@ -974,7 +974,7 @@ export default function HazmatInventoryPage() {
       .map((r) => ({ ...r, plant: pl }))
   );
 
-  const auditDiffList = PLANTS.flatMap((pl) => {
+const auditDiffList = PLANTS.flatMap((pl) => {
     const plantRaw = auditInputs[pl] || {};
     const bookMap = bookUnitsByPlantAsOfAuditDate[pl] || {};
     return products
@@ -996,8 +996,7 @@ export default function HazmatInventoryPage() {
           diffLiters: roundNum(diffUnits * unitL),
           actualLiters: roundNum(actualUnits * unitL),
         };
-      })
-      .filter((x) => x.diffUnits !== 0);
+      });
   });
 
   async function submitBulkAudit() {
@@ -1033,7 +1032,7 @@ export default function HazmatInventoryPage() {
       return;
     }
     if (auditDiffList.length === 0) {
-      alert("입력된 실사 수량이 없거나 현재 재고수량과 차이가 있는 품목이 없습니다.");
+      alert("입력된 실사 수량이 없습니다. 실사를 진행한 품목의 수량을 입력해 주세요.");
       return;
     }
 
@@ -3670,7 +3669,7 @@ export default function HazmatInventoryPage() {
                             <span style={{ fontSize: 12.5 }}>{p.container_unit}</span>
                           </div>
                         </td>
-                        <td
+<td
                           style={{
                             textAlign: "right",
                             fontWeight: 700,
@@ -3680,7 +3679,7 @@ export default function HazmatInventoryPage() {
                               ? "#15803d"
                               : diffU < 0
                               ? "#dc2626"
-                              : "#94a3b8",
+                              : "#0f766e",
                           }}
                         >
                           {!hasInput
