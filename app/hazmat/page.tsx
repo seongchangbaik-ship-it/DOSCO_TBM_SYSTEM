@@ -1309,7 +1309,7 @@ if (plantName === "1공장 옥외저장소") {
     return true;
   });
 
-  const dateGroups = (() => {
+const dateGroups = (() => {
     const map = new Map<string, HazmatLog[]>();
     for (const lg of filteredLogs) {
       const key = lg.work_date || "날짜미상";
@@ -1319,6 +1319,76 @@ if (plantName === "1공장 옥외저장소") {
     }
     return Array.from(map.entries()).sort(([a], [b]) => b.localeCompare(a));
   })();
+
+  function downloadLogsExcel() {
+    if (filteredLogs.length === 0) {
+      alert("다운로드할 재고 변동 이력이 없습니다.");
+      return;
+    }
+
+    const headers = [
+      "일자",
+      "저장소",
+      "구분",
+      "위험물 유별",
+      "제품명",
+      "단위",
+      "단위당 용량(L)",
+      "변동 수량",
+      "변동 용량(L)",
+      "확정 재고 수량",
+      "확정 재고 용량(L)",
+      "상세 / 비고",
+      "담당자",
+    ];
+
+    const escapeCsv = (val: string | number | null | undefined) => {
+      const str = String(val ?? "");
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+
+    const rows = filteredLogs.map((lg) => [
+      lg.work_date,
+      lg.plant_name,
+      lg.change_type,
+      lg.hazard_class,
+      lg.product_name,
+      lg.container_unit,
+      Number(lg.liters_per_unit) || 0,
+      Number(lg.delta_units) || 0,
+      Number(lg.delta_liters) || 0,
+      Number(lg.after_units) || 0,
+      Number(lg.after_liters) || 0,
+      lg.memo || "",
+      lg.actor_name || "",
+    ]);
+
+    const csvLines = [
+      headers.map(escapeCsv).join(","),
+      ...rows.map((r) => r.map(escapeCsv).join(",")),
+    ];
+
+    // 엑셀에서 한글이 깨지지 않도록 UTF-8 BOM(\uFEFF) 포함
+    const blob = new Blob(["\uFEFF" + csvLines.join("\r\n")], {
+      type: "text/csv;charset=utf-8;",
+    });
+
+    const filterLabel =
+      logFilter === "inout"
+        ? "입출고"
+        : logFilter === "audit"
+        ? "실사정정"
+        : "전체";
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `옥외저장소_위험물_재고이력_${filterLabel}_${getTodayYmd()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
 
   return (
     <div>
@@ -1806,7 +1876,7 @@ if (plantName === "1공장 옥외저장소") {
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+<div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               <button
                 type="button"
                 className={logFilter === "all" ? "btn" : "btn secondary"}
@@ -1835,6 +1905,21 @@ if (plantName === "1공장 옥외저장소") {
                 onClick={() => setLogFilter("audit")}
               >
                 실사·정정만
+              </button>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{
+                  padding: "5px 12px",
+                  fontSize: 12.5,
+                  background: "#f0fdf4",
+                  color: "#15803d",
+                  borderColor: "#86efac",
+                  fontWeight: 700,
+                }}
+                onClick={downloadLogsExcel}
+              >
+                📥 엑셀 다운로드
               </button>
             </div>
           </div>
