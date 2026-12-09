@@ -46,6 +46,62 @@ const PLANTS = ["1공장 옥외저장소", "2공장 옥외저장소"] as const;
 const HAZARD_CLASSES = ["제2석유류", "제3석유류", "제4석유류", "기타(비위험물)"] as const;
 const CONTAINER_UNITS = ["드럼", "통", "캔"] as const;
 
+const OUTBOUND_DESTINATIONS: Record<string, readonly string[]> = {
+  "1공장 옥외저장소": [
+    "2공장 옥외저장소",
+    "P-5(조관5작업장)",
+    "SL2(슬리터2작업장)",
+    "SCP1(도장1작업장)",
+    "기타",
+  ],
+  "2공장 옥외저장소": [
+    "1공장 옥외저장소",
+    "P-1(조관1작업장)",
+    "P-7(조관7작업장)",
+    "P-8(조관8작업장)",
+    "P-9(조관9작업장)",
+    "P-10(조관10작업장)",
+    "C-1(C형강1작업장)",
+    "SL5(슬리터5작업장)",
+    "SCP2(도장2작업장)",
+    "기타",
+  ],
+};
+
+const DEST_PREFIX = "[출고장소:";
+
+function formatMemoWithDest(dest: string, memo: string): string {
+  const cleanDest = dest.trim();
+  const cleanMemo = memo.trim();
+  if (!cleanDest) return cleanMemo;
+  return cleanMemo
+    ? `${DEST_PREFIX} ${cleanDest}] ${cleanMemo}`
+    : `${DEST_PREFIX} ${cleanDest}]`;
+}
+
+function parseMemoAndDest(rawMemo: string | null | undefined): {
+  destination: string;
+  cleanMemo: string;
+} {
+  const text = (rawMemo || "").trim();
+  if (!text.startsWith(DEST_PREFIX)) {
+    return { destination: "", cleanMemo: text };
+  }
+  const closeIdx = text.indexOf("]");
+  if (closeIdx === -1) {
+    return { destination: "", cleanMemo: text };
+  }
+  const destination = text.slice(DEST_PREFIX.length, closeIdx).trim();
+  const cleanMemo = text.slice(closeIdx + 1).trim();
+  return { destination, cleanMemo };
+}
+
+function getPlantOrder(plantName: string): number {
+  if (plantName === "1공장 옥외저장소") return 1;
+  if (plantName === "2공장 옥외저장소") return 2;
+  return 99;
+}
+
 function getTodayYmd() {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -83,12 +139,14 @@ export default function HazmatInventoryPage() {
   const [txDate, setTxDate] = useState<string>(() => getTodayYmd());
   const [txPlant, setTxPlant] = useState<string>("1공장 옥외저장소");
   const [txType, setTxType] = useState<"입고" | "출고">("입고");
+  const [txDestSelect, setTxDestSelect] = useState<string>("2공장 옥외저장소");
+  const [txDestCustom, setTxDestCustom] = useState<string>("");
   const [txProductId, setTxProductId] = useState<string>("");
   const [txUnits, setTxUnits] = useState<string>("");
   const [txMemo, setTxMemo] = useState<string>("");
   const [savingTx, setSavingTx] = useState(false);
 
-// [📋 현장 실사 일괄 등록] 모달 상태 (1·2공장 동시 입력 보관)
+  // [📋 현장 실사 일괄 등록] 모달 상태 (1·2공장 동시 입력 보관)
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [auditDate, setAuditDate] = useState<string>(() => getTodayYmd());
   const [auditActorName, setAuditActorName] = useState<string>("");
@@ -113,11 +171,13 @@ export default function HazmatInventoryPage() {
   const [editProdLiters, setEditProdLiters] = useState("200");
   const [editProdNote, setEditProdNote] = useState("");
 
-// [입출고 / 실사 이력 수정] 모달 상태
+  // [입출고 / 실사 이력 수정] 모달 상태
   const [editingLog, setEditingLog] = useState<HazmatLog | null>(null);
   const [editLogDate, setEditLogDate] = useState("");
   const [editLogPlant, setEditLogPlant] = useState<string>("1공장 옥외저장소");
   const [editLogType, setEditLogType] = useState<string>("입고");
+  const [editLogDestSelect, setEditLogDestSelect] = useState<string>("");
+  const [editLogDestCustom, setEditLogDestCustom] = useState<string>("");
   const [editLogProductId, setEditLogProductId] = useState<string>("");
   const [editLogQtyInput, setEditLogQtyInput] = useState<string>("");
   const [editLogMemo, setEditLogMemo] = useState<string>("");
@@ -404,6 +464,8 @@ export default function HazmatInventoryPage() {
     setTxDate(getTodayYmd());
     setTxPlant("1공장 옥외저장소");
     setTxType("입고");
+    setTxDestSelect(OUTBOUND_DESTINATIONS["1공장 옥외저장소"][0]);
+    setTxDestCustom("");
     if (products.length > 0 && !products.some((p) => p.id === txProductId)) {
       setTxProductId(products[0].id);
     }
@@ -411,6 +473,18 @@ export default function HazmatInventoryPage() {
     setTxMemo("");
     setShowTxModal(true);
   }
+
+  const resolvedTxDest =
+    txType === "출고"
+      ? txDestSelect === "기타"
+        ? txDestCustom.trim()
+        : txDestSelect
+      : "";
+
+  const isInterPlantTransfer =
+    txType === "출고" &&
+    (resolvedTxDest === "1공장 옥외저장소" || resolvedTxDest === "2공장 옥외저장소") &&
+    resolvedTxDest !== txPlant;
 
   const selectedTxProduct = products.find((p) => p.id === txProductId) || null;
   const currentTxStock = selectedTxProduct
@@ -435,6 +509,7 @@ export default function HazmatInventoryPage() {
       ? roundNum(prevLitersNum + calcDeltaLiters)
       : roundNum(Math.max(0, prevLitersNum - calcDeltaLiters));
 
+  // 입고 시 현재 저장소 한도 초과 여부
   const txLimitExceeded = (() => {
     if (!selectedTxProduct || txType !== "입고") return null;
     const nextMap = getPlantUnitsMap(txPlant);
@@ -443,10 +518,28 @@ export default function HazmatInventoryPage() {
     return nextRows.find((r) => r.limit !== null && r.stored > r.limit) || null;
   })();
 
+  // 저장소 간 이동 시 도착 저장소 한도 초과 여부
+  const transferDestLimitExceeded = (() => {
+    if (!selectedTxProduct || !isInterPlantTransfer) return null;
+    const destMap = getPlantUnitsMap(resolvedTxDest);
+    const destCur = destMap[selectedTxProduct.id] ?? 0;
+    destMap[selectedTxProduct.id] = roundNum(destCur + validUnitsNum);
+    const destRows = calcPlantRowsFromUnits(resolvedTxDest, destMap);
+    return destRows.find((r) => r.limit !== null && r.stored > r.limit) || null;
+  })();
+
   async function submitTransaction() {
     if (!selectedTxProduct || savingTx) return;
     if (!txDate) {
       alert("입·출고 일자를 선택해 주세요.");
+      return;
+    }
+    if (txType === "출고" && !resolvedTxDest) {
+      alert(
+        txDestSelect === "기타"
+          ? "기타 출고장소를 직접 입력해 주세요."
+          : "출고장소를 선택해 주세요."
+      );
       return;
     }
     if (txUnits.trim() === "" || Number.isNaN(inputUnitsNum) || inputUnitsNum <= 0) {
@@ -467,20 +560,30 @@ export default function HazmatInventoryPage() {
       );
       return;
     }
+    if (transferDestLimitExceeded && transferDestLimitExceeded.limit !== null) {
+      alert(
+        `이동 대상 저장소 허가량 한도 초과입니다!\n` +
+          `${resolvedTxDest} [${transferDestLimitExceeded.label}] 허가량: ${transferDestLimitExceeded.limit.toLocaleString()}L\n` +
+          `이동 후 예상 보관량: ${transferDestLimitExceeded.stored.toLocaleString()}L`
+      );
+      return;
+    }
 
     const deltaUnits = txType === "입고" ? validUnitsNum : -validUnitsNum;
     const deltaLiters = txType === "입고" ? calcDeltaLiters : -calcDeltaLiters;
+    const actor = managerLabel || "담당자";
 
     setSavingTx(true);
     const nowIso = new Date().toISOString();
 
+    // 1) 선택된 저장소(txPlant) 재고 반영
     const { error: stockErr } = await supabase.from("hazmat_stocks").upsert(
       {
         plant_name: txPlant,
         product_id: selectedTxProduct.id,
         unit_count: previewAfterUnits,
         total_liters: previewAfterLiters,
-        updated_by: managerLabel || "담당자",
+        updated_by: actor,
         updated_at: nowIso,
       },
       { onConflict: "plant_name,product_id" }
@@ -491,6 +594,9 @@ export default function HazmatInventoryPage() {
       alert("재고 반영 실패: " + stockErr.message);
       return;
     }
+
+    const storedMemo =
+      txType === "출고" ? formatMemoWithDest(resolvedTxDest, txMemo) : txMemo.trim();
 
     const { error: logErr } = await supabase.from("hazmat_logs").insert({
       work_date: txDate,
@@ -505,24 +611,88 @@ export default function HazmatInventoryPage() {
       delta_liters: deltaLiters,
       after_units: previewAfterUnits,
       after_liters: previewAfterLiters,
-      memo: txMemo.trim(),
-      actor_name: managerLabel || "담당자",
+      memo: storedMemo,
+      actor_name: actor,
     });
 
-    setSavingTx(false);
     if (logErr) {
+      setSavingTx(false);
       alert("이력 저장 실패: " + logErr.message);
       return;
     }
 
+    // 2) 반대편 옥외저장소로 이동 출고한 경우 도착 저장소에도 자동 입고 처리
+    if (isInterPlantTransfer) {
+      const destCurStock = stocks.find(
+        (s) => s.plant_name === resolvedTxDest && s.product_id === selectedTxProduct.id
+      );
+      const destPrevUnits = Number(destCurStock?.unit_count) || 0;
+      const destPrevLiters = Number(destCurStock?.total_liters) || 0;
+      const destAfterUnits = roundNum(destPrevUnits + validUnitsNum);
+      const destAfterLiters = roundNum(destPrevLiters + calcDeltaLiters);
+
+      const { error: destStockErr } = await supabase.from("hazmat_stocks").upsert(
+        {
+          plant_name: resolvedTxDest,
+          product_id: selectedTxProduct.id,
+          unit_count: destAfterUnits,
+          total_liters: destAfterLiters,
+          updated_by: actor,
+          updated_at: nowIso,
+        },
+        { onConflict: "plant_name,product_id" }
+      );
+
+      if (destStockErr) {
+        setSavingTx(false);
+        alert("이동 대상 저장소 재고 반영 실패: " + destStockErr.message);
+        return;
+      }
+
+      const transferInMemo = txMemo.trim()
+        ? `${txPlant}에서 이동입고 (${txMemo.trim()})`
+        : `${txPlant}에서 이동입고`;
+
+      await supabase.from("hazmat_logs").insert({
+        work_date: txDate,
+        plant_name: resolvedTxDest,
+        product_id: selectedTxProduct.id,
+        product_name: selectedTxProduct.product_name,
+        hazard_class: selectedTxProduct.hazard_class,
+        container_unit: selectedTxProduct.container_unit,
+        liters_per_unit: unitLiters,
+        change_type: "입고",
+        delta_units: validUnitsNum,
+        delta_liters: calcDeltaLiters,
+        after_units: destAfterUnits,
+        after_liters: destAfterLiters,
+        memo: transferInMemo,
+        actor_name: actor,
+      });
+    }
+
+    setSavingTx(false);
     setShowTxModal(false);
-    setMsg(
-      `[${txPlant}] ${selectedTxProduct.product_name} ${txType} (${
-        deltaUnits >= 0 ? `+${deltaUnits}` : deltaUnits
-      }${selectedTxProduct.container_unit} / ${
-        deltaLiters >= 0 ? `+${deltaLiters.toLocaleString()}` : deltaLiters.toLocaleString()
-      }L) 반영 완료`
-    );
+
+    if (isInterPlantTransfer) {
+      setMsg(
+        `[${txPlant} → ${resolvedTxDest}] ${selectedTxProduct.product_name} ${validUnitsNum}${
+          selectedTxProduct.container_unit
+        } (${calcDeltaLiters.toLocaleString()}L) 이동(출고·입고) 반영 완료`
+      );
+    } else {
+      setMsg(
+        `[${txPlant}] ${selectedTxProduct.product_name} ${txType}${
+          txType === "출고" ? ` → ${resolvedTxDest}` : ""
+        } (${deltaUnits >= 0 ? `+${deltaUnits}` : deltaUnits}${
+          selectedTxProduct.container_unit
+        } / ${
+          deltaLiters >= 0
+            ? `+${deltaLiters.toLocaleString()}`
+            : deltaLiters.toLocaleString()
+        }L) 반영 완료`
+      );
+    }
     await loadAll();
   }
 
@@ -540,7 +710,7 @@ export default function HazmatInventoryPage() {
     setAuditInputs(next);
   }
 
-function openAuditModal() {
+  function openAuditModal() {
     if (products.length === 0) {
       alert("먼저 [⚙️ 제품별 용량]에서 관리할 제품을 등록해 주세요.");
       return;
@@ -603,7 +773,7 @@ function openAuditModal() {
       .filter((x) => x.diffUnits !== 0);
   });
 
-async function submitBulkAudit() {
+  async function submitBulkAudit() {
     if (savingAudit) return;
     if (!auditDate) {
       alert("실사 일자를 선택해 주세요.");
@@ -709,18 +879,31 @@ async function submitBulkAudit() {
     setEditLogPlant(lg.plant_name);
     setEditLogType(lg.change_type);
 
+    const { destination, cleanMemo } = parseMemoAndDest(lg.memo);
+    const destOptions = OUTBOUND_DESTINATIONS[lg.plant_name] || [];
+    if (destination && destOptions.includes(destination) && destination !== "기타") {
+      setEditLogDestSelect(destination);
+      setEditLogDestCustom("");
+    } else if (destination) {
+      setEditLogDestSelect("기타");
+      setEditLogDestCustom(destination);
+    } else {
+      setEditLogDestSelect(destOptions[0] || "기타");
+      setEditLogDestCustom("");
+    }
+
     const matchedProd =
       products.find((p) => p.id === lg.product_id) ||
       products.find((p) => p.product_name === lg.product_name) ||
       products[0];
     setEditLogProductId(matchedProd ? matchedProd.id : "");
 
-if (lg.change_type === "입고" || lg.change_type === "출고") {
+    if (lg.change_type === "입고" || lg.change_type === "출고") {
       setEditLogQtyInput(String(Math.abs(Number(lg.delta_units) || 0)));
     } else {
       setEditLogQtyInput(String(Number(lg.delta_units) || 0));
     }
-    setEditLogMemo(lg.memo || "");
+    setEditLogMemo(cleanMemo);
     setEditLogActorName(lg.actor_name || "");
   }
 
@@ -728,6 +911,22 @@ if (lg.change_type === "입고" || lg.change_type === "출고") {
     if (!editingLog || savingLogEdit) return;
     if (!editLogDate) {
       alert("일자를 선택해 주세요.");
+      return;
+    }
+
+    const resolvedEditDest =
+      editLogType === "출고"
+        ? editLogDestSelect === "기타"
+          ? editLogDestCustom.trim()
+          : editLogDestSelect
+        : "";
+
+    if (editLogType === "출고" && !resolvedEditDest) {
+      alert(
+        editLogDestSelect === "기타"
+          ? "기타 출고장소를 직접 입력해 주세요."
+          : "출고장소를 선택해 주세요."
+      );
       return;
     }
 
@@ -801,7 +1000,7 @@ if (lg.change_type === "입고" || lg.change_type === "출고") {
       }
     }
 
-setSavingLogEdit(true);
+    setSavingLogEdit(true);
     const nowIso = new Date().toISOString();
     const actor = editLogActorName.trim() || managerLabel || "담당자";
 
@@ -845,6 +1044,11 @@ setSavingLogEdit(true);
       return;
     }
 
+    const updatedMemo =
+      editLogType === "출고"
+        ? formatMemoWithDest(resolvedEditDest, editLogMemo)
+        : editLogMemo.trim();
+
     const { error: logErr } = await supabase
       .from("hazmat_logs")
       .update({
@@ -858,9 +1062,9 @@ setSavingLogEdit(true);
         change_type: editLogType,
         delta_units: newDeltaUnits,
         delta_liters: newDeltaLiters,
-after_units: finalNewUnits,
+        after_units: finalNewUnits,
         after_liters: finalNewLiters,
-        memo: editLogMemo.trim(),
+        memo: updatedMemo,
         actor_name: actor,
       })
       .eq("id", editingLog.id);
@@ -1186,10 +1390,19 @@ after_units: finalNewUnits,
     (lg) => lg.change_type === "입고" || lg.change_type === "출고"
   );
 
-  // 2) 일자별 재고 현황 목록 (현장실사 등 일자별 아코디언)
-  const auditLogs = logs.filter(
-    (lg) => lg.change_type !== "입고" && lg.change_type !== "출고"
-  );
+  // 2) 일자별 재고 현황 목록 (현장실사: 날짜 내림차순 -> 1공장 먼저 -> 2공장 다음 -> 제품 순서)
+  const auditLogs = logs
+    .filter((lg) => lg.change_type !== "입고" && lg.change_type !== "출고")
+    .slice()
+    .sort((a, b) => {
+      const dateCmp = (b.work_date || "").localeCompare(a.work_date || "");
+      if (dateCmp !== 0) return dateCmp;
+      const plantCmp = getPlantOrder(a.plant_name) - getPlantOrder(b.plant_name);
+      if (plantCmp !== 0) return plantCmp;
+      const prodA = products.find((p) => p.id === a.product_id)?.sort_order ?? 99;
+      const prodB = products.find((p) => p.id === b.product_id)?.sort_order ?? 99;
+      return prodA - prodB;
+    });
 
   const auditDateGroups = (() => {
     const map = new Map<string, HazmatLog[]>();
@@ -1212,6 +1425,7 @@ after_units: finalNewUnits,
         "일자",
         "저장소",
         "구분",
+        "출고장소",
         "위험물 유별",
         "제품명",
         "단위",
@@ -1223,21 +1437,25 @@ after_units: finalNewUnits,
         "사유 / 비고",
         "담당자",
       ],
-      inOutLogs.map((lg) => [
-        lg.work_date,
-        lg.plant_name,
-        lg.change_type,
-        lg.hazard_class,
-        lg.product_name,
-        lg.container_unit,
-        Number(lg.liters_per_unit) || 0,
-        Number(lg.delta_units) || 0,
-        Number(lg.delta_liters) || 0,
-        Number(lg.after_units) || 0,
-        Number(lg.after_liters) || 0,
-        lg.memo || "",
-        lg.actor_name || "",
-      ]),
+      inOutLogs.map((lg) => {
+        const { destination, cleanMemo } = parseMemoAndDest(lg.memo);
+        return [
+          lg.work_date,
+          lg.plant_name,
+          lg.change_type,
+          lg.change_type === "출고" ? destination : "",
+          lg.hazard_class,
+          lg.product_name,
+          lg.container_unit,
+          Number(lg.liters_per_unit) || 0,
+          Number(lg.delta_units) || 0,
+          Number(lg.delta_liters) || 0,
+          Number(lg.after_units) || 0,
+          Number(lg.after_liters) || 0,
+          cleanMemo,
+          lg.actor_name || "",
+        ];
+      }),
       `옥외저장소_위험물_입출고현황_${getTodayYmd()}.csv`
     );
   }
@@ -1713,7 +1931,7 @@ after_units: finalNewUnits,
           </div>
         </div>
 
-        {/* 4. 입출고 현황 (전체 현황 표 형태) */}
+        {/* 4. 입출고 현황 (전체 현황 표 형태 + 출고장소 표시) */}
         <div className="card section">
           <div
             style={{
@@ -1728,7 +1946,7 @@ after_units: finalNewUnits,
             <div>
               <h2 style={{ margin: 0 }}>🚚 입출고 현황</h2>
               <div className="muted" style={{ fontSize: 12.5 }}>
-                전체 입·출고 내역이 최신순으로 표시되며, 수정·삭제 시 현재 재고가 자동 재계산됩니다.
+                전체 입·출고 및 출고장소 내역이 최신순으로 표시되며, 수정·삭제 시 현재 재고가 자동 재계산됩니다.
               </div>
             </div>
 
@@ -1764,6 +1982,7 @@ after_units: finalNewUnits,
                     <th>일자</th>
                     <th>저장소</th>
                     <th>구분</th>
+                    <th>출고장소</th>
                     <th>유별</th>
                     <th>제품명</th>
                     <th>변동 수량</th>
@@ -1777,6 +1996,7 @@ after_units: finalNewUnits,
                 <tbody>
                   {inOutLogs.map((lg) => {
                     const isIn = lg.change_type === "입고";
+                    const { destination, cleanMemo } = parseMemoAndDest(lg.memo);
                     return (
                       <tr key={lg.id}>
                         <td style={{ whiteSpace: "nowrap" }}>{lg.work_date}</td>
@@ -1793,6 +2013,9 @@ after_units: finalNewUnits,
                           >
                             {lg.change_type}
                           </span>
+                        </td>
+                        <td style={{ whiteSpace: "nowrap", fontWeight: isIn ? 400 : 700 }}>
+                          {!isIn && destination ? destination : "-"}
                         </td>
                         <td style={{ whiteSpace: "nowrap" }}>{lg.hazard_class}</td>
                         <td>
@@ -1827,7 +2050,7 @@ after_units: finalNewUnits,
                             {Number(lg.after_liters).toLocaleString()}L)
                           </b>
                         </td>
-                        <td>{lg.memo || "-"}</td>
+                        <td>{cleanMemo || "-"}</td>
                         <td style={{ whiteSpace: "nowrap" }}>{lg.actor_name || "-"}</td>
                         <td>
                           <div style={{ display: "flex", gap: 4 }}>
@@ -1864,7 +2087,7 @@ after_units: finalNewUnits,
           )}
         </div>
 
-        {/* 5. 일자별 재고 현황 (현장 실사 일자별 펼쳐보기) */}
+        {/* 5. 일자별 재고 현황 (저장소별 정렬: 1공장 먼저, 그다음 2공장) */}
         <div className="card section">
           <div
             style={{
@@ -1879,7 +2102,7 @@ after_units: finalNewUnits,
             <div>
               <h2 style={{ margin: 0 }}>📋 일자별 재고 현황</h2>
               <div className="muted" style={{ fontSize: 12.5 }}>
-                현장 실사 내역이 일자별로 기록되며, 최신 일자가 상단에 펼쳐지고 이전 일자는 클릭해 확인할 수 있습니다.
+                현장 실사 내역이 일자별·저장소별(1공장 → 2공장 순)로 기록되며 이전 일자는 클릭해 확인할 수 있습니다.
               </div>
             </div>
 
@@ -1982,12 +2205,32 @@ after_units: finalNewUnits,
                             </tr>
                           </thead>
                           <tbody>
-                            {dayLogs.map((lg) => {
+                            {dayLogs.map((lg, rowIdx) => {
                               const isPlus = lg.delta_liters > 0;
                               const isMinus = lg.delta_liters < 0;
+                              const prevRow = rowIdx > 0 ? dayLogs[rowIdx - 1] : null;
+                              const isPlantBoundary =
+                                !!prevRow && prevRow.plant_name !== lg.plant_name;
+
                               return (
-                                <tr key={lg.id}>
-                                  <td style={{ whiteSpace: "nowrap" }}>
+                                <tr
+                                  key={lg.id}
+                                  style={{
+                                    borderTop: isPlantBoundary
+                                      ? "2px solid #94a3b8"
+                                      : undefined,
+                                  }}
+                                >
+                                  <td
+                                    style={{
+                                      whiteSpace: "nowrap",
+                                      fontWeight: 700,
+                                      color:
+                                        lg.plant_name === "1공장 옥외저장소"
+                                          ? "#1d4ed8"
+                                          : "#0f766e",
+                                    }}
+                                  >
                                     {lg.plant_name.replace(" 옥외저장소", "")}
                                   </td>
                                   <td>
@@ -2111,7 +2354,7 @@ after_units: finalNewUnits,
               <div>
                 <h3 style={{ margin: 0 }}>위험물(유류) 입·출고 등록</h3>
                 <div className="muted" style={{ fontSize: 12 }}>
-                  현재 확정 재고 기준에서 입고(+) 또는 출고(-)가 누적 반영됩니다.
+                  현재 확정 재고 기준에서 입고(+) 또는 출고(-)가 반영됩니다.
                 </div>
               </div>
               <button
@@ -2139,7 +2382,12 @@ after_units: finalNewUnits,
                 <select
                   className="input"
                   value={txPlant}
-                  onChange={(e) => setTxPlant(e.target.value)}
+                  onChange={(e) => {
+                    const nextPlant = e.target.value;
+                    setTxPlant(nextPlant);
+                    setTxDestSelect(OUTBOUND_DESTINATIONS[nextPlant]?.[0] || "기타");
+                    setTxDestCustom("");
+                  }}
                 >
                   {PLANTS.map((pl) => (
                     <option key={pl} value={pl}>
@@ -2162,6 +2410,10 @@ after_units: finalNewUnits,
                     onClick={() => {
                       setTxType(tp);
                       setTxUnits("");
+                      if (tp === "출고") {
+                        setTxDestSelect(OUTBOUND_DESTINATIONS[txPlant]?.[0] || "기타");
+                        setTxDestCustom("");
+                      }
                     }}
                   >
                     {tp === "입고" ? "+ 입고" : "- 출고"}
@@ -2169,6 +2421,51 @@ after_units: finalNewUnits,
                 ))}
               </div>
             </div>
+
+            {txType === "출고" && (
+              <div className="field" style={{ marginTop: 10 }}>
+                <label>출고장소</label>
+                <select
+                  className="input"
+                  value={txDestSelect}
+                  onChange={(e) => {
+                    setTxDestSelect(e.target.value);
+                    if (e.target.value !== "기타") {
+                      setTxDestCustom("");
+                    }
+                  }}
+                >
+                  {(OUTBOUND_DESTINATIONS[txPlant] || []).map((dest) => (
+                    <option key={dest} value={dest}>
+                      {dest}
+                    </option>
+                  ))}
+                </select>
+
+                {txDestSelect === "기타" && (
+                  <input
+                    className="input"
+                    style={{ marginTop: 8 }}
+                    placeholder="출고장소를 직접 입력해 주세요"
+                    value={txDestCustom}
+                    onChange={(e) => setTxDestCustom(e.target.value)}
+                  />
+                )}
+
+                {isInterPlantTransfer && (
+                  <small
+                    style={{
+                      display: "block",
+                      marginTop: 5,
+                      color: "#0f766e",
+                      fontWeight: 700,
+                    }}
+                  >
+                    ※ {txPlant} 출고와 동시에 {resolvedTxDest} 재고에도 자동 입고 반영됩니다.
+                  </small>
+                )}
+              </div>
+            )}
 
             <div className="field" style={{ marginTop: 10 }}>
               <label>제품 선택 (등록된 제품별 용량 기준)</label>
@@ -2229,8 +2526,15 @@ after_units: finalNewUnits,
                     marginTop: 8,
                     padding: "10px 12px",
                     borderRadius: 8,
-                    background: txLimitExceeded ? "#fef2f2" : "#f0fdf4",
-                    border: `1px solid ${txLimitExceeded ? "#fca5a5" : "#bbf7d0"}`,
+                    background:
+                      txLimitExceeded || transferDestLimitExceeded
+                        ? "#fef2f2"
+                        : "#f0fdf4",
+                    border: `1px solid ${
+                      txLimitExceeded || transferDestLimitExceeded
+                        ? "#fca5a5"
+                        : "#bbf7d0"
+                    }`,
                     fontSize: 13,
                     lineHeight: 1.55,
                   }}
@@ -2243,7 +2547,7 @@ after_units: finalNewUnits,
                     {selectedTxProduct.liters_per_unit}L)
                   </div>
                   <div>
-                    반영 후 품목 재고:{" "}
+                    반영 후 {txPlant.replace(" 옥외저장소", "")} 재고:{" "}
                     <b>
                       {previewAfterUnits}
                       {selectedTxProduct.container_unit} (
@@ -2257,6 +2561,14 @@ after_units: finalNewUnits,
                       {txLimitExceeded.stored.toLocaleString()}L)
                     </div>
                   )}
+                  {transferDestLimitExceeded &&
+                    transferDestLimitExceeded.limit !== null && (
+                      <div style={{ color: "#dc2626", fontWeight: 700, marginTop: 4 }}>
+                        ⚠️ 이동 대상({resolvedTxDest}) [{transferDestLimitExceeded.label}] 허가량 한도(
+                        {transferDestLimitExceeded.limit.toLocaleString()}L) 초과! (예상:{" "}
+                        {transferDestLimitExceeded.stored.toLocaleString()}L)
+                      </div>
+                    )}
                 </div>
               </div>
             )}
@@ -2265,7 +2577,7 @@ after_units: finalNewUnits,
               <label>사유 / 비고 (선택)</label>
               <input
                 className="input"
-                placeholder="예: 1공장 도장라인 출고, 정기 납품 입고"
+                placeholder="예: 정기 납품 입고, 긴급 보충 출고 등"
                 value={txMemo}
                 onChange={(e) => setTxMemo(e.target.value)}
               />
@@ -2332,7 +2644,7 @@ after_units: finalNewUnits,
               </button>
             </div>
 
-<div
+            <div
               style={{
                 display: "grid",
                 gridTemplateColumns: "1fr 1fr",
@@ -2363,29 +2675,28 @@ after_units: finalNewUnits,
 
             <div className="field" style={{ marginBottom: 12 }}>
               <label>실사 대상 옥외저장소 (탭 전환 시 입력값 유지)</label>
-                <div style={{ display: "flex", gap: 6 }}>
-                  {PLANTS.map((pl) => {
-                    const plDiffCount = auditDiffList.filter(
-                      (d) => d.plantName === pl
-                    ).length;
-                    return (
-                      <button
-                        key={pl}
-                        type="button"
-                        className={auditPlant === pl ? "btn" : "btn secondary"}
-                        style={{
-                          flex: 1,
-                          background: auditPlant === pl ? "#0f766e" : undefined,
-                          borderColor: auditPlant === pl ? "#0f766e" : undefined,
-                        }}
-                        onClick={() => setAuditPlant(pl)}
-                      >
-                        {pl}
-                        {plDiffCount > 0 ? ` (${plDiffCount}건 변경)` : ""}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                {PLANTS.map((pl) => {
+                  const plDiffCount = auditDiffList.filter(
+                    (d) => d.plantName === pl
+                  ).length;
+                  return (
+                    <button
+                      key={pl}
+                      type="button"
+                      className={auditPlant === pl ? "btn" : "btn secondary"}
+                      style={{
+                        flex: 1,
+                        background: auditPlant === pl ? "#0f766e" : undefined,
+                        borderColor: auditPlant === pl ? "#0f766e" : undefined,
+                      }}
+                      onClick={() => setAuditPlant(pl)}
+                    >
+                      {pl}
+                      {plDiffCount > 0 ? ` (${plDiffCount}건 변경)` : ""}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -2628,7 +2939,12 @@ after_units: finalNewUnits,
                 <select
                   className="input"
                   value={editLogPlant}
-                  onChange={(e) => setEditLogPlant(e.target.value)}
+                  onChange={(e) => {
+                    const nextPlant = e.target.value;
+                    setEditLogPlant(nextPlant);
+                    setEditLogDestSelect(OUTBOUND_DESTINATIONS[nextPlant]?.[0] || "기타");
+                    setEditLogDestCustom("");
+                  }}
                 >
                   {PLANTS.map((pl) => (
                     <option key={pl} value={pl}>
@@ -2645,7 +2961,15 @@ after_units: finalNewUnits,
                 <select
                   className="input"
                   value={editLogType}
-                  onChange={(e) => setEditLogType(e.target.value)}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    setEditLogType(nextType);
+                    if (nextType === "출고" && !editLogDestSelect) {
+                      setEditLogDestSelect(
+                        OUTBOUND_DESTINATIONS[editLogPlant]?.[0] || "기타"
+                      );
+                    }
+                  }}
                 >
                   <option value="입고">입고 (+)</option>
                   <option value="출고">출고 (-)</option>
@@ -2654,6 +2978,38 @@ after_units: finalNewUnits,
                 <input className="input" value={editLogType} disabled />
               )}
             </div>
+
+            {editLogType === "출고" && (
+              <div className="field" style={{ marginTop: 10 }}>
+                <label>출고장소</label>
+                <select
+                  className="input"
+                  value={editLogDestSelect}
+                  onChange={(e) => {
+                    setEditLogDestSelect(e.target.value);
+                    if (e.target.value !== "기타") {
+                      setEditLogDestCustom("");
+                    }
+                  }}
+                >
+                  {(OUTBOUND_DESTINATIONS[editLogPlant] || []).map((dest) => (
+                    <option key={dest} value={dest}>
+                      {dest}
+                    </option>
+                  ))}
+                </select>
+
+                {editLogDestSelect === "기타" && (
+                  <input
+                    className="input"
+                    style={{ marginTop: 8 }}
+                    placeholder="출고장소를 직접 입력해 주세요"
+                    value={editLogDestCustom}
+                    onChange={(e) => setEditLogDestCustom(e.target.value)}
+                  />
+                )}
+              </div>
+            )}
 
             <div className="field" style={{ marginTop: 10 }}>
               <label>제품 선택</label>
@@ -2695,7 +3051,7 @@ after_units: finalNewUnits,
               />
             </div>
 
-<div className="field" style={{ marginTop: 10 }}>
+            <div className="field" style={{ marginTop: 10 }}>
               <label>담당자</label>
               <input
                 className="input"
