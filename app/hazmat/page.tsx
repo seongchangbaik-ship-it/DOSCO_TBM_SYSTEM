@@ -302,17 +302,41 @@ export default function HazmatInventoryPage() {
       return roundNum(total);
     };
 
-    if (plantName === "1공장 옥외저장소") {
+if (plantName === "1공장 옥외저장소") {
       const s2 = sumLiters((p) => p.hazard_class === "제2석유류");
       const s3 = sumLiters((p) => p.hazard_class === "제3석유류");
       const s4 = sumLiters((p) => p.hazard_class === "제4석유류");
       const etc = sumLiters((p) => p.hazard_class === "기타(비위험물)");
 
       return [
-        { label: "제2석유류", stored: s2, limit: 4100, available: roundNum(4100 - s2) },
-        { label: "제3석유류", stored: s3, limit: 5200, available: roundNum(5200 - s3) },
-        { label: "제4석유류", stored: s4, limit: 3600, available: roundNum(3600 - s4) },
-        { label: "기타(비위험물)", stored: etc, limit: null, available: null },
+        {
+          label: "제2석유류",
+          stored: s2,
+          limit: 4100,
+          designated: 1000,
+          available: roundNum(4100 - s2),
+        },
+        {
+          label: "제3석유류",
+          stored: s3,
+          limit: 10400,
+          designated: 2000,
+          available: roundNum(10400 - s3),
+        },
+        {
+          label: "제4석유류",
+          stored: s4,
+          limit: 3600,
+          designated: 6000,
+          available: roundNum(3600 - s4),
+        },
+        {
+          label: "기타(비위험물)",
+          stored: etc,
+          limit: null,
+          designated: null,
+          available: null,
+        },
       ];
     } else {
       const s2 = sumLiters((p) => p.hazard_class === "제2석유류");
@@ -326,21 +350,41 @@ export default function HazmatInventoryPage() {
       const etc = sumLiters((p) => p.hazard_class === "기타(비위험물)");
 
       return [
-        { label: "제2석유류", stored: s2, limit: 4100, available: roundNum(4100 - s2) },
+        {
+          label: "제2석유류",
+          stored: s2,
+          limit: 4100,
+          designated: 1000,
+          available: roundNum(4100 - s2),
+        },
         {
           label: "제3석유류(드럼)",
           stored: s3Drum,
           limit: 4000,
+          designated: 2000,
           available: roundNum(4000 - s3Drum),
         },
         {
           label: "제3석유류(캔)",
           stored: s3Can,
           limit: 6400,
+          designated: 2000,
           available: roundNum(6400 - s3Can),
         },
-        { label: "제4석유류", stored: s4, limit: 3600, available: roundNum(3600 - s4) },
-        { label: "기타(비위험물)", stored: etc, limit: null, available: null },
+        {
+          label: "제4석유류",
+          stored: s4,
+          limit: 3600,
+          designated: 6000,
+          available: roundNum(3600 - s4),
+        },
+        {
+          label: "기타(비위험물)",
+          stored: etc,
+          limit: null,
+          designated: null,
+          available: null,
+        },
       ];
     }
   }
@@ -1334,7 +1378,7 @@ export default function HazmatInventoryPage() {
           </p>
         )}
 
-{/* 1. 공장별 · 위험물 종류별 보관량 / 한도 / 가능량 (가로 스크롤 없이 한눈에 표시) */}
+{/* 1. 공장별 · 위험물 종류별 보관량 / 허가한도 / 가능량 (가로 스크롤 없이 한눈에 표시) */}
         <div
           style={{
             display: "grid",
@@ -1345,6 +1389,15 @@ export default function HazmatInventoryPage() {
         >
           {PLANTS.map((plant) => {
             const rows = getPlantSummaryRows(plant);
+            const totalMultiple = rows.reduce((acc, r) => {
+              if (!r.designated || r.designated <= 0) return acc;
+              return acc + r.stored / r.designated;
+            }, 0);
+            const maxMultiple = rows.reduce((acc, r) => {
+              if (!r.designated || !r.limit || r.designated <= 0) return acc;
+              return acc + r.limit / r.designated;
+            }, 0);
+
             return (
               <div key={plant} className="card" style={{ margin: 0, padding: "16px 14px" }}>
                 <div
@@ -1353,26 +1406,38 @@ export default function HazmatInventoryPage() {
                     justifyContent: "space-between",
                     alignItems: "center",
                     marginBottom: 10,
+                    gap: 8,
                   }}
                 >
                   <h2 style={{ margin: 0, fontSize: 16.5 }}>🛢️ {plant}</h2>
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    단위: L
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: "#1e40af",
+                      background: "#eff6ff",
+                      border: "1px solid #bfdbfe",
+                      padding: "2px 8px",
+                      borderRadius: 6,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    배수 {totalMultiple.toFixed(2)} / {maxMultiple.toFixed(1)}배
                   </span>
                 </div>
 
                 <div className="tablewrap" style={{ overflowX: "visible" }}>
                   <table style={{ width: "100%", minWidth: 0, tableLayout: "fixed" }}>
                     <colgroup>
-                      <col style={{ width: "34%" }} />
-                      <col style={{ width: "22%" }} />
+                      <col style={{ width: "35%" }} />
+                      <col style={{ width: "21%" }} />
                       <col style={{ width: "22%" }} />
                       <col style={{ width: "22%" }} />
                     </colgroup>
                     <thead>
                       <tr>
                         <th style={{ padding: "8px 4px 8px 8px", fontSize: 12.5 }}>
-                          구분
+                          구분 (지정수량)
                         </th>
                         <th
                           style={{
@@ -1390,7 +1455,7 @@ export default function HazmatInventoryPage() {
                             fontSize: 12.5,
                           }}
                         >
-                          한도
+                          허가량
                         </th>
                         <th
                           style={{
@@ -1412,17 +1477,22 @@ export default function HazmatInventoryPage() {
                           <tr key={r.label}>
                             <td
                               style={{
-                                padding: "9px 4px 9px 8px",
+                                padding: "8px 4px 8px 8px",
                                 fontSize: 13,
-                                whiteSpace: "nowrap",
+                                lineHeight: 1.3,
                               }}
                             >
                               <b>{r.label}</b>
+                              {r.designated !== null && (
+                                <div style={{ fontSize: 11, color: "#64748b" }}>
+                                  지정 {r.designated.toLocaleString()}L
+                                </div>
+                              )}
                             </td>
                             <td
                               style={{
                                 textAlign: "right",
-                                padding: "9px 4px",
+                                padding: "8px 4px",
                                 fontSize: 13,
                                 fontWeight: 800,
                                 whiteSpace: "nowrap",
@@ -1434,7 +1504,7 @@ export default function HazmatInventoryPage() {
                             <td
                               style={{
                                 textAlign: "right",
-                                padding: "9px 4px",
+                                padding: "8px 4px",
                                 fontSize: 13,
                                 whiteSpace: "nowrap",
                                 color: "#475569",
@@ -1445,7 +1515,7 @@ export default function HazmatInventoryPage() {
                             <td
                               style={{
                                 textAlign: "right",
-                                padding: "9px 8px 9px 4px",
+                                padding: "8px 8px 8px 4px",
                                 fontSize: 13,
                                 fontWeight: 700,
                                 whiteSpace: "nowrap",
