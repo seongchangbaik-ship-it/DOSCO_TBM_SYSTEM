@@ -158,6 +158,7 @@ function simulateLedgerAndStocks(
 const sorted = candidateLogs.slice().sort((a, b) => {
     const dCmp = (a.work_date || "").localeCompare(b.work_date || "");
     if (dCmp !== 0) return dCmp;
+    // 같은 날짜 내에서는 입·출고(17:00 이전)를 먼저 계산하고 현장실사(17:00 마감)를 마지막에 반영
     const isAuditA = a.change_type !== "입고" && a.change_type !== "출고" ? 1 : 0;
     const isAuditB = b.change_type !== "입고" && b.change_type !== "출고" ? 1 : 0;
     if (isAuditA !== isAuditB) return isAuditA - isAuditB;
@@ -609,9 +610,41 @@ export default function HazmatInventoryPage() {
     return map;
   }
 
-  function getPlantSummaryRows(plantName: string) {
+function getPlantSummaryRows(plantName: string) {
     return calcPlantRowsFromUnits(plantName, getPlantUnitsMap(plantName));
   }
+
+  // 최신 현장실사 일자(17:00 마감 기준) 및 실사 이후 입·출고 반영 여부 계산
+  const latestAuditDate = (() => {
+    let maxDate = "";
+    for (const lg of logs) {
+      if (lg.change_type !== "입고" && lg.change_type !== "출고") {
+        const d = lg.work_date || "";
+        if (d > maxDate) maxDate = d;
+      }
+    }
+    return maxDate;
+  })();
+
+  const latestPostAuditTxDate = (() => {
+    if (!latestAuditDate) return "";
+    let maxTxDate = "";
+    for (const lg of logs) {
+      if (lg.change_type === "입고" || lg.change_type === "출고") {
+        const d = lg.work_date || "";
+        if (d > latestAuditDate && d > maxTxDate) {
+          maxTxDate = d;
+        }
+      }
+    }
+    return maxTxDate;
+  })();
+
+  const summaryBasisLabel = latestAuditDate
+    ? latestPostAuditTxDate
+      ? `${latestAuditDate} 17:00 실사 기준 (${latestPostAuditTxDate} 입·출고 반영)`
+      : `${latestAuditDate} 17:00 (현장실사 확정)`
+    : `${getTodayYmd()} (실사 미등록)`;
 
   // ==================== [+ 입·출고 등록] ====================
   function openTxModal() {
@@ -2030,8 +2063,8 @@ const auditDiffList = PLANTS.flatMap((pl) => {
     );
   }
 
-  function downloadSummaryExcel() {
-    const today = getTodayYmd();
+function downloadSummaryExcel() {
+    const today = latestAuditDate ? `${latestAuditDate} 17:00` : getTodayYmd();
 
     const escapeXml = (val: string | number | null | undefined) =>
       String(val ?? "")
@@ -2262,7 +2295,7 @@ const auditDiffList = PLANTS.flatMap((pl) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `옥외저장소_공장별_재고현황_${today}.xls`;
+a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTodayYmd()}.xls`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -2379,20 +2412,20 @@ const auditDiffList = PLANTS.flatMap((pl) => {
               flexWrap: "wrap",
             }}
           >
-            <span
-              style={{
-                fontSize: 13,
-                fontWeight: 700,
-                color: "#334155",
-                background: "#f1f5f9",
-                border: "1px solid #cbd5e1",
-                padding: "5px 11px",
-                borderRadius: 6,
-                whiteSpace: "nowrap",
-              }}
-            >
-              📅 기준일: {getTodayYmd()}
-            </span>
+<span
+                style={{
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: "#1e3a8a",
+                  background: "#eff6ff",
+                  border: "1px solid #bfdbfe",
+                  padding: "5px 11px",
+                  borderRadius: 6,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                📅 기준일시: {summaryBasisLabel}
+              </span>
             <button
               type="button"
               className="btn secondary no-print"
