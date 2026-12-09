@@ -1009,40 +1009,62 @@ export default function HazmatInventoryPage() {
     const newUnitL = Number(newProd.liters_per_unit) || 0;
     const newDeltaLiters = roundNum(newDeltaUnits * newUnitL);
 
-    // 기존 이력 영향 원복 후 신규 이력 반영 시뮬레이션
-    const oldProd =
-      products.find((p) => p.id === editingLog.product_id) ||
-      products.find((p) => p.product_name === editingLog.product_name);
+// 전체 이력 기준 공장·제품별 최종 수량 시뮬레이션 (중간 클램핑 없이 합산)
+    const simulatedLogs = logs.map((lg) =>
+      lg.id === editingLog.id
+        ? {
+            ...lg,
+            work_date: editLogDate,
+            plant_name: editLogPlant,
+            product_id: newProd.id,
+            product_name: newProd.product_name,
+            delta_units: newDeltaUnits,
+          }
+        : lg
+    );
 
     const unitsByPlant: Record<string, Record<string, number>> = {
-      "1공장 옥외저장소": getPlantUnitsMap("1공장 옥외저장소"),
-      "2공장 옥외저장소": getPlantUnitsMap("2공장 옥외저장소"),
+      "1공장 옥외저장소": {},
+      "2공장 옥외저장소": {},
     };
 
-    if (oldProd && unitsByPlant[editingLog.plant_name]) {
-      const oldCur = unitsByPlant[editingLog.plant_name][oldProd.id] ?? 0;
-      unitsByPlant[editingLog.plant_name][oldProd.id] = roundNum(
-        Math.max(0, oldCur - (Number(editingLog.delta_units) || 0))
-      );
+    for (const pl of PLANTS) {
+      for (const p of products) {
+        const sumDelta = simulatedLogs
+          .filter(
+            (lg) =>
+              lg.plant_name === pl &&
+              (lg.product_id === p.id ||
+                (!lg.product_id && lg.product_name === p.product_name))
+          )
+          .reduce((acc, lg) => acc + (Number(lg.delta_units) || 0), 0);
+        unitsByPlant[pl][p.id] = roundNum(sumDelta);
+      }
     }
 
-    if (!unitsByPlant[editLogPlant]) {
-      unitsByPlant[editLogPlant] = {};
-    }
-    const baseOnTarget = unitsByPlant[editLogPlant][newProd.id] ?? 0;
-    const finalNewUnits = roundNum(baseOnTarget + newDeltaUnits);
-
+    const finalNewUnits = unitsByPlant[editLogPlant]?.[newProd.id] ?? 0;
     if (finalNewUnits < 0) {
       alert(
         `수정 후 [${editLogPlant}] ${newProd.product_name} 보유 재고가 0보다 작아집니다(${finalNewUnits}${newProd.container_unit}). 구분 또는 수량을 확인해 주세요.`
       );
       return;
     }
-    unitsByPlant[editLogPlant][newProd.id] = finalNewUnits;
+
+    const clampedByPlant: Record<string, Record<string, number>> = {
+      "1공장 옥외저장소": {},
+      "2공장 옥외저장소": {},
+    };
+    for (const pl of PLANTS) {
+      for (const p of products) {
+        clampedByPlant[pl][p.id] = roundNum(
+          Math.max(0, unitsByPlant[pl][p.id] ?? 0)
+        );
+      }
+    }
 
     // 허가량 한도 초과 검증
     for (const pl of PLANTS) {
-      const exceeded = calcPlantRowsFromUnits(pl, unitsByPlant[pl]).find(
+      const exceeded = calcPlantRowsFromUnits(pl, clampedByPlant[pl]).find(
         (r) => r.limit !== null && r.stored > r.limit
       );
       if (exceeded && exceeded.limit !== null) {
@@ -1054,48 +1076,8 @@ export default function HazmatInventoryPage() {
     }
 
     setSavingLogEdit(true);
-    const nowIso = new Date().toISOString();
     const actor = editLogActorName.trim() || managerLabel || "담당자";
-
-    if (
-      oldProd &&
-      (editingLog.plant_name !== editLogPlant || oldProd.id !== newProd.id)
-    ) {
-      const revertedOldUnits = unitsByPlant[editingLog.plant_name][oldProd.id] ?? 0;
-      const revertedOldLiters = roundNum(
-        revertedOldUnits * (Number(oldProd.liters_per_unit) || 0)
-      );
-      await supabase.from("hazmat_stocks").upsert(
-        {
-          plant_name: editingLog.plant_name,
-          product_id: oldProd.id,
-          unit_count: revertedOldUnits,
-          total_liters: revertedOldLiters,
-          updated_by: actor,
-          updated_at: nowIso,
-        },
-        { onConflict: "plant_name,product_id" }
-      );
-    }
-
     const finalNewLiters = roundNum(finalNewUnits * newUnitL);
-    const { error: stockErr } = await supabase.from("hazmat_stocks").upsert(
-      {
-        plant_name: editLogPlant,
-        product_id: newProd.id,
-        unit_count: finalNewUnits,
-        total_liters: finalNewLiters,
-        updated_by: actor,
-        updated_at: nowIso,
-      },
-      { onConflict: "plant_name,product_id" }
-    );
-
-    if (stockErr) {
-      setSavingLogEdit(false);
-      alert("재고 재계산 반영 실패: " + stockErr.message);
-      return;
-    }
 
     const updatedMemo = isInOut
       ? formatTxMemo({
@@ -1125,9 +1107,17 @@ export default function HazmatInventoryPage() {
       })
       .eq("id", editingLog.id);
 
-    setSavingLogEdit(false);
     if (logErr) {
+      setSavingLogEdit(false);
       alert("이력 수정 저장 실패: " + logErr.message);
+      return;
+    }
+
+    const syncErr = await syncStocksFromLogs(simulatedLogs, actor);
+    setSavingLogEdit(false);
+
+    if (syncErr) {
+      alert("재고 재계산 반영 실패: " + syncErr);
       return;
     }
 
@@ -1138,6 +1128,79 @@ export default function HazmatInventoryPage() {
     setMsg(
       `내역이 수정되었으며 [${editLogPlant}] ${newProd.product_name} 현재 재고(${finalNewUnits}${newProd.container_unit} / ${finalNewLiters.toLocaleString()}L)가 자동 재계산되었습니다.`
     );
+    await loadAll();
+  }
+
+  async function syncStocksFromLogs(
+    targetLogs: HazmatLog[],
+    actorName?: string
+  ): Promise<string | null> {
+    const nowIso = new Date().toISOString();
+    const actor = actorName || managerLabel || "담당자";
+
+    // 등록된 제품 목록에 없는 고아 재고 행 정리
+    const validProdIds = new Set(products.map((p) => p.id));
+    const orphanStockIds = stocks
+      .filter((s) => !validProdIds.has(s.product_id))
+      .map((s) => s.id);
+    if (orphanStockIds.length > 0) {
+      await supabase.from("hazmat_stocks").delete().in("id", orphanStockIds);
+    }
+
+    const upserts: {
+      plant_name: string;
+      product_id: string;
+      unit_count: number;
+      total_liters: number;
+      updated_by: string;
+      updated_at: string;
+    }[] = [];
+
+    for (const pl of PLANTS) {
+      for (const p of products) {
+        const sumDelta = targetLogs
+          .filter(
+            (lg) =>
+              lg.plant_name === pl &&
+              (lg.product_id === p.id ||
+                (!lg.product_id && lg.product_name === p.product_name))
+          )
+          .reduce((acc, lg) => acc + (Number(lg.delta_units) || 0), 0);
+
+        const finalUnits = roundNum(Math.max(0, sumDelta));
+        const finalLiters = roundNum(finalUnits * (Number(p.liters_per_unit) || 0));
+
+        upserts.push({
+          plant_name: pl,
+          product_id: p.id,
+          unit_count: finalUnits,
+          total_liters: finalLiters,
+          updated_by: actor,
+          updated_at: nowIso,
+        });
+      }
+    }
+
+    if (upserts.length > 0) {
+      const { error } = await supabase
+        .from("hazmat_stocks")
+        .upsert(upserts, { onConflict: "plant_name,product_id" });
+      if (error) return error.message;
+    }
+
+    return null;
+  }
+
+  async function handleManualSyncStocks() {
+    if (deletingBulk) return;
+    setDeletingBulk(true);
+    const syncErr = await syncStocksFromLogs(logs);
+    setDeletingBulk(false);
+    if (syncErr) {
+      alert("재고 동기화 실패: " + syncErr);
+      return;
+    }
+    setMsg("현재 등록된 입·출고 및 실사 이력 기준으로 1·2공장 보유 재고가 동기화되었습니다.");
     await loadAll();
   }
 
@@ -1152,7 +1215,7 @@ export default function HazmatInventoryPage() {
 
     if (
       !window.confirm(
-        `선택한 ${sectionLabel} ${targetLogs.length}건을 일괄 삭제하시겠습니까?\n\n※ 삭제 시 각 항목의 변동량만큼 현재 보유 재고도 자동으로 원복됩니다.`
+        `선택한 ${sectionLabel} ${targetLogs.length}건을 일괄 삭제하시겠습니까?\n\n※ 삭제 시 남은 이력 기준으로 현재 보유 재고가 자동 재계산됩니다.`
       )
     ) {
       return;
@@ -1160,82 +1223,24 @@ export default function HazmatInventoryPage() {
 
     setDeletingBulk(true);
 
-    // 공장·제품별 현재 재고에서 삭제 대상 항목들의 변동량 누적 차감(원복)
-    const stockMap = new Map<
-      string,
-      { plant_name: string; product_id: string; unit_count: number; liters_per_unit: number }
-    >();
-
-    for (const st of stocks) {
-      const prod = products.find((p) => p.id === st.product_id);
-      stockMap.set(`${st.plant_name}::${st.product_id}`, {
-        plant_name: st.plant_name,
-        product_id: st.product_id,
-        unit_count: Number(st.unit_count) || 0,
-        liters_per_unit: Number(prod?.liters_per_unit) || 0,
-      });
-    }
-
-    const touchedKeys = new Set<string>();
-
-    for (const lg of targetLogs) {
-      const matchedProd =
-        products.find((p) => p.id === lg.product_id) ||
-        products.find((p) => p.product_name === lg.product_name);
-
-      if (!matchedProd) continue;
-
-      const key = `${lg.plant_name}::${matchedProd.id}`;
-      const existing = stockMap.get(key) || {
-        plant_name: lg.plant_name,
-        product_id: matchedProd.id,
-        unit_count: 0,
-        liters_per_unit: Number(matchedProd.liters_per_unit) || 0,
-      };
-
-      existing.unit_count = roundNum(
-        Math.max(0, existing.unit_count - (Number(lg.delta_units) || 0))
-      );
-      existing.liters_per_unit = Number(matchedProd.liters_per_unit) || existing.liters_per_unit;
-      stockMap.set(key, existing);
-      touchedKeys.add(key);
-    }
-
-    if (touchedKeys.size > 0) {
-      const nowIso = new Date().toISOString();
-      const actor = managerLabel || "담당자";
-      const upserts = Array.from(touchedKeys).map((k) => {
-        const item = stockMap.get(k)!;
-        return {
-          plant_name: item.plant_name,
-          product_id: item.product_id,
-          unit_count: item.unit_count,
-          total_liters: roundNum(item.unit_count * item.liters_per_unit),
-          updated_by: actor,
-          updated_at: nowIso,
-        };
-      });
-
-      const { error: stockErr } = await supabase
-        .from("hazmat_stocks")
-        .upsert(upserts, { onConflict: "plant_name,product_id" });
-
-      if (stockErr) {
-        setDeletingBulk(false);
-        alert("재고 일괄 원복 실패: " + stockErr.message);
-        return;
-      }
-    }
-
     const { error: delErr } = await supabase
       .from("hazmat_logs")
       .delete()
       .in("id", targetIds);
 
+    if (delErr) {
+      setDeletingBulk(false);
+      alert("선택 항목 일괄 삭제 실패: " + delErr.message);
+      return;
+    }
+
+    const remainingLogs = logs.filter((lg) => !targetIds.includes(lg.id));
+    const syncErr = await syncStocksFromLogs(remainingLogs);
+
     setDeletingBulk(false);
 
-    if (delErr) {
-      alert("선택 항목 일괄 삭제 실패: " + delErr.message);
+    if (syncErr) {
+      alert("재고 재계산 실패: " + syncErr);
       return;
     }
 
@@ -1246,7 +1251,7 @@ export default function HazmatInventoryPage() {
     }
 
     setMsg(
-      `${sectionLabel} ${targetLogs.length}건이 일괄 삭제되었으며 현재 보유 재고가 자동 원복되었습니다.`
+      `${sectionLabel} ${targetLogs.length}건이 일괄 삭제되었으며 남은 이력 기준으로 보유 재고가 자동 재계산되었습니다.`
     );
     await loadAll();
   }
@@ -1689,8 +1694,16 @@ export default function HazmatInventoryPage() {
             >
               📋 현장 실사 일괄 등록
             </button>
-            <button type="button" className="btn" onClick={openTxModal}>
+<button type="button" className="btn" onClick={openTxModal}>
               + 입·출고 등록
+            </button>
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={handleManualSyncStocks}
+              disabled={deletingBulk}
+            >
+              🔄 재고 동기화
             </button>
             <button type="button" className="btn secondary" onClick={loadAll}>
               새로고침
