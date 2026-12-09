@@ -696,14 +696,13 @@ export default function HazmatInventoryPage() {
     await loadAll();
   }
 
-  // ==================== [📋 현장 실사 일괄 등록] ====================
+// ==================== [📋 현장 실사 일괄 등록] ====================
   function initAllAuditInputs() {
     const next: Record<string, Record<string, string>> = {};
     for (const pl of PLANTS) {
-      const curUnits = getPlantUnitsMap(pl);
       const plantMap: Record<string, string> = {};
       for (const p of products) {
-        plantMap[p.id] = String(curUnits[p.id] ?? 0);
+        plantMap[p.id] = "0";
       }
       next[pl] = plantMap;
     }
@@ -861,9 +860,15 @@ export default function HazmatInventoryPage() {
       return;
     }
 
-    const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length;
+const c1 = auditDiffList.filter((d) => d.plantName === "1공장 옥외저장소").length;
     const c2 = auditDiffList.filter((d) => d.plantName === "2공장 옥외저장소").length;
 
+    initAllAuditInputs();
+    setAuditMemos({
+      "1공장 옥외저장소": "",
+      "2공장 옥외저장소": "",
+    });
+    setAuditActorName("");
     setExpandedDates((prev) => ({ ...prev, [auditDate]: true }));
     setShowAuditModal(false);
     setMsg(
@@ -2774,7 +2779,7 @@ export default function HazmatInventoryPage() {
                               gap: 4,
                             }}
                           >
-                            <input
+<input
                               type="number"
                               step="any"
                               min="0"
@@ -2786,6 +2791,7 @@ export default function HazmatInventoryPage() {
                                 fontWeight: 700,
                               }}
                               value={auditInputs[auditPlant]?.[p.id] ?? "0"}
+                              onFocus={(e) => e.target.select()}
                               onChange={(e) =>
                                 setAuditInputs((prev) => ({
                                   ...prev,
