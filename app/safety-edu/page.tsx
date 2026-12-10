@@ -940,11 +940,14 @@ function EduA4Document({
   const attachedPhotoCount = (photo1Url ? 1 : 0) + (photo2Url ? 1 : 0);
   const signedCount = attendees.filter((a) => !!a.signDataUrl).length;
 
-  // 2단 고정 격자 서명란 계산 (기본 10칸 = 좌 5 + 우 5, 10명 초과 시 2의 배수로 자동 확장)
-  const totalSlots = Math.max(10, Math.ceil(attendees.length / 2) * 2);
-  const halfSlots = totalSlots / 2;
+// 8명 이하: 1페이지 하단 4행(좌 1~4, 우 5~8) 고정 / 9명 이상: 다음 장 별도 서명부 출력
+  const isSeparateSignSheet = attendees.length > 8;
+  const inlineHalfSlots = 4;
+  const overflowTotalSlots = Math.max(10, Math.ceil(attendees.length / 2) * 2);
+  const overflowHalfSlots = overflowTotalSlots / 2;
 
-  return (
+return (
+    <>
     <div
       className="a4-sheet"
       style={{
@@ -1273,7 +1276,7 @@ function EduA4Document({
         </tbody>
       </table>
 
-      {/* 현장 안전보건교육 실시 사진 (2매) */}
+{/* 현장 안전보건교육 실시 사진 (2매) */}
       <table
         style={{
           width: "100%",
@@ -1297,7 +1300,7 @@ function EduA4Document({
             </th>
           </tr>
         </thead>
-<tbody>
+        <tbody>
           <tr>
             {[photo1Url, photo2Url].map((pUrl, idx) => (
               <td
@@ -1305,7 +1308,7 @@ function EduA4Document({
                 style={{
                   border: "1px solid #475569",
                   width: "50%",
-                  height: 235,
+                  height: 205,
                   padding: 6,
                   textAlign: "center",
                   verticalAlign: "middle",
@@ -1318,7 +1321,7 @@ function EduA4Document({
                     alt={`교육 실시 사진 #${idx + 1}`}
                     style={{
                       width: "100%",
-                      height: 222,
+                      height: 192,
                       objectFit: "contain",
                       background: "#f8fafc",
                       borderRadius: 4,
@@ -1329,7 +1332,7 @@ function EduA4Document({
                 ) : (
                   <div
                     style={{
-                      height: 222,
+                      height: 192,
                       border: "1px dashed #94a3b8",
                       borderRadius: 6,
                       display: "flex",
@@ -1362,104 +1365,330 @@ function EduA4Document({
         }}
       >
         산업안전보건법 제29조에 의거 위와 같이 안전보건교육을 성실히 실시하였음을 확인합니다.
+        {isSeparateSignSheet && (
+          <div style={{ fontSize: 11, color: "#475569", marginTop: 4 }}>
+            ※ 교육 참석자 서명부 별첨 (총 {attendees.length}명 — 다음 페이지 참조)
+          </div>
+        )}
       </div>
 
-      {/* 2단 고정 격자 교육 참석자 서명부 (번호 · 성명 · 본인 서명) */}
-      <table
+      {/* 8명 이하일 때만 1페이지 하단에 4행(좌 1~4, 우 5~8) 고정 출력 */}
+      {!isSeparateSignSheet && (
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 11.5,
+            textAlign: "center",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#f1f5f9" }}>
+              <th style={{ border: "1px solid #475569", padding: "5px 4px", width: 38 }}>
+                번호
+              </th>
+              <th style={{ border: "1px solid #475569", padding: "5px 6px", width: "21%" }}>
+                성명
+              </th>
+              <th
+                style={{
+                  border: "1px solid #475569",
+                  borderRight: "2px solid #334155",
+                  padding: "5px 6px",
+                  width: "22%",
+                }}
+              >
+                본인 서명
+              </th>
+              <th style={{ border: "1px solid #475569", padding: "5px 4px", width: 38 }}>
+                번호
+              </th>
+              <th style={{ border: "1px solid #475569", padding: "5px 6px", width: "21%" }}>
+                성명
+              </th>
+              <th style={{ border: "1px solid #475569", padding: "5px 6px" }}>
+                본인 서명
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: inlineHalfSlots }, (_, rowIdx) => {
+              const leftIdx = rowIdx;
+              const rightIdx = rowIdx + inlineHalfSlots;
+              const leftAtt = attendees[leftIdx];
+              const rightAtt = attendees[rightIdx];
+
+              return (
+                <tr key={rowIdx}>
+                  {/* 좌측 칸 (1~4) */}
+                  <td style={{ border: "1px solid #475569", padding: "4px", height: 30 }}>
+                    {leftIdx + 1}
+                  </td>
+                  <td style={{ border: "1px solid #475569", padding: "4px 6px" }}>
+                    <b>{leftAtt ? leftAtt.name : ""}</b>
+                  </td>
+                  <td
+                    style={{
+                      border: "1px solid #475569",
+                      borderRight: "2px solid #334155",
+                      padding: "2px 4px",
+                    }}
+                  >
+                    {leftAtt && leftAtt.signDataUrl ? (
+                      <img
+                        src={leftAtt.signDataUrl}
+                        alt={`${leftAtt.name} 서명`}
+                        style={{ maxHeight: 24, maxWidth: 85, objectFit: "contain" }}
+                      />
+                    ) : (
+                      ""
+                    )}
+                  </td>
+
+                  {/* 우측 칸 (5~8) */}
+                  <td style={{ border: "1px solid #475569", padding: "4px" }}>
+                    {rightIdx + 1}
+                  </td>
+                  <td style={{ border: "1px solid #475569", padding: "4px 6px" }}>
+                    <b>{rightAtt ? rightAtt.name : ""}</b>
+                  </td>
+                  <td style={{ border: "1px solid #475569", padding: "2px 4px" }}>
+                    {rightAtt && rightAtt.signDataUrl ? (
+                      <img
+                        src={rightAtt.signDataUrl}
+                        alt={`${rightAtt.name} 서명`}
+                        style={{ maxHeight: 24, maxWidth: 85, objectFit: "contain" }}
+                      />
+                    ) : (
+                      ""
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </div>
+
+    {/* 9명 이상일 때 2페이지(다음 장)에 별도 서명부 출력 */}
+    {isSeparateSignSheet && (
+      <div
+        className="a4-sheet a4-sign-sheet"
         style={{
-          width: "100%",
-          borderCollapse: "collapse",
-          fontSize: 11.5,
-          textAlign: "center",
+          background: "#fff",
+          border: "1px solid #cbd5e1",
+          borderRadius: 12,
+          boxShadow: "0 8px 24px rgba(15, 23, 42, 0.08)",
+          padding: "24px 26px",
+          marginTop: 18,
+          color: "#0f172a",
         }}
       >
-        <thead>
-          <tr style={{ background: "#f1f5f9" }}>
-            <th style={{ border: "1px solid #475569", padding: "5px 4px", width: 38 }}>
-              번호
-            </th>
-            <th style={{ border: "1px solid #475569", padding: "5px 6px", width: "21%" }}>
-              성명
-            </th>
-            <th
-              style={{
-                border: "1px solid #475569",
-                borderRight: "2px solid #334155",
-                padding: "5px 6px",
-                width: "22%",
-              }}
-            >
-              본인 서명
-            </th>
-            <th style={{ border: "1px solid #475569", padding: "5px 4px", width: 38 }}>
-              번호
-            </th>
-            <th style={{ border: "1px solid #475569", padding: "5px 6px", width: "21%" }}>
-              성명
-            </th>
-            <th style={{ border: "1px solid #475569", padding: "5px 6px" }}>
-              본인 서명
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {Array.from({ length: halfSlots }, (_, rowIdx) => {
-            const leftIdx = rowIdx;
-            const rightIdx = rowIdx + halfSlots;
-            const leftAtt = attendees[leftIdx];
-            const rightAtt = attendees[rightIdx];
+        <div
+          style={{
+            borderBottom: "2px solid #0f172a",
+            paddingBottom: 8,
+            marginBottom: 10,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-end",
+            gap: 10,
+          }}
+        >
+          <div>
+            <h2 style={{ margin: "0 0 3px 0", fontSize: 19, letterSpacing: "0.03em" }}>
+              안전보건교육 참석자 서명부
+            </h2>
+            <div style={{ fontSize: 11.5, color: "#334155" }}>{legalBasis}</div>
+          </div>
+          <div style={{ fontSize: 12, color: "#334155", textAlign: "right" }}>
+            대상 <b>{attendees.length}</b>명 / 서명 <b>{signedCount}</b>명
+          </div>
+        </div>
 
-            return (
-              <tr key={rowIdx}>
-                {/* 좌측 칸 */}
-                <td style={{ border: "1px solid #475569", padding: "4px", height: 32 }}>
-                  {leftIdx + 1}
-                </td>
-                <td style={{ border: "1px solid #475569", padding: "4px 6px" }}>
-                  <b>{leftAtt ? leftAtt.name : ""}</b>
-                </td>
-<td
-                  style={{
-                    border: "1px solid #475569",
-                    borderRight: "2px solid #334155",
-                    padding: "2px 4px",
-                  }}
-                >
-                  {leftAtt && leftAtt.signDataUrl ? (
-                    <img
-                      src={leftAtt.signDataUrl}
-                      alt={`${leftAtt.name} 서명`}
-                      style={{ maxHeight: 26, maxWidth: 85, objectFit: "contain" }}
-                    />
-                  ) : (
-                    ""
-                  )}
-                </td>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 11.5,
+            marginBottom: 10,
+          }}
+        >
+          <tbody>
+            <tr>
+              <th
+                style={{
+                  border: "1px solid #475569",
+                  background: "#f1f5f9",
+                  padding: "5px 8px",
+                  width: "15%",
+                  textAlign: "left",
+                }}
+              >
+                협력업체명
+              </th>
+              <td style={{ border: "1px solid #475569", padding: "5px 8px", width: "35%" }}>
+                <b>{partnerName}</b>
+              </td>
+              <th
+                style={{
+                  border: "1px solid #475569",
+                  background: "#f1f5f9",
+                  padding: "5px 8px",
+                  width: "15%",
+                  textAlign: "left",
+                }}
+              >
+                교육 일자
+              </th>
+              <td style={{ border: "1px solid #475569", padding: "5px 8px", width: "35%" }}>
+                {eduDate} {eduDuration ? `(${eduDuration})` : ""}
+              </td>
+            </tr>
+            <tr>
+              <th
+                style={{
+                  border: "1px solid #475569",
+                  background: "#f1f5f9",
+                  padding: "5px 8px",
+                  textAlign: "left",
+                }}
+              >
+                교육 구분
+              </th>
+              <td style={{ border: "1px solid #475569", padding: "5px 8px" }}>
+                <b>{eduTitle}</b>
+              </td>
+              <th
+                style={{
+                  border: "1px solid #475569",
+                  background: "#f1f5f9",
+                  padding: "5px 8px",
+                  textAlign: "left",
+                }}
+              >
+                교육 장소
+              </th>
+              <td style={{ border: "1px solid #475569", padding: "5px 8px" }}>
+                {eduPlace.trim() || " "}
+              </td>
+            </tr>
+            <tr>
+              <th
+                style={{
+                  border: "1px solid #475569",
+                  background: "#f1f5f9",
+                  padding: "5px 8px",
+                  textAlign: "left",
+                }}
+              >
+                교육 주제
+              </th>
+              <td colSpan={3} style={{ border: "1px solid #475569", padding: "5px 8px" }}>
+                <b>{docSubject}</b>
+              </td>
+            </tr>
+          </tbody>
+        </table>
 
-                {/* 우측 칸 */}
-                <td style={{ border: "1px solid #475569", padding: "4px" }}>
-                  {rightIdx + 1}
-                </td>
-                <td style={{ border: "1px solid #475569", padding: "4px 6px" }}>
-                  <b>{rightAtt ? rightAtt.name : ""}</b>
-                </td>
-                <td style={{ border: "1px solid #475569", padding: "2px 4px" }}>
-                  {rightAtt && rightAtt.signDataUrl ? (
-                    <img
-                      src={rightAtt.signDataUrl}
-                      alt={`${rightAtt.name} 서명`}
-                      style={{ maxHeight: 26, maxWidth: 85, objectFit: "contain" }}
-                    />
-                  ) : (
-                    ""
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 11.5,
+            textAlign: "center",
+          }}
+        >
+          <thead>
+            <tr style={{ background: "#f1f5f9" }}>
+              <th style={{ border: "1px solid #475569", padding: "5px 4px", width: 38 }}>
+                번호
+              </th>
+              <th style={{ border: "1px solid #475569", padding: "5px 6px", width: "21%" }}>
+                성명
+              </th>
+              <th
+                style={{
+                  border: "1px solid #475569",
+                  borderRight: "2px solid #334155",
+                  padding: "5px 6px",
+                  width: "22%",
+                }}
+              >
+                본인 서명
+              </th>
+              <th style={{ border: "1px solid #475569", padding: "5px 4px", width: 38 }}>
+                번호
+              </th>
+              <th style={{ border: "1px solid #475569", padding: "5px 6px", width: "21%" }}>
+                성명
+              </th>
+              <th style={{ border: "1px solid #475569", padding: "5px 6px" }}>
+                본인 서명
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: overflowHalfSlots }, (_, rowIdx) => {
+              const leftIdx = rowIdx;
+              const rightIdx = rowIdx + overflowHalfSlots;
+              const leftAtt = attendees[leftIdx];
+              const rightAtt = attendees[rightIdx];
+
+              return (
+                <tr key={rowIdx}>
+                  {/* 좌측 칸 */}
+                  <td style={{ border: "1px solid #475569", padding: "4px", height: 34 }}>
+                    {leftIdx + 1}
+                  </td>
+                  <td style={{ border: "1px solid #475569", padding: "4px 6px" }}>
+                    <b>{leftAtt ? leftAtt.name : ""}</b>
+                  </td>
+                  <td
+                    style={{
+                      border: "1px solid #475569",
+                      borderRight: "2px solid #334155",
+                      padding: "2px 4px",
+                    }}
+                  >
+                    {leftAtt && leftAtt.signDataUrl ? (
+                      <img
+                        src={leftAtt.signDataUrl}
+                        alt={`${leftAtt.name} 서명`}
+                        style={{ maxHeight: 28, maxWidth: 85, objectFit: "contain" }}
+                      />
+                    ) : (
+                      ""
+                    )}
+                  </td>
+
+                  {/* 우측 칸 */}
+                  <td style={{ border: "1px solid #475569", padding: "4px" }}>
+                    {rightIdx + 1}
+                  </td>
+                  <td style={{ border: "1px solid #475569", padding: "4px 6px" }}>
+                    <b>{rightAtt ? rightAtt.name : ""}</b>
+                  </td>
+                  <td style={{ border: "1px solid #475569", padding: "2px 4px" }}>
+                    {rightAtt && rightAtt.signDataUrl ? (
+                      <img
+                        src={rightAtt.signDataUrl}
+                        alt={`${rightAtt.name} 서명`}
+                        style={{ maxHeight: 28, maxWidth: 85, objectFit: "contain" }}
+                      />
+                    ) : (
+                      ""
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+    </>
   );
 }
 
@@ -3163,6 +3392,18 @@ const returnTarget = editReturnTab;
             max-width: 100% !important;
             padding: 0 !important;
             margin: 0 !important;
+          }
+.a4-sign-sheet {
+            page-break-before: always !important;
+            break-before: page !important;
+            margin-top: 0 !important;
+          }
+          .a4-sign-sheet thead {
+            display: table-header-group;
+          }
+          .a4-sign-sheet tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
           }
           .print-material-container {
             display: block !important;
