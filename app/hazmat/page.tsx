@@ -146,16 +146,27 @@ function updateAuditMemoText(
   return `${baseNote} (${text})`;
 }
 
+function isAuditEffectiveAt(
+  workDate: string | null | undefined,
+  refDate: Date
+): boolean {
+  if (!workDate) return true;
+  const effectiveAt = new Date(`${workDate}T17:00:00`);
+  if (Number.isNaN(effectiveAt.getTime())) return true;
+  return refDate.getTime() >= effectiveAt.getTime();
+}
+
 function simulateLedgerAndStocks(
   candidateLogs: HazmatLog[],
-  productList: HazmatProduct[]
+  productList: HazmatProduct[],
+  asOfTime: Date = new Date()
 ) {
   const resolveProduct = (lg: HazmatLog) =>
     productList.find((p) => p.id === lg.product_id) ||
     productList.find((p) => p.product_name === lg.product_name) ||
     null;
 
-const sorted = candidateLogs.slice().sort((a, b) => {
+  const sorted = candidateLogs.slice().sort((a, b) => {
     const dCmp = (a.work_date || "").localeCompare(b.work_date || "");
     if (dCmp !== 0) return dCmp;
     // 같은 날짜 내에서는 입·출고(17:00 이전)를 먼저 계산하고 현장실사(17:00 마감)를 마지막에 반영
@@ -168,6 +179,7 @@ const sorted = candidateLogs.slice().sort((a, b) => {
   });
 
   const runningByKey = new Map<string, number>();
+  const effectiveRunningByKey = new Map<string, number>();
   const beforeUnitsByLogId = new Map<string, number>();
   const recalculatedById = new Map<string, HazmatLog>();
   const changedExistingLogs: HazmatLog[] = [];
@@ -180,6 +192,7 @@ const sorted = candidateLogs.slice().sort((a, b) => {
     const unitName = prod ? prod.container_unit : lg.container_unit;
     const key = `${lg.plant_name}::${prod ? prod.id : lg.product_name}`;
     const prevUnits = runningByKey.get(key) ?? 0;
+    const effectivePrevUnits = effectiveRunningByKey.get(key) ?? 0;
 
     beforeUnitsByLogId.set(lg.id, prevUnits);
 
@@ -188,8 +201,10 @@ const sorted = candidateLogs.slice().sort((a, b) => {
       const deltaL = roundNum(deltaU * unitL);
       const afterU = roundNum(Math.max(0, prevUnits + deltaU));
       const afterL = roundNum(afterU * unitL);
+      const effectiveAfterU = roundNum(Math.max(0, effectivePrevUnits + deltaU));
 
       runningByKey.set(key, afterU);
+      effectiveRunningByKey.set(key, effectiveAfterU);
 
       const nextLog: HazmatLog = {
         ...lg,
@@ -216,6 +231,10 @@ const sorted = candidateLogs.slice().sort((a, b) => {
       const nextMemo = updateAuditMemoText(lg.memo, prevUnits, actualU, unitName);
 
       runningByKey.set(key, actualU);
+      // 해당 일자 17:00 이후가 되었을 때만 현재 보유 재고 기준점으로 반영
+      if (isAuditEffectiveAt(lg.work_date, asOfTime)) {
+        effectiveRunningByKey.set(key, actualU);
+      }
 
       const nextLog: HazmatLog = {
         ...lg,
@@ -248,7 +267,7 @@ const sorted = candidateLogs.slice().sort((a, b) => {
   for (const pl of PLANTS) {
     for (const p of productList) {
       finalUnitsByPlant[pl][p.id] = roundNum(
-        Math.max(0, runningByKey.get(`${pl}::${p.id}`) ?? 0)
+        Math.max(0, effectiveRunningByKey.get(`${pl}::${p.id}`) ?? 0)
       );
     }
   }
@@ -276,6 +295,9 @@ export default function HazmatInventoryPage() {
   const [loginPw, setLoginPw] = useState("");
   const [loginErr, setLoginErr] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
+
+// 현재 시각 상태 (17:00 도래 시 대기 중인 현장실사 자동 반영 트리거)
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
   // ERP 합산표 표시 옵션
   const [showZeroErpRows, setShowZeroErpRows] = useState(false);
@@ -431,11 +453,35 @@ export default function HazmatInventoryPage() {
     verifyPermission();
   }, []);
 
-  useEffect(() => {
+useEffect(() => {
     if (canManage) {
       loadAll();
     }
   }, [canManage]);
+
+  useEffect(() => {
+    const updateClock = () => setNowTick(Date.now());
+    const now = new Date();
+    const next17 = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      17,
+      0,
+      1,
+      0
+    );
+    if (now.getTime() >= next17.getTime()) {
+      next17.setDate(next17.getDate() + 1);
+    }
+    const msUntil17 = Math.max(1000, next17.getTime() - now.getTime());
+    const exactTimer = window.setTimeout(updateClock, msUntil17);
+    const intervalTimer = window.setInterval(updateClock, 30000);
+    return () => {
+      window.clearTimeout(exactTimer);
+      window.clearInterval(intervalTimer);
+    };
+  }, []);
 
   async function handleLogin() {
     setLoginErr("");
@@ -600,7 +646,14 @@ export default function HazmatInventoryPage() {
     }
   }
 
+const nowDate = new Date(nowTick);
+  const currentSim =
+    logs.length > 0 ? simulateLedgerAndStocks(logs, products, nowDate) : null;
+
   function getPlantUnitsMap(plantName: string): Record<string, number> {
+    if (currentSim) {
+      return currentSim.finalUnitsByPlant[plantName] || {};
+    }
     const map: Record<string, number> = {};
     for (const st of stocks) {
       if (st.plant_name === plantName) {
@@ -610,20 +663,39 @@ export default function HazmatInventoryPage() {
     return map;
   }
 
-function getPlantSummaryRows(plantName: string) {
+  function getPlantSummaryRows(plantName: string) {
     return calcPlantRowsFromUnits(plantName, getPlantUnitsMap(plantName));
   }
 
-  // 최신 현장실사 일자(17:00 마감 기준) 및 실사 이후 입·출고 반영 여부 계산
+  // 이미 17:00이 지나 확정된 최신 현장실사 일자
   const latestAuditDate = (() => {
     let maxDate = "";
     for (const lg of logs) {
-      if (lg.change_type !== "입고" && lg.change_type !== "출고") {
+      if (
+        lg.change_type !== "입고" &&
+        lg.change_type !== "출고" &&
+        isAuditEffectiveAt(lg.work_date, nowDate)
+      ) {
         const d = lg.work_date || "";
         if (d > maxDate) maxDate = d;
       }
     }
     return maxDate;
+  })();
+
+  // 아직 17:00이 되지 않아 반영 대기 중인 현장실사 일자 목록
+  const pendingAuditDates = (() => {
+    const set = new Set<string>();
+    for (const lg of logs) {
+      if (
+        lg.change_type !== "입고" &&
+        lg.change_type !== "출고" &&
+        !isAuditEffectiveAt(lg.work_date, nowDate)
+      ) {
+        if (lg.work_date) set.add(lg.work_date);
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
   })();
 
   const latestPostAuditTxDate = (() => {
@@ -640,11 +712,24 @@ function getPlantSummaryRows(plantName: string) {
     return maxTxDate;
   })();
 
-  const summaryBasisLabel = latestAuditDate
-    ? latestPostAuditTxDate
-      ? `${latestAuditDate} 17:00 실사 기준 (${latestPostAuditTxDate} 입·출고 반영)`
-      : `${latestAuditDate} 17:00 (현장실사 확정)`
-    : `${getTodayYmd()} (실사 미등록)`;
+  const summaryBasisLabel = (() => {
+    const pendingSuffix =
+      pendingAuditDates.length > 0
+        ? ` · ${pendingAuditDates[0]} 17:00 실사 반영 예정`
+        : "";
+    if (latestAuditDate) {
+      if (latestPostAuditTxDate) {
+        return `${latestAuditDate} 17:00 실사 기준 (${latestPostAuditTxDate} 입·출고 반영)${pendingSuffix}`;
+      }
+      return pendingAuditDates.length > 0
+        ? `${latestAuditDate} 17:00 실사 기준${pendingSuffix}`
+        : `${latestAuditDate} 17:00 (현장실사 확정)`;
+    }
+    if (pendingAuditDates.length > 0) {
+      return `실사 반영 대기 (${pendingAuditDates[0]} 17:00 실사 예정)`;
+    }
+    return `${getTodayYmd()} (실사 미등록)`;
+  })();
 
   // ==================== [+ 입·출고 등록] ====================
   function openTxModal() {
@@ -682,13 +767,12 @@ function getPlantSummaryRows(plantName: string) {
     resolvedTxDest !== txPlant;
 
 const selectedTxProduct = products.find((p) => p.id === txProductId) || null;
-  const currentTxStock = selectedTxProduct
-    ? stocks.find(
-        (s) => s.plant_name === txPlant && s.product_id === selectedTxProduct.id
-      )
-    : undefined;
-  const prevUnitsNum = Number(currentTxStock?.unit_count) || 0;
-  const prevLitersNum = Number(currentTxStock?.total_liters) || 0;
+  const prevUnitsNum = selectedTxProduct
+    ? getPlantUnitsMap(txPlant)[selectedTxProduct.id] ?? 0
+    : 0;
+  const prevLitersNum = selectedTxProduct
+    ? roundNum(prevUnitsNum * (Number(selectedTxProduct.liters_per_unit) || 0))
+    : 0;
   const inputUnitsNum = Number(txUnits);
   const validUnitsNum =
     !Number.isNaN(inputUnitsNum) && inputUnitsNum >= 0 ? roundNum(inputUnitsNum) : 0;
@@ -1060,7 +1144,7 @@ const selectedTxProduct = products.find((p) => p.id === txProductId) || null;
     setShowAuditModal(true);
   }
 
-  const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = (() => {
+const bookUnitsByPlantAsOfAuditDate: Record<string, Record<string, number>> = (() => {
     if (logs.length === 0) {
       return {
         "1공장 옥외저장소": getPlantUnitsMap("1공장 옥외저장소"),
@@ -1068,7 +1152,12 @@ const selectedTxProduct = products.find((p) => p.id === txProductId) || null;
       };
     }
     const priorLogs = logs.filter((lg) => (lg.work_date || "") <= auditDate);
-    return simulateLedgerAndStocks(priorLogs, products).finalUnitsByPlant;
+    const refAuditTime = new Date(`${auditDate}T17:00:00`);
+    return simulateLedgerAndStocks(
+      priorLogs,
+      products,
+      Number.isNaN(refAuditTime.getTime()) ? nowDate : refAuditTime
+    ).finalUnitsByPlant;
   })();
 
   const auditProposedUnitsByPlant: Record<string, Record<string, number>> = (() => {
@@ -1263,10 +1352,16 @@ const auditDiffList = PLANTS.flatMap((pl) => {
       "2공장 옥외저장소": "",
     });
     setAuditActorName("");
-    setShowAuditModal(false);
-    setMsg(
-      `[1·2공장 옥외저장소] 현장 실사 일괄 반영 완료 — 총 ${auditDiffList.length}건(1공장 ${c1}건, 2공장 ${c2}건)의 실물 재고가 새로운 기준점으로 확정되었습니다.`
-    );
+setShowAuditModal(false);
+    if (isAuditEffectiveAt(auditDate, new Date())) {
+      setMsg(
+        `[1·2공장 옥외저장소] 현장 실사 일괄 반영 완료 — 총 ${auditDiffList.length}건(1공장 ${c1}건, 2공장 ${c2}건)의 실물 재고가 새로운 기준점으로 확정되었습니다.`
+      );
+    } else {
+      setMsg(
+        `[1·2공장 옥외저장소] 현장 실사 등록 완료 — 총 ${auditDiffList.length}건(1공장 ${c1}건, 2공장 ${c2}건)이 저장되었으며 ${auditDate} 17:00 이후 재고 현황에 자동 반영됩니다.`
+      );
+    }
     await loadAll();
   }
 
@@ -1835,19 +1930,14 @@ const isInOut = editLogType === "입고" || editLogType === "출고";
     );
   }
 
-  // ERP 대조용 1+2공장 합산 제품별 목록
+// ERP 대조용 1+2공장 합산 제품별 목록
   const erpCombinedProducts = products
     .map((p) => {
-      const s1 = stocks.find(
-        (s) => s.plant_name === "1공장 옥외저장소" && s.product_id === p.id
-      );
-      const s2 = stocks.find(
-        (s) => s.plant_name === "2공장 옥외저장소" && s.product_id === p.id
-      );
-      const u1 = Number(s1?.unit_count) || 0;
-      const l1 = Number(s1?.total_liters) || 0;
-      const u2 = Number(s2?.unit_count) || 0;
-      const l2 = Number(s2?.total_liters) || 0;
+      const unitL = Number(p.liters_per_unit) || 0;
+      const u1 = getPlantUnitsMap("1공장 옥외저장소")[p.id] ?? 0;
+      const l1 = roundNum(u1 * unitL);
+      const u2 = getPlantUnitsMap("2공장 옥외저장소")[p.id] ?? 0;
+      const l2 = roundNum(u2 * unitL);
       return {
         product: p,
         u1,
@@ -2214,19 +2304,23 @@ function downloadSummaryExcel() {
         xmlRows.push(blankRow);
       }
 
-      const activeStocks = stocks
-        .filter((s) => s.plant_name === plant && Number(s.unit_count) > 0)
-        .map((s) => ({
-          stock: s,
-          product: products.find((p) => p.id === s.product_id),
-        }))
-        .filter((x) => !!x.product)
+const unitsMap = getPlantUnitsMap(plant);
+      const activeItems = products
+        .map((p) => {
+          const u = unitsMap[p.id] ?? 0;
+          return {
+            product: p,
+            unitCount: u,
+            totalLiters: roundNum(u * (Number(p.liters_per_unit) || 0)),
+          };
+        })
+        .filter((x) => x.unitCount > 0)
         .sort(
           (a, b) =>
-            (a.product?.sort_order || 99) - (b.product?.sort_order || 99)
+            (a.product.sort_order || 99) - (b.product.sort_order || 99)
         );
 
-      if (activeStocks.length === 0) {
+      if (activeItems.length === 0) {
         xmlRows.push(
           makeRow(
             [
@@ -2243,18 +2337,18 @@ function downloadSummaryExcel() {
           )
         );
       } else {
-        for (const { stock, product } of activeStocks) {
+        for (const { product, unitCount, totalLiters } of activeItems) {
           xmlRows.push(
             makeRow(
               [
                 makeCell(today, "sData"),
                 makeCell(plant, "sData"),
-                makeCell(product!.hazard_class, "sData"),
-                makeCell(product!.product_name, "sData"),
-                makeCell(product!.container_unit, "sData"),
-                makeCell(Number(stock.unit_count) || 0, "sData", "Number"),
-                makeCell(Number(product!.liters_per_unit) || 0, "sData", "Number"),
-                makeCell(Number(stock.total_liters) || 0, "sData", "Number"),
+                makeCell(product.hazard_class, "sData"),
+                makeCell(product.product_name, "sData"),
+                makeCell(product.container_unit, "sData"),
+                makeCell(unitCount, "sData", "Number"),
+                makeCell(Number(product.liters_per_unit) || 0, "sData", "Number"),
+                makeCell(totalLiters, "sData", "Number"),
               ],
               17.25
             )
@@ -2665,19 +2759,21 @@ a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTod
             <div className="empty">불러오는 중...</div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {PLANTS.map((plant) => {
-                const activeStocks = stocks
-                  .filter(
-                    (s) => s.plant_name === plant && Number(s.unit_count) > 0
-                  )
-                  .map((s) => ({
-                    stock: s,
-                    product: products.find((p) => p.id === s.product_id),
-                  }))
-                  .filter((x) => !!x.product)
+{PLANTS.map((plant) => {
+                const unitsMap = getPlantUnitsMap(plant);
+                const activeItems = products
+                  .map((p) => {
+                    const u = unitsMap[p.id] ?? 0;
+                    return {
+                      product: p,
+                      unitCount: u,
+                      totalLiters: roundNum(u * (Number(p.liters_per_unit) || 0)),
+                    };
+                  })
+                  .filter((x) => x.unitCount > 0)
                   .sort(
                     (a, b) =>
-                      (a.product?.sort_order || 99) - (b.product?.sort_order || 99)
+                      (a.product.sort_order || 99) - (b.product.sort_order || 99)
                   );
 
                 return (
@@ -2701,15 +2797,15 @@ a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTod
                       {plant}
                     </div>
 
-                    {activeStocks.length === 0 ? (
+                    {activeItems.length === 0 ? (
                       <div className="muted" style={{ fontSize: 13 }}>
                         등록된 보유 재고가 없습니다.
                       </div>
                     ) : (
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                        {activeStocks.map(({ stock, product }) => (
+                        {activeItems.map(({ product, unitCount, totalLiters }) => (
                           <div
-                            key={stock.id}
+                            key={`${plant}-${product.id}`}
                             style={{
                               background: "#fff",
                               border: "1px solid #cbd5e1",
@@ -2728,22 +2824,22 @@ a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTod
                                 padding: "2px 6px",
                                 borderRadius: 4,
                                 background:
-                                  product!.hazard_class === "기타(비위험물)"
+                                  product.hazard_class === "기타(비위험물)"
                                     ? "#f1f5f9"
                                     : "#eff6ff",
                                 color:
-                                  product!.hazard_class === "기타(비위험물)"
+                                  product.hazard_class === "기타(비위험물)"
                                     ? "#475569"
                                     : "#1d4ed8",
                               }}
                             >
-                              {product!.hazard_class}
+                              {product.hazard_class}
                             </span>
-                            <b>{product!.product_name}</b>
+                            <b>{product.product_name}</b>
                             <span style={{ color: "#0f172a", fontWeight: 700 }}>
-                              {Number(stock.unit_count)}
-                              {product!.container_unit} (
-                              {Number(stock.total_liters).toLocaleString()}L)
+                              {unitCount}
+                              {product.container_unit} (
+                              {totalLiters.toLocaleString()}L)
                             </span>
                           </div>
                         ))}
@@ -3147,8 +3243,10 @@ a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTod
             <div className="empty">기록된 현장 실사 내역이 없습니다.</div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {auditDateGroups.map(([dateKey, dayLogs], idx) => {
-                const isLatest = idx === 0;
+{auditDateGroups.map(([dateKey, dayLogs], idx) => {
+                const isPendingAudit = !isAuditEffectiveAt(dateKey, nowDate);
+                const isLatestEffective =
+                  !isPendingAudit && dateKey === latestAuditDate;
                 const isOpen = !!expandedDates[dateKey];
                 const dayIds = dayLogs.map((lg) => lg.id);
                 const dayCheckedCount = dayIds.filter((id) =>
@@ -3161,7 +3259,9 @@ a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTod
                   <div
                     key={dateKey}
                     style={{
-                      border: isLatest
+                      border: isPendingAudit
+                        ? "1.5px solid #fcd34d"
+                        : isLatestEffective || idx === 0
                         ? "1.5px solid #93c5fd"
                         : "1px solid #cbd5e1",
                       borderRadius: 10,
@@ -3184,14 +3284,23 @@ a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTod
                         alignItems: "center",
                         padding: "11px 14px",
                         border: "none",
-                        background: isLatest ? "#eff6ff" : "#f8fafc",
+                        background: isPendingAudit
+                          ? "#fffbeb"
+                          : isLatestEffective
+                          ? "#eff6ff"
+                          : "#f8fafc",
                         cursor: "pointer",
                         textAlign: "left",
                       }}
                     >
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <b style={{ fontSize: 14.5, color: "#0f172a" }}>
-                          {dateKey} {isLatest ? "(최신 실사)" : "실사 내역"}
+                          {dateKey}{" "}
+                          {isPendingAudit
+                            ? "(17:00 반영 예정)"
+                            : isLatestEffective
+                            ? "(최신 실사)"
+                            : "실사 내역"}
                         </b>
                         <span className="muted" style={{ fontSize: 12.5 }}>
                           ({dayLogs.length}건
