@@ -97,11 +97,10 @@ const EDU_METHODS_OPTIONS = [
 
 const EDU_CARDS_ORDER: EduTypeKey[] = [
   "신규",
-  "정기",
+  "월별",
   "특별",
   "관리감독자",
   "MSDS",
-  "월별",
 ];
 
 const EDU_TYPE_META: Record<
@@ -200,13 +199,14 @@ recommendedHours: "연간 16시간 이상, 1일 8시간 2회 권장",
       "긴급상황 발생 시 대처방법과 응급조치 요령 (피부·안구 접촉 시 세척, 소화기 위치 및 비상연락망)",
     ],
   },
-  월별: {
-    title: "월별 안전보건교육",
+월별: {
+    title: "정기 안전보건교육",
     cardDesc: "매월 시기별·공정별 중점 안전테마 및 계절 재해 예방 정기 교육",
-    badge: "월별 중점테마",
+    badge: "법정 정기 · 월별테마",
     legalBasis:
-      "산업안전보건법 제29조 제1항 (월별 안전보건교육 및 현장 중점 안전관리 기준)",
-    recommendedHours: "매월 2시간 이상 정기 실시 권장",
+      "산업안전보건법 제29조 제1항 · 시행규칙 별표 5 (근로자 정기교육 / 월별 중점 안전보건교육)",
+    recommendedHours:
+      "사무직 외 근로자 매분기 6시간 이상 (매월 2시간 이상 정기 실시 권장)",
     defaultDuration: "08:00 ~ 10:00 (2시간)",
     baseContents: [
       "이달의 현장 중점 안전보건 목표 및 전월 아차사고·안전점검 지적사항 개선 결과 공유",
@@ -2288,8 +2288,11 @@ function resetEducationForm() {
     setEditReturnTab(returnTab);
     setViewingSavedLog(null);
 
+const normalizedType = logRow.edu_type === "정기" ? "월별" : logRow.edu_type;
     const eType = (
-      EDU_CARDS_ORDER.includes(logRow.edu_type) ? logRow.edu_type : "신규"
+      EDU_CARDS_ORDER.includes(normalizedType as EduTypeKey)
+        ? normalizedType
+        : "신규"
     ) as EduTypeKey;
     setSelectedEduType(eType);
 
@@ -3319,10 +3322,16 @@ const returnTarget = editReturnTab;
     return sections;
   })();
 
-  // 교육 실시 현황 필터링
+// 교육 실시 현황 필터링
   const filteredStatusLogs = savedEduLogs.filter((lg) => {
     if (statusFilterPartner && lg.partner_name !== statusFilterPartner) return false;
-    if (statusFilterType && lg.edu_type !== statusFilterType) return false;
+    if (statusFilterType) {
+      if (statusFilterType === "월별") {
+        if (lg.edu_type !== "월별" && lg.edu_type !== "정기") return false;
+      } else if (lg.edu_type !== statusFilterType) {
+        return false;
+      }
+    }
     if (statusStartDate && (lg.edu_date || "") < statusStartDate) return false;
     if (statusEndDate && (lg.edu_date || "") > statusEndDate) return false;
     return true;
@@ -3562,12 +3571,12 @@ const returnTarget = editReturnTab;
         {activeTab === "write" && !selectedEduType && (
           <main className="shell" style={{ maxWidth: 940, paddingTop: 28, paddingBottom: 48 }}>
             <div className="card" style={{ padding: 26 }}>
-              <div style={{ marginBottom: 18 }}>
+<div style={{ marginBottom: 18 }}>
                 <h1 style={{ margin: "0 0 6px 0", fontSize: 21 }}>
-                  교육 구분 선택 (법정 5종 + 월별 안전교육)
+                  교육 구분 선택 (법정 안전보건교육 5종)
                 </h1>
                 <p className="muted" style={{ margin: 0, fontSize: 14 }}>
-                  실시하실 교육 종류를 선택하면 법정·월별 교육내용과 교육자료(PDF)가 연동된 일지 작성 화면으로 이동합니다.
+                  실시하실 교육 종류를 선택하면 법정·월별 정기 교육내용과 교육자료(PDF)가 연동된 일지 작성 화면으로 이동합니다.
                 </p>
               </div>
 
@@ -5016,10 +5025,10 @@ onClick={() => {
                 <table>
                   <thead>
                     <tr>
-                      <th>협력업체</th>
+<th>협력업체</th>
                       {EDU_CARDS_ORDER.map((t) => (
                         <th key={t} style={{ textAlign: "center" }}>
-                          {t} 교육
+                          {t === "월별" ? "정기" : t} 교육
                         </th>
                       ))}
                       <th
@@ -5043,8 +5052,12 @@ onClick={() => {
                           <td>
                             <b>{partner}</b>
                           </td>
-                          {EDU_CARDS_ORDER.map((t) => {
-                            const matched = pLogs.filter((lg) => lg.edu_type === t);
+{EDU_CARDS_ORDER.map((t) => {
+                            const matched = pLogs.filter((lg) =>
+                              t === "월별"
+                                ? lg.edu_type === "월별" || lg.edu_type === "정기"
+                                : lg.edu_type === t
+                            );
                             const latestDate = matched[0]?.edu_date || "";
                             return (
                               <td key={t} style={{ textAlign: "center" }}>
@@ -6234,10 +6247,10 @@ onClick={() => {
                 <table>
                   <thead>
                     <tr>
-                      <th>협력업체</th>
+<th>협력업체</th>
                       {EDU_CARDS_ORDER.map((t) => (
                         <th key={t} style={{ textAlign: "center" }}>
-                          {t} 교육
+                          {t === "월별" ? "정기" : t} 교육
                         </th>
                       ))}
                       <th
@@ -6261,8 +6274,12 @@ onClick={() => {
                           <td>
                             <b>{partner}</b>
                           </td>
-                          {EDU_CARDS_ORDER.map((t) => {
-                            const matched = pLogs.filter((lg) => lg.edu_type === t);
+{EDU_CARDS_ORDER.map((t) => {
+                            const matched = pLogs.filter((lg) =>
+                              t === "월별"
+                                ? lg.edu_type === "월별" || lg.edu_type === "정기"
+                                : lg.edu_type === t
+                            );
                             const latestDate = matched[0]?.edu_date || "";
                             return (
                               <td key={t} style={{ textAlign: "center" }}>
