@@ -55,13 +55,18 @@ type SafetyEduLogRow = {
   created_at: string;
 };
 
-type HazmatProductSimple = {
+type MsdsProductItem = {
   id: string;
+  category: string;
   product_name: string;
-  hazard_class: string;
-  container_unit: string;
-  liters_per_unit: number;
+  sort_order: number;
 };
+
+const DEFAULT_MSDS_ITEMS: Omit<MsdsProductItem, "id">[] = [
+  { category: "용접봉", product_name: "CR-13", sort_order: 1 },
+  { category: "윤활유", product_name: "구리스 (다목적 리튬)", sort_order: 2 },
+  { category: "스프레이", product_name: "아연말 방청 스프레이", sort_order: 3 },
+];
 
 const DEFAULT_PARTNERS = [
   "다인스틸",
@@ -1178,13 +1183,13 @@ export default function SafetyLegalEducationPage() {
   const [onlyMajorSpecial, setOnlyMajorSpecial] = useState<boolean>(false);
   const [selectedSpecialCode, setSelectedSpecialCode] = useState<string>("제14호");
 
-  // MSDS 교육용 제품 목록
-  const [hazmatProducts, setHazmatProducts] = useState<HazmatProductSimple[]>([]);
-  const [selectedMsdsNames, setSelectedMsdsNames] = useState<string[]>([
-    "동원켐 페인트 (DWC-131)",
-    "BW RUSTOP P-325S",
-    "TECTYL HP 380HF",
-  ]);
+// MSDS 교육용 제품 마스터 (제품종류 -> 제품명) 및 복수 선택 상태
+  const [msdsItems, setMsdsItems] = useState<MsdsProductItem[]>([]);
+  const [activeMsdsCategory, setActiveMsdsCategory] = useState<string>("");
+  const [selectedMsdsIds, setSelectedMsdsIds] = useState<string[]>([]);
+  const [newMsdsCategory, setNewMsdsCategory] = useState<string>("");
+  const [newMsdsProductName, setNewMsdsProductName] = useState<string>("");
+  const [savingMsdsItem, setSavingMsdsItem] = useState<boolean>(false);
 
   // 월별 안전보건교육 대상 월
   const [selectedMonth, setSelectedMonth] = useState<number>(
@@ -1252,11 +1257,12 @@ export default function SafetyLegalEducationPage() {
     if (!configured) return;
     setLoadingLogs(true);
 
-    const [hazRes, tplRes, logRes] = await Promise.all([
+const [msdsRes, tplRes, logRes] = await Promise.all([
       supabase
-        .from("hazmat_products")
-        .select("id, product_name, hazard_class, container_unit, liters_per_unit")
-        .order("sort_order", { ascending: true }),
+        .from("safety_edu_msds_items")
+        .select("*")
+        .order("sort_order", { ascending: true })
+        .order("created_at", { ascending: true }),
       supabase
         .from("safety_edu_templates")
         .select("*")
@@ -1269,8 +1275,39 @@ export default function SafetyLegalEducationPage() {
         .limit(500),
     ]);
 
-    if (hazRes.data && hazRes.data.length > 0) {
-      setHazmatProducts(hazRes.data as HazmatProductSimple[]);
+    if (!msdsRes.error && msdsRes.data) {
+      let loadedMsds = msdsRes.data as MsdsProductItem[];
+      if (loadedMsds.length === 0) {
+        let alreadySeeded = false;
+        try {
+          alreadySeeded = window.localStorage.getItem("dosco_msds_seeded") === "1";
+        } catch {
+          // ignore
+        }
+        if (!alreadySeeded) {
+          const { data: inserted } = await supabase
+            .from("safety_edu_msds_items")
+            .insert(DEFAULT_MSDS_ITEMS)
+            .select("*");
+          if (inserted && inserted.length > 0) {
+            loadedMsds = inserted as MsdsProductItem[];
+            try {
+              window.localStorage.setItem("dosco_msds_seeded", "1");
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+      setMsdsItems(loadedMsds);
+      if (loadedMsds.length > 0) {
+        const cats = Array.from(new Set(loadedMsds.map((m) => m.category)));
+        setActiveMsdsCategory((prev) =>
+          prev && cats.includes(prev) ? prev : cats[0]
+        );
+      } else {
+        setActiveMsdsCategory("");
+      }
     }
 
     if (tplRes.data && tplRes.data.length > 0) {
@@ -1640,6 +1677,65 @@ export default function SafetyLegalEducationPage() {
     });
   }
 
+async function handleAddMsdsItem() {
+    const cat = newMsdsCategory.trim();
+    const prodName = newMsdsProductName.trim();
+    if (!cat) {
+      alert("제품종류(예: 용접봉, 윤활유, 스프레이)를 입력해 주세요.");
+      return;
+    }
+    if (!prodName) {
+      alert("제품명(예: CR-13)을 입력해 주세요.");
+      return;
+    }
+    if (
+      msdsItems.some((m) => m.category === cat && m.product_name === prodName)
+    ) {
+      alert(`[${cat}]에 이미 등록된 제품명입니다.`);
+      return;
+    }
+    setSavingMsdsItem(true);
+    const { error } = await supabase.from("safety_edu_msds_items").insert({
+      category: cat,
+      product_name: prodName,
+      sort_order: msdsItems.length + 1,
+    });
+    setSavingMsdsItem(false);
+    if (error) {
+      alert(
+        "MSDS 제품 등록 실패: " +
+          error.message +
+          "\n(Supabase SQL Editor에서 safety_edu_msds_items 테이블 생성 SQL을 실행했는지 확인해 주세요.)"
+      );
+      return;
+    }
+    setNewMsdsProductName("");
+    setActiveMsdsCategory(cat);
+    setNoticeMsg(`[${cat}] ${prodName} 제품이 MSDS 교육 대상 목록에 추가되었습니다.`);
+    await loadTemplatesAndLogs();
+  }
+
+  async function handleDeleteMsdsItem(item: MsdsProductItem) {
+    if (
+      !window.confirm(
+        `[${item.category} - ${item.product_name}] 제품을 삭제하시겠습니까?`
+      )
+    ) {
+      return;
+    }
+    const { error } = await supabase
+      .from("safety_edu_msds_items")
+      .delete()
+      .eq("id", item.id);
+    if (error) {
+      alert("삭제 실패: " + error.message);
+      return;
+    }
+    setSelectedMsdsIds((prev) => prev.filter((id) => id !== item.id));
+    setNoticeMsg(`[${item.category}] ${item.product_name} 제품이 삭제되었습니다.`);
+    await loadTemplatesAndLogs();
+  }
+
   async function handleDeleteSpecialWork(code: string) {
     if (specialWorks.length <= 1) {
       alert("최소 1개 이상의 특별교육 작업 항목이 필요합니다.");
@@ -1901,6 +1997,23 @@ export default function SafetyLegalEducationPage() {
     specialWorks.find((item) => item.code === selectedSpecialCode) ||
     specialWorks[0];
 
+const msdsCategories = Array.from(new Set(msdsItems.map((m) => m.category)));
+  const selectedMsdsItems = msdsItems.filter((m) =>
+    selectedMsdsIds.includes(m.id)
+  );
+  const groupedSelectedMsdsSummary = (() => {
+    if (selectedMsdsItems.length === 0) return "";
+    const byCat = new Map<string, string[]>();
+    for (const item of selectedMsdsItems) {
+      const arr = byCat.get(item.category) || [];
+      arr.push(item.product_name);
+      byCat.set(item.category, arr);
+    }
+    return Array.from(byCat.entries())
+      .map(([cat, names]) => `${cat}(${names.join(", ")})`)
+      .join(", ");
+  })();
+
   const generatedDocSubject =
     activeEduType === "특별"
       ? `특별 안전보건교육 - ${selectedSpecialItem.code}${
@@ -1910,10 +2023,10 @@ export default function SafetyLegalEducationPage() {
         }`
       : activeEduType === "MSDS"
       ? `MSDS 물질안전보건자료 교육 (${
-          selectedMsdsNames.length > 0
-            ? `${selectedMsdsNames[0]}${
-                selectedMsdsNames.length > 1
-                  ? ` 외 ${selectedMsdsNames.length - 1}종`
+          selectedMsdsItems.length > 0
+            ? `${selectedMsdsItems[0].product_name}${
+                selectedMsdsItems.length > 1
+                  ? ` 외 ${selectedMsdsItems.length - 1}종`
                   : ""
               }`
             : "취급 유해·위험물질"
@@ -1967,11 +2080,11 @@ export default function SafetyLegalEducationPage() {
       });
     }
 
-    if (activeEduType === "MSDS" && selectedMsdsNames.length > 0) {
+if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
       sections.push({
         heading: "[교육 대상 유해·위험물질(MSDS) 목록]",
         bullets: [
-          `대상 물질: ${selectedMsdsNames.join(", ")}`,
+          `대상 물질: ${groupedSelectedMsdsSummary}`,
           "취급 기준: 경고표지 그림문자 숙지, 화기·스파크 엄금, 불침투성 보호장갑·보안경·방독(방진)마스크 착용 철저",
         ],
       });
@@ -2773,7 +2886,7 @@ export default function SafetyLegalEducationPage() {
                     </div>
                   )}
 
-                  {activeEduType === "MSDS" && (
+{activeEduType === "MSDS" && (
                     <div
                       style={{
                         marginTop: 12,
@@ -2783,64 +2896,216 @@ export default function SafetyLegalEducationPage() {
                         padding: 12,
                       }}
                     >
-                      <b style={{ fontSize: 13.5, color: "#1e3a8a" }}>
-                        🧪 교육 대상 화학물질(MSDS) 선택
-                      </b>
-                      <div className="muted" style={{ fontSize: 12, margin: "3px 0 8px" }}>
-                        선택한 제품의 유별·취급주의 사항이 교육일지 본문에 자동 기입됩니다.
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          marginBottom: 4,
+                        }}
+                      >
+                        <b style={{ fontSize: 13.5, color: "#1e3a8a" }}>
+                          🧪 교육 대상 화학물질(MSDS) 선택
+                        </b>
+                        {selectedMsdsIds.length > 0 && (
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{ padding: "2px 8px", fontSize: 11.5 }}
+                            onClick={() => setSelectedMsdsIds([])}
+                          >
+                            선택 전체해제
+                          </button>
+                        )}
                       </div>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                        {(hazmatProducts.length > 0
-                          ? hazmatProducts.map((p) => ({
-                              name: p.product_name,
-                              hazard: p.hazard_class,
-                            }))
-                          : [
-                              { name: "동원켐 페인트 (DWC-131)", hazard: "제2석유류" },
-                              { name: "BW RUSTOP P-325S", hazard: "제2석유류" },
-                              { name: "TECTYL HP 380HF", hazard: "제3석유류" },
-                              { name: "BW RUSTOP P-380", hazard: "제3석유류" },
-                              { name: "OLEX ROLL OIL", hazard: "기타(비위험물)" },
-                            ]
-                        ).map((item) => {
-                          const checked = selectedMsdsNames.includes(item.name);
-                          return (
-                            <label
-                              key={item.name}
+                      <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+                        1) 제품종류를 클릭한 뒤 2) 해당 제품명을 복수 체크하세요. (관리자 대시보드에서 추가·삭제 가능)
+                      </div>
+
+                      {msdsCategories.length === 0 ? (
+                        <div
+                          style={{
+                            padding: 12,
+                            borderRadius: 8,
+                            background: "#fff",
+                            border: "1px dashed #93c5fd",
+                            fontSize: 12.5,
+                            color: "#475569",
+                            textAlign: "center",
+                          }}
+                        >
+                          등록된 MSDS 제품이 없습니다. [관리자 대시보드 → MSDS 교육]에서 제품종류와 제품명을 등록해 주세요.
+                        </div>
+                      ) : (
+                        <>
+                          {/* 1단계: 제품종류 탭 버튼 */}
+                          <div
+                            style={{
+                              display: "flex",
+                              flexWrap: "wrap",
+                              gap: 6,
+                              marginBottom: 10,
+                            }}
+                          >
+                            {msdsCategories.map((cat) => {
+                              const isActive = activeMsdsCategory === cat;
+                              const checkedInCat = msdsItems.filter(
+                                (m) =>
+                                  m.category === cat &&
+                                  selectedMsdsIds.includes(m.id)
+                              ).length;
+                              return (
+                                <button
+                                  key={cat}
+                                  type="button"
+                                  onClick={() => setActiveMsdsCategory(cat)}
+                                  style={{
+                                    padding: "6px 12px",
+                                    borderRadius: 999,
+                                    border: isActive
+                                      ? "2px solid #1d4ed8"
+                                      : checkedInCat > 0
+                                      ? "1.5px solid #2563eb"
+                                      : "1px solid #cbd5e1",
+                                    background: isActive
+                                      ? "#1d4ed8"
+                                      : checkedInCat > 0
+                                      ? "#dbeafe"
+                                      : "#ffffff",
+                                    color: isActive ? "#ffffff" : "#1e3a8a",
+                                    fontWeight: 700,
+                                    fontSize: 12.5,
+                                    cursor: "pointer",
+                                  }}
+                                >
+                                  {cat}
+                                  {checkedInCat > 0 ? ` (${checkedInCat})` : ""}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* 2단계: 선택된 제품종류의 제품명 복수 체크 목록 */}
+                          <div
+                            style={{
+                              background: "#ffffff",
+                              border: "1px solid #bfdbfe",
+                              borderRadius: 8,
+                              padding: 10,
+                            }}
+                          >
+                            <div
                               style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 5,
-                                padding: "5px 10px",
-                                borderRadius: 8,
-                                background: checked ? "#dbeafe" : "#fff",
-                                border: checked
-                                  ? "1.5px solid #2563eb"
-                                  : "1px solid #cbd5e1",
-                                fontSize: 12.5,
-                                fontWeight: checked ? 700 : 500,
-                                cursor: "pointer",
+                                fontSize: 12,
+                                fontWeight: 700,
+                                color: "#1e3a8a",
+                                marginBottom: 6,
                               }}
                             >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() =>
-                                  setSelectedMsdsNames((prev) =>
-                                    prev.includes(item.name)
-                                      ? prev.filter((x) => x !== item.name)
-                                      : [...prev, item.name]
-                                  )
-                                }
-                              />
-                              <span>{item.name}</span>
-                              <span style={{ fontSize: 11, color: "#1d4ed8" }}>
-                                ({item.hazard})
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
+                              ■ [{activeMsdsCategory}] 제품명 선택 (복수 선택 가능)
+                            </div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                              {msdsItems
+                                .filter((m) => m.category === activeMsdsCategory)
+                                .map((item) => {
+                                  const checked = selectedMsdsIds.includes(item.id);
+                                  return (
+                                    <label
+                                      key={item.id}
+                                      style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 6,
+                                        padding: "6px 11px",
+                                        borderRadius: 8,
+                                        background: checked ? "#dbeafe" : "#f8fafc",
+                                        border: checked
+                                          ? "1.5px solid #2563eb"
+                                          : "1px solid #cbd5e1",
+                                        fontSize: 12.5,
+                                        fontWeight: checked ? 700 : 500,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() =>
+                                          setSelectedMsdsIds((prev) =>
+                                            prev.includes(item.id)
+                                              ? prev.filter((x) => x !== item.id)
+                                              : [...prev, item.id]
+                                          )
+                                        }
+                                      />
+                                      <span>{item.product_name}</span>
+                                    </label>
+                                  );
+                                })}
+                            </div>
+                          </div>
+
+                          {/* 선택된 전체 제품 요약 칩 */}
+                          {selectedMsdsItems.length > 0 && (
+                            <div
+                              style={{
+                                marginTop: 8,
+                                paddingTop: 8,
+                                borderTop: "1px dashed #93c5fd",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  color: "#1e40af",
+                                  marginBottom: 4,
+                                }}
+                              >
+                                선택 완료 ({selectedMsdsItems.length}종):
+                              </div>
+                              <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                                {selectedMsdsItems.map((item) => (
+                                  <span
+                                    key={item.id}
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 5,
+                                      padding: "3px 8px",
+                                      borderRadius: 6,
+                                      background: "#1d4ed8",
+                                      color: "#fff",
+                                      fontSize: 11.5,
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    [{item.category}] {item.product_name}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSelectedMsdsIds((prev) =>
+                                          prev.filter((id) => id !== item.id)
+                                        )
+                                      }
+                                      style={{
+                                        background: "transparent",
+                                        border: "none",
+                                        color: "#bfdbfe",
+                                        fontWeight: 800,
+                                        cursor: "pointer",
+                                        padding: 0,
+                                      }}
+                                    >
+                                      ✕
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
                     </div>
                   )}
 
@@ -3663,6 +3928,196 @@ export default function SafetyLegalEducationPage() {
                       >
                         특별교육 작업 등록
                       </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+{/* MSDS 교육일 때: 제품종류(용접봉·윤활유·스프레이 등) 및 제품명(CR-13 등) 등록·삭제 */}
+              {manageEduType === "MSDS" && (
+                <div
+                  style={{
+                    background: "#eff6ff",
+                    border: "1px solid #93c5fd",
+                    borderRadius: 10,
+                    padding: 14,
+                    marginBottom: 16,
+                  }}
+                >
+                  <div style={{ marginBottom: 8 }}>
+                    <b style={{ fontSize: 14.5, color: "#1e3a8a" }}>
+                      🧪 교육 대상 MSDS 제품 관리 (제품종류 · 제품명)
+                    </b>
+                    <div style={{ fontSize: 12.5, color: "#475569", marginTop: 2 }}>
+                      제품종류(예: 용접봉, 윤활유, 스프레이)와 제품명(예: CR-13)을 등록하면 MSDS 교육일지 작성 시 종류별로 묶여 표시됩니다.
+                    </div>
+                  </div>
+
+                  {/* 기존 등록된 제품종류 빠른 선택 칩 */}
+                  {msdsCategories.length > 0 && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 5,
+                        marginBottom: 8,
+                      }}
+                    >
+                      <span style={{ fontSize: 12, fontWeight: 700, color: "#1e40af" }}>
+                        기존 종류 선택:
+                      </span>
+                      {msdsCategories.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setNewMsdsCategory(cat)}
+                          style={{
+                            padding: "3px 9px",
+                            borderRadius: 999,
+                            border:
+                              newMsdsCategory === cat
+                                ? "1.5px solid #1d4ed8"
+                                : "1px solid #93c5fd",
+                            background:
+                              newMsdsCategory === cat ? "#dbeafe" : "#ffffff",
+                            color: "#1e3a8a",
+                            fontSize: 12,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {cat}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* 제품종류 + 제품명 입력 폼 */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1.2fr auto",
+                      gap: 8,
+                      marginBottom: 12,
+                    }}
+                  >
+                    <input
+                      className="input"
+                      style={{ background: "#fff" }}
+                      placeholder="제품종류 (예: 용접봉, 윤활유, 스프레이)"
+                      value={newMsdsCategory}
+                      onChange={(e) => setNewMsdsCategory(e.target.value)}
+                    />
+                    <input
+                      className="input"
+                      style={{ background: "#fff" }}
+                      placeholder="제품명 (예: CR-13)"
+                      value={newMsdsProductName}
+                      onChange={(e) => setNewMsdsProductName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddMsdsItem();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{
+                        background: "#1d4ed8",
+                        borderColor: "#1d4ed8",
+                        padding: "0 16px",
+                        whiteSpace: "nowrap",
+                      }}
+                      disabled={savingMsdsItem}
+                      onClick={handleAddMsdsItem}
+                    >
+                      {savingMsdsItem ? "등록 중..." : "+ 제품 추가"}
+                    </button>
+                  </div>
+
+                  {/* 등록된 제품종류별 목록 */}
+                  {msdsCategories.length === 0 ? (
+                    <div
+                      style={{
+                        padding: 12,
+                        borderRadius: 8,
+                        background: "#fff",
+                        border: "1px dashed #93c5fd",
+                        color: "#64748b",
+                        fontSize: 12.5,
+                        textAlign: "center",
+                      }}
+                    >
+                      아직 등록된 MSDS 제품이 없습니다. 위에서 제품종류와 제품명을 입력해 추가해 주세요.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {msdsCategories.map((cat) => {
+                        const groupItems = msdsItems.filter(
+                          (m) => m.category === cat
+                        );
+                        return (
+                          <div
+                            key={cat}
+                            style={{
+                              background: "#ffffff",
+                              border: "1px solid #bfdbfe",
+                              borderRadius: 8,
+                              padding: "9px 12px",
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontSize: 13,
+                                fontWeight: 800,
+                                color: "#1e3a8a",
+                                marginBottom: 6,
+                              }}
+                            >
+                              📂 {cat} ({groupItems.length}종)
+                            </div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                              {groupItems.map((item) => (
+                                <span
+                                  key={item.id}
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    padding: "4px 10px",
+                                    borderRadius: 7,
+                                    background: "#f8fafc",
+                                    border: "1px solid #cbd5e1",
+                                    fontSize: 12.5,
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  <span>{item.product_name}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteMsdsItem(item)}
+                                    style={{
+                                      background: "#fee2e2",
+                                      border: "1px solid #fca5a5",
+                                      color: "#dc2626",
+                                      borderRadius: 4,
+                                      padding: "1px 6px",
+                                      fontSize: 11,
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    삭제
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
