@@ -2017,19 +2017,40 @@ async function handleLogout() {
     setAdminLabel("");
   }
 
-  function enterEducationEditor(typeKey: EduTypeKey) {
-    setNoticeMsg("");
+function resetEducationForm() {
+    const today = getTodayYmd();
     setEditingLogId(null);
-    setSelectedEduType(typeKey);
+    setPartnerSelect("다인스틸");
+    setCustomPartnerName("");
+    setEduDate(today);
     setEduStartTime("08:00");
     setEduEndTime("09:00");
+    setEduPlace("");
+    setInstructorName("");
+    setInstructorRole("");
+    setEduMethods(["강의식"]);
     setCustomMaterialText("");
+    setHideApprovalBox(false);
+    setSpecialSearch("");
+    setOnlyMajorSpecial(false);
+    setSelectedSpecialCode(specialWorks[0]?.code || "제14호");
+    setSelectedMsdsIds([]);
+    const m = Number(today.split("-")[1]);
+    setSelectedMonth(m >= 1 && m <= 12 ? m : new Date().getMonth() + 1);
+    setExtraEduNote("");
+    setPhoto1Url("");
+    setPhoto2Url("");
+    setAttendees([]);
+    setNewAttName("");
+    setNewAttSignUrl("");
     setPrintIncludeLog(true);
     setPrintIncludeMaterial(false);
-    const m = Number((eduDate || "").split("-")[1]);
-    if (m >= 1 && m <= 12) {
-      setSelectedMonth(m);
-    }
+  }
+
+  function enterEducationEditor(typeKey: EduTypeKey) {
+    setNoticeMsg("");
+    resetEducationForm();
+    setSelectedEduType(typeKey);
   }
 
   function startEditSavedLog(logRow: SafetyEduLogRow, returnTab: ActiveTabKey) {
@@ -2769,8 +2790,8 @@ if (savingEduLog) return;
         return;
       }
 
-      const returnTarget = editReturnTab;
-      setEditingLogId(null);
+const returnTarget = editReturnTab;
+      resetEducationForm();
       setActiveTab(returnTarget);
       setSelectedEduType(null);
       setNoticeMsg(
@@ -3528,8 +3549,8 @@ if (savingEduLog) return;
                     borderColor: "#f59e0b",
                     color: "#92400e",
                   }}
-                  onClick={() => {
-                    setEditingLogId(null);
+onClick={() => {
+                    resetEducationForm();
                     setActiveTab(editReturnTab);
                     setSelectedEduType(null);
                   }}
@@ -4771,8 +4792,8 @@ if (savingEduLog) return;
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {statusPartnerList.map((partner) => {
+<tbody>
+                    {DEFAULT_PARTNERS.map((partner) => {
                       const pLogs = savedEduLogs.filter(
                         (lg) => lg.partner_name === partner
                       );
@@ -6589,10 +6610,13 @@ specialHeader={
                   {qrShareLog.partner_name} · {qrShareLog.edu_date}
                 </div>
               </div>
-              <button
+<button
                 type="button"
                 className="btn secondary"
-                onClick={() => setQrShareLog(null)}
+                onClick={() => {
+                  setQrShareLog(null);
+                  resetEducationForm();
+                }}
               >
                 닫기
               </button>
