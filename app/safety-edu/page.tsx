@@ -2062,7 +2062,7 @@ export default function SafetyLegalEducationPage() {
 
       {/* ==================== 메인 화면 영역 ==================== */}
       <div className="main-edu-view">
-        {/* 상단 네비게이션 및 대시보드 탭 바 */}
+{/* 상단 네비게이션 바 */}
         <header
           className="no-print"
           style={{
@@ -2078,6 +2078,27 @@ export default function SafetyLegalEducationPage() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            {(activeTab !== "write" || selectedEduType !== null) && (
+              <button
+                type="button"
+                className="btn secondary"
+                style={{
+                  background: "#1e293b",
+                  color: "#f8fafc",
+                  borderColor: "#475569",
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                  padding: "5px 11px",
+                }}
+                onClick={() => {
+                  setActiveTab("write");
+                  setSelectedEduType(null);
+                  setNoticeMsg("");
+                }}
+              >
+                ← 전체 메뉴로 돌아가기
+              </button>
+            )}
             <b style={{ fontSize: 16 }}>안전보건 법정·월별 교육 통합 시스템</b>
             <span
               style={{
@@ -2092,76 +2113,6 @@ export default function SafetyLegalEducationPage() {
             >
               관리자 모드 ({adminLabel})
             </span>
-
-            {/* 3대 핵심 메뉴 탭 */}
-            <div
-              style={{
-                display: "inline-flex",
-                background: "#1e293b",
-                padding: 3,
-                borderRadius: 10,
-                gap: 4,
-                marginLeft: 4,
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("write");
-                  setNoticeMsg("");
-                }}
-                style={{
-                  padding: "6px 13px",
-                  borderRadius: 8,
-                  border: "none",
-                  background: activeTab === "write" ? "#f59e0b" : "transparent",
-                  color: activeTab === "write" ? "#0f172a" : "#e2e8f0",
-                  fontWeight: 800,
-                  fontSize: 13,
-                  cursor: "pointer",
-                }}
-              >
-                📝 교육일지 작성
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("status");
-                  setNoticeMsg("");
-                }}
-                style={{
-                  padding: "6px 13px",
-                  borderRadius: 8,
-                  border: "none",
-                  background: activeTab === "status" ? "#38bdf8" : "transparent",
-                  color: activeTab === "status" ? "#0f172a" : "#e2e8f0",
-                  fontWeight: 800,
-                  fontSize: 13,
-                  cursor: "pointer",
-                }}
-              >
-                📊 교육 실시 현황 ({savedEduLogs.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("manage");
-                  setNoticeMsg("");
-                }}
-                style={{
-                  padding: "6px 13px",
-                  borderRadius: 8,
-                  border: "none",
-                  background: activeTab === "manage" ? "#34d399" : "transparent",
-                  color: activeTab === "manage" ? "#0f172a" : "#e2e8f0",
-                  fontWeight: 800,
-                  fontSize: 13,
-                  cursor: "pointer",
-                }}
-              >
-                ⚙️ 교육 내용 관리
-              </button>
-            </div>
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -2336,7 +2287,7 @@ export default function SafetyLegalEducationPage() {
                         {meta.cardDesc}
                       </div>
 
-                      <div
+<div
                         style={{
                           fontSize: 12.5,
                           fontWeight: 700,
@@ -2350,6 +2301,99 @@ export default function SafetyLegalEducationPage() {
                   );
                 })}
               </div>
+            </div>
+
+            {/* 하단 2열 큰 클릭 카드: 교육 실시 현황 / 관리자 대시보드 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                gap: 18,
+                marginTop: 18,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("status");
+                  setNoticeMsg("");
+                }}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  textAlign: "center",
+                  padding: "30px 24px",
+                  borderRadius: 14,
+                  border: "2px solid #2563eb",
+                  background: "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)",
+                  color: "#ffffff",
+                  boxShadow: "0 6px 18px rgba(37, 99, 235, 0.22)",
+                  cursor: "pointer",
+                  transition: "transform 0.15s ease, box-shadow 0.15s ease",
+                  gap: 8,
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.transform = "translateY(-2px)";
+                  e.currentTarget.style.boxShadow =
+                    "0 10px 24px rgba(37, 99, 235, 0.32)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.transform = "translateY(0)";
+                  e.currentTarget.style.boxShadow =
+                    "0 6px 18px rgba(37, 99, 235, 0.22)";
+                }}
+              >
+                <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: "0.02em" }}>
+                  교육 실시 현황
+                </div>
+                <div style={{ fontSize: 13.5, color: "#dbeafe", lineHeight: 1.45 }}>
+                  업체·교육종류별 실시 여부 조회 및 일지 A4 인쇄·PDF 저장 (누적{" "}
+                  <b>{savedEduLogs.length}건</b>)
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("manage");
+                  setNoticeMsg("");
+                }}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  textAlign: "center",
+                  padding: "30px 24px",
+                  borderRadius: 14,
+                  border: "2px solid #0f766e",
+                  background: "linear-gradient(135deg, #0f766e 0%, #115e59 100%)",
+                  color: "#ffffff",
+                  boxShadow: "0 6px 18px rgba(15, 118, 110, 0.22)",
+                  cursor: "pointer",
+                  transition: "transform 0.15s ease, box-shadow 0.15s ease",
+                  gap: 8,
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.transform = "translateY(-2px)";
+                  e.currentTarget.style.boxShadow =
+                    "0 10px 24px rgba(15, 118, 110, 0.32)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.transform = "translateY(0)";
+                  e.currentTarget.style.boxShadow =
+                    "0 6px 18px rgba(15, 118, 110, 0.22)";
+                }}
+              >
+                <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: "0.02em" }}>
+                  관리자 대시보드
+                </div>
+                <div style={{ fontSize: 13.5, color: "#ccfbf1", lineHeight: 1.45 }}>
+                  법정 5종 및 월별 안전교육 내용 항목 추가·수정·삭제 관리
+                </div>
+              </button>
             </div>
           </main>
         )}
@@ -3117,14 +3161,27 @@ export default function SafetyLegalEducationPage() {
                     저장된 교육일지를 기준으로 업체별 6종 교육 실시 여부와 누적 건수를 확인할 수 있습니다.
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  onClick={loadTemplatesAndLogs}
-                  disabled={loadingLogs}
-                >
-                  🔄 새로고침
-                </button>
+<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={loadTemplatesAndLogs}
+                    disabled={loadingLogs}
+                  >
+                    🔄 새로고침
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ background: "#1e293b", borderColor: "#1e293b" }}
+                    onClick={() => {
+                      setActiveTab("write");
+                      setSelectedEduType(null);
+                    }}
+                  >
+                    ← 교육 구분 선택으로 돌아가기
+                  </button>
+                </div>
               </div>
 
               <div className="tablewrap">
@@ -3425,14 +3482,31 @@ export default function SafetyLegalEducationPage() {
                     교육 종류별로 일지에 자동 입력되는 교육 항목을 추가·수정·삭제할 수 있습니다.
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  style={{ fontSize: 12.5 }}
-                  onClick={handleResetManagedTemplate}
-                >
-                  ↺ 기본 법정 내용으로 복원
-                </button>
+<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{ fontSize: 12.5 }}
+                    onClick={handleResetManagedTemplate}
+                  >
+                    ↺ 기본 법정 내용으로 복원
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      fontSize: 12.5,
+                      background: "#1e293b",
+                      borderColor: "#1e293b",
+                    }}
+                    onClick={() => {
+                      setActiveTab("write");
+                      setSelectedEduType(null);
+                    }}
+                  >
+                    ← 교육 구분 선택으로 돌아가기
+                  </button>
+                </div>
               </div>
 
               {/* 6개 교육 구분 선택 탭 */}
