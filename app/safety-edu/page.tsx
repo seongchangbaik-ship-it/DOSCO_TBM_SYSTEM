@@ -1528,7 +1528,7 @@ return (
                   textAlign: "left",
                 }}
               >
-                협력업체명
+업체명
               </th>
               <td style={{ border: "1px solid #475569", padding: "5px 8px", width: "35%" }}>
                 <b>{partnerName}</b>
