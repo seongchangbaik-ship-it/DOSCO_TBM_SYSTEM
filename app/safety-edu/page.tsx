@@ -519,6 +519,39 @@ function getTodayYmd() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+const TIME_OPTIONS_10M: string[] = (() => {
+  const list: string[] = [];
+  for (let h = 0; h < 24; h++) {
+    for (let m = 0; m < 60; m += 10) {
+      list.push(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+    }
+  }
+  return list;
+})();
+
+function formatEduDuration(start: string, end: string): string {
+  if (!start || !end) return "";
+  const [sh, sm] = start.split(":").map(Number);
+  const [eh, em] = end.split(":").map(Number);
+  if (
+    Number.isNaN(sh) ||
+    Number.isNaN(sm) ||
+    Number.isNaN(eh) ||
+    Number.isNaN(em)
+  ) {
+    return `${start} ~ ${end}`;
+  }
+  let diff = eh * 60 + em - (sh * 60 + sm);
+  if (diff < 0) diff += 24 * 60;
+  const hours = Math.floor(diff / 60);
+  const mins = diff % 60;
+  let durLabel = "";
+  if (hours > 0 && mins > 0) durLabel = `${hours}시간 ${mins}분`;
+  else if (hours > 0) durLabel = `${hours}시간`;
+  else durLabel = `${mins}분`;
+  return `${start} ~ ${end} (${durLabel})`;
+}
+
 async function uploadMaterialToStorage(
   file: File,
   folder: string
@@ -1528,10 +1561,10 @@ export default function SafetyLegalEducationPage() {
   const [selectedEduType, setSelectedEduType] = useState<EduTypeKey | null>(null);
   const [partnerSelect, setPartnerSelect] = useState<string>("다인스틸");
   const [customPartnerName, setCustomPartnerName] = useState<string>("");
-  const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
-  const [eduDuration, setEduDuration] = useState<string>(
-    EDU_TYPE_META["신규"].defaultDuration
-  );
+const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
+  const [eduStartTime, setEduStartTime] = useState<string>("08:00");
+  const [eduEndTime, setEduEndTime] = useState<string>("09:00");
+  const eduDuration = formatEduDuration(eduStartTime, eduEndTime);
   const [eduPlace, setEduPlace] = useState<string>("");
   const [instructorName, setInstructorName] = useState<string>("");
   const [instructorRole, setInstructorRole] = useState<string>("");
@@ -1984,10 +2017,19 @@ export default function SafetyLegalEducationPage() {
     setAdminLabel("");
   }
 
-  function enterEducationEditor(typeKey: EduTypeKey) {
+function enterEducationEditor(typeKey: EduTypeKey) {
     setNoticeMsg("");
     setSelectedEduType(typeKey);
-    setEduDuration(EDU_TYPE_META[typeKey].defaultDuration);
+    if (typeKey === "관리감독자") {
+      setEduStartTime("13:00");
+      setEduEndTime("17:00");
+    } else if (typeKey === "정기" || typeKey === "특별" || typeKey === "월별") {
+      setEduStartTime("08:00");
+      setEduEndTime("10:00");
+    } else {
+      setEduStartTime("08:00");
+      setEduEndTime("09:00");
+    }
     setCustomMaterialText("");
     setPrintIncludeLog(true);
     setPrintIncludeMaterial(false);
@@ -3642,25 +3684,66 @@ function addAttendee() {
                     </div>
                   )}
 
-                  <div className="formgrid" style={{ marginTop: 8 }}>
-                    <div className="field">
-                      <label>교육 시간</label>
-                      <input
+<div className="field" style={{ marginTop: 8 }}>
+                    <label>교육 시간 (10분 단위 선택 · 자동 계산)</label>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <select
                         className="input"
-                        value={eduDuration}
-                        onChange={(e) => setEduDuration(e.target.value)}
-                      />
+                        style={{ width: 112, fontWeight: 700 }}
+                        value={eduStartTime}
+                        onChange={(e) => setEduStartTime(e.target.value)}
+                      >
+                        {TIME_OPTIONS_10M.map((t) => (
+                          <option key={`start-${t}`} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                      <span style={{ fontWeight: 700, color: "#475569" }}>~</span>
+                      <select
+                        className="input"
+                        style={{ width: 112, fontWeight: 700 }}
+                        value={eduEndTime}
+                        onChange={(e) => setEduEndTime(e.target.value)}
+                      >
+                        {TIME_OPTIONS_10M.map((t) => (
+                          <option key={`end-${t}`} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                      <span
+                        style={{
+                          padding: "6px 11px",
+                          borderRadius: 8,
+                          background: "#eff6ff",
+                          border: "1px solid #93c5fd",
+                          color: "#1d4ed8",
+                          fontWeight: 800,
+                          fontSize: 13,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        총 {eduDuration.replace(/^.*\((.*)\)$/, "$1")}
+                      </span>
                     </div>
+                  </div>
 
-                    <div className="field">
-                      <label>교육 장소</label>
-                      <input
-                        className="input"
-                        placeholder="교육 장소 입력"
-                        value={eduPlace}
-                        onChange={(e) => setEduPlace(e.target.value)}
-                      />
-                    </div>
+                  <div className="field" style={{ marginTop: 8 }}>
+                    <label>교육 장소</label>
+                    <input
+                      className="input"
+                      placeholder="교육 장소 입력"
+                      value={eduPlace}
+                      onChange={(e) => setEduPlace(e.target.value)}
+                    />
                   </div>
 
                   <div className="formgrid" style={{ marginTop: 8 }}>
@@ -3766,51 +3849,10 @@ function addAttendee() {
                   </div>
                 </div>
 
-                <div className="card" style={{ margin: 0 }}>
+<div className="card" style={{ margin: 0 }}>
                   <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
-                    2. 교육 구분 및 세부 내용 ({currentMeta.title})
+                    2. 세부 교육 내용 설정 ({currentMeta.title})
                   </h2>
-
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: 6,
-                      marginBottom: 12,
-                    }}
-                  >
-                    {EDU_CARDS_ORDER.map((key) => {
-                      const isSelected = activeEduType === key;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => enterEducationEditor(key)}
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            padding: "9px 12px",
-                            borderRadius: 9,
-                            border: isSelected
-                              ? "2px solid #f59e0b"
-                              : "1px solid #cbd5e1",
-                            background: isSelected ? "#fffbeb" : "#f8fafc",
-                            color: "#0f172a",
-                            fontWeight: 700,
-                            fontSize: 13,
-                            cursor: "pointer",
-                            textAlign: "left",
-                          }}
-                        >
-                          <span>{EDU_TYPE_META[key].title}</span>
-                          {isSelected && (
-                            <span style={{ color: "#d97706", fontSize: 15 }}>✔</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
 
                   <div
                     style={{
