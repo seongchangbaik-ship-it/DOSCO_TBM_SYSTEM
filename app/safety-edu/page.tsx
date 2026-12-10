@@ -1552,6 +1552,9 @@ export default function SafetyLegalEducationPage() {
 const [viewingSavedLog, setViewingSavedLog] = useState<SafetyEduLogRow | null>(
     null
   );
+  const [viewingFromTab, setViewingFromTab] = useState<ActiveTabKey>("status");
+  const [editingLogId, setEditingLogId] = useState<string | null>(null);
+  const [editReturnTab, setEditReturnTab] = useState<ActiveTabKey>("status");
   const [qrShareLog, setQrShareLog] = useState<SafetyEduLogRow | null>(null);
   const [copiedSignLink, setCopiedSignLink] = useState<boolean>(false);
 
@@ -2022,19 +2025,58 @@ const [eduMethods, setEduMethods] = useState<string[]>(["강의식"]);
     setAdminLabel("");
   }
 
-function enterEducationEditor(typeKey: EduTypeKey) {
-    setNoticeMsg("");
-    setSelectedEduType(typeKey);
-    setEduStartTime("08:00");
-    setEduEndTime("09:00");
-    setCustomMaterialText("");
-    setPrintIncludeLog(true);
-    setPrintIncludeMaterial(false);
-    const m = Number((eduDate || "").split("-")[1]);
-    if (m >= 1 && m <= 12) {
-      setSelectedMonth(m);
+const payload = {
+      partner_name: params.resolvedCompanyName.trim(),
+      edu_date: eduDate,
+      edu_duration: eduDuration.trim(),
+      edu_place: eduPlace.trim(),
+      instructor_name: instructorName.trim(),
+      instructor_role: instructorRole.trim(),
+      edu_type: params.eduType,
+      sub_code: params.subCode,
+      doc_subject: params.docSubject,
+      legal_basis: params.legalBasis,
+      edu_methods: eduMethods,
+      material_names: params.materialNames,
+      material_files: params.materialFiles,
+      edu_sections: params.eduSections,
+      hide_approval: hideApprovalBox,
+      photo1_url: photo1Url,
+      photo2_url: photo2Url,
+      attendees,
+    };
+
+    if (editingLogId) {
+      setSavingEduLog(true);
+      const { error } = await supabase
+        .from("safety_edu_logs")
+        .update(payload)
+        .eq("id", editingLogId);
+      setSavingEduLog(false);
+
+      if (error) {
+        alert("교육일지 수정 저장 실패: " + error.message);
+        return;
+      }
+
+      const returnTarget = editReturnTab;
+      setEditingLogId(null);
+      setActiveTab(returnTarget);
+      setSelectedEduType(null);
+      setNoticeMsg(
+        `[${params.resolvedCompanyName}] ${EDU_TYPE_META[params.eduType].title} 일지가 수정되었습니다.`
+      );
+      await loadTemplatesAndLogs();
+      return;
     }
-  }
+
+    setSavingEduLog(true);
+    const { data: insertedLog, error } = await supabase
+      .from("safety_edu_logs")
+      .insert(payload)
+      .select("*")
+      .single();
+    setSavingEduLog(false);
 
   async function handlePhotoUpload(
     slot: 1 | 2,
@@ -3415,14 +3457,35 @@ setSavingEduLog(true);
                 gap: 10,
               }}
             >
-              <button
-                type="button"
-                className="btn secondary"
-                style={{ fontWeight: 700, fontSize: 13 }}
-                onClick={() => setSelectedEduType(null)}
-              >
-                ← 교육 구분 다시 선택 (6종)
-              </button>
+{editingLogId ? (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{
+                    fontWeight: 700,
+                    fontSize: 13,
+                    background: "#fffbeb",
+                    borderColor: "#f59e0b",
+                    color: "#92400e",
+                  }}
+                  onClick={() => {
+                    setEditingLogId(null);
+                    setActiveTab(editReturnTab);
+                    setSelectedEduType(null);
+                  }}
+                >
+                  ← 수정 취소 (목록으로 돌아가기)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ fontWeight: 700, fontSize: 13 }}
+                  onClick={() => setSelectedEduType(null)}
+                >
+                  ← 교육 구분 다시 선택 (6종)
+                </button>
+              )}
 
               <div
                 style={{
@@ -3518,8 +3581,10 @@ setSavingEduLog(true);
                     })
                   }
                 >
-                  {savingEduLog
+{savingEduLog
                     ? "저장 중..."
+                    : editingLogId
+                    ? "💾 수정 내용 저장"
                     : "💾 교육일지 저장 (실시 현황 등록)"}
                 </button>
 
@@ -4595,7 +4660,7 @@ setSavingEduLog(true);
           </>
         )}
 
-        {/* ==================== 탭 2: 교육 실시 현황 (종류별 실시 여부 + 일지 인쇄/PDF) ==================== */}
+{/* ==================== 탭 2: 교육 실시 현황 (삭제 없음 · 수정/인쇄/QR 제공) ==================== */}
         {activeTab === "status" && (
           <main className="shell" style={{ maxWidth: 1320, paddingTop: 22, paddingBottom: 48 }}>
             <div className="card section">
@@ -4740,9 +4805,9 @@ setSavingEduLog(true);
                 }}
               >
                 <div>
-                  <h2 style={{ margin: 0 }}>🗂️ 저장된 교육일지 목록 및 출력</h2>
+                  <h2 style={{ margin: 0 }}>🗂️ 저장된 교육일지 목록 및 수정 · 출력</h2>
                   <div className="muted" style={{ fontSize: 12.5 }}>
-                    우측 [일지 보기 / A4 인쇄] 버튼을 누르면 서명·사진이 포함된 원본 일지와 첨부 교육자료를 함께 출력하거나 PDF로 저장할 수 있습니다.
+                    저장된 일지를 수정하거나 서명 QR·링크를 공유하고, A4 교육일지와 교육자료를 함께 출력·PDF 저장할 수 있습니다.
                   </div>
                 </div>
 
@@ -4830,7 +4895,7 @@ setSavingEduLog(true);
                         <th>교육 강사</th>
                         <th>참석/서명</th>
                         <th>사진</th>
-                        <th>관리 / 출력</th>
+                        <th>수정 / 출력</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -4874,7 +4939,7 @@ setSavingEduLog(true);
                             <td style={{ whiteSpace: "nowrap" }}>{photoCnt}매</td>
                             <td style={{ whiteSpace: "nowrap" }}>
                               <div style={{ display: "flex", gap: 6 }}>
-<button
+                                <button
                                   type="button"
                                   className="btn secondary"
                                   style={{
@@ -4894,6 +4959,21 @@ setSavingEduLog(true);
                                 </button>
                                 <button
                                   type="button"
+                                  className="btn secondary"
+                                  style={{
+                                    padding: "5px 9px",
+                                    fontSize: 12,
+                                    background: "#fffbeb",
+                                    color: "#b45309",
+                                    borderColor: "#fcd34d",
+                                    fontWeight: 700,
+                                  }}
+                                  onClick={() => startEditSavedLog(lg, "status")}
+                                >
+                                  ✏️ 수정
+                                </button>
+                                <button
+                                  type="button"
                                   className="btn"
                                   style={{
                                     padding: "5px 10px",
@@ -4902,24 +4982,13 @@ setSavingEduLog(true);
                                     borderColor: "#0284c7",
                                   }}
                                   onClick={() => {
+                                    setViewingFromTab("status");
                                     setModalPrintLog(true);
                                     setModalPrintMaterial(false);
                                     setViewingSavedLog(lg);
                                   }}
                                 >
                                   📄 일지 보기 / A4 인쇄
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn secondary"
-                                  style={{
-                                    padding: "5px 8px",
-                                    fontSize: 12,
-                                    color: "#dc2626",
-                                  }}
-                                  onClick={() => handleDeleteSavedEduLog(lg)}
-                                >
-                                  삭제
                                 </button>
                               </div>
                             </td>
@@ -4934,10 +5003,10 @@ setSavingEduLog(true);
           </main>
         )}
 
-        {/* ==================== 탭 3: 관리자 대시보드 (교육 내용 + 교안 파일 + MSDS PDF 관리) ==================== */}
+        {/* ==================== 탭 3: 관리자 대시보드 (교육 내용/PDF 관리 + 교육 실시 현황 통합 관리) ==================== */}
         {activeTab === "manage" && (
-          <main className="shell" style={{ maxWidth: 1040, paddingTop: 22, paddingBottom: 48 }}>
-            <div className="card">
+          <main className="shell" style={{ maxWidth: 1320, paddingTop: 22, paddingBottom: 48 }}>
+            <div className="card section">
               <div
                 style={{
                   display: "flex",
@@ -5819,9 +5888,350 @@ setSavingEduLog(true);
                         </div>
                       </div>
                     );
-                  })
+})
                 )}
               </div>
+            </div>
+
+            {/* 관리자 대시보드 내 협력업체 · 교육종류별 실시 현황 요약 */}
+            <div className="card section">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  marginBottom: 12,
+                }}
+              >
+                <div>
+                  <h2 style={{ margin: 0 }}>📊 협력업체 · 교육종류별 실시 현황 요약</h2>
+                  <div className="muted" style={{ fontSize: 12.5 }}>
+                    저장된 교육일지를 기준으로 업체별 6종 교육 실시 여부와 누적 건수를 확인할 수 있습니다.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={loadTemplatesAndLogs}
+                  disabled={loadingLogs}
+                >
+                  🔄 새로고침
+                </button>
+              </div>
+
+              <div className="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>협력업체</th>
+                      {EDU_CARDS_ORDER.map((t) => (
+                        <th key={t} style={{ textAlign: "center" }}>
+                          {t} 교육
+                        </th>
+                      ))}
+                      <th
+                        style={{
+                          textAlign: "center",
+                          background: "#eff6ff",
+                          color: "#1e3a8a",
+                        }}
+                      >
+                        총 실시 건수
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {statusPartnerList.map((partner) => {
+                      const pLogs = savedEduLogs.filter(
+                        (lg) => lg.partner_name === partner
+                      );
+                      return (
+                        <tr key={partner}>
+                          <td>
+                            <b>{partner}</b>
+                          </td>
+                          {EDU_CARDS_ORDER.map((t) => {
+                            const matched = pLogs.filter((lg) => lg.edu_type === t);
+                            const latestDate = matched[0]?.edu_date || "";
+                            return (
+                              <td key={t} style={{ textAlign: "center" }}>
+                                {matched.length > 0 ? (
+                                  <div>
+                                    <span
+                                      className="pill"
+                                      style={{
+                                        background: "#dcfce7",
+                                        color: "#15803d",
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      실시 ({matched.length}건)
+                                    </span>
+                                    <div
+                                      style={{
+                                        fontSize: 11,
+                                        color: "#64748b",
+                                        marginTop: 2,
+                                      }}
+                                    >
+                                      최근 {latestDate}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span
+                                    style={{
+                                      fontSize: 12,
+                                      color: "#94a3b8",
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    미실시
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          })}
+                          <td
+                            style={{
+                              textAlign: "center",
+                              fontWeight: 800,
+                              background: "#f8fbff",
+                              color: "#1e3a8a",
+                            }}
+                          >
+                            {pLogs.length}건
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 관리자 대시보드 내 저장된 교육일지 목록 (수정 · 삭제 · 인쇄 · QR 모두 지원) */}
+            <div className="card section">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  marginBottom: 12,
+                }}
+              >
+                <div>
+                  <h2 style={{ margin: 0 }}>
+                    🗂️ 저장된 교육일지 통합 관리 (수정 · 삭제 · A4 인쇄)
+                  </h2>
+                  <div className="muted" style={{ fontSize: 12.5 }}>
+                    관리자 권한으로 저장된 교육일지의 수정, 삭제, 서명 QR 공유 및 일지·교육자료 A4 인쇄를 실행할 수 있습니다.
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <select
+                    className="input"
+                    style={{ height: 34, padding: "4px 8px", fontSize: 12.5, width: 130 }}
+                    value={statusFilterPartner}
+                    onChange={(e) => setStatusFilterPartner(e.target.value)}
+                  >
+                    <option value="">전체 협력업체</option>
+                    {statusPartnerList.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    className="input"
+                    style={{ height: 34, padding: "4px 8px", fontSize: 12.5, width: 140 }}
+                    value={statusFilterType}
+                    onChange={(e) => setStatusFilterType(e.target.value)}
+                  >
+                    <option value="">전체 교육구분</option>
+                    {EDU_CARDS_ORDER.map((t) => (
+                      <option key={t} value={t}>
+                        {EDU_TYPE_META[t].title}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="date"
+                    className="input"
+                    style={{ height: 34, padding: "4px 8px", fontSize: 12.5, width: 135 }}
+                    value={statusStartDate}
+                    onChange={(e) => setStatusStartDate(e.target.value)}
+                  />
+                  <span className="muted">~</span>
+                  <input
+                    type="date"
+                    className="input"
+                    style={{ height: 34, padding: "4px 8px", fontSize: 12.5, width: 135 }}
+                    value={statusEndDate}
+                    onChange={(e) => setStatusEndDate(e.target.value)}
+                  />
+
+                  {(statusFilterPartner ||
+                    statusFilterType ||
+                    statusStartDate ||
+                    statusEndDate) && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      style={{ padding: "5px 10px", fontSize: 12 }}
+                      onClick={() => {
+                        setStatusFilterPartner("");
+                        setStatusFilterType("");
+                        setStatusStartDate("");
+                        setStatusEndDate("");
+                      }}
+                    >
+                      초기화
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {loadingLogs ? (
+                <div className="empty">교육 실시 현황을 불러오는 중...</div>
+              ) : filteredStatusLogs.length === 0 ? (
+                <div className="empty">
+                  저장된 교육일지가 없습니다.
+                </div>
+              ) : (
+                <div className="tablewrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>교육 일자</th>
+                        <th>협력업체</th>
+                        <th>교육 구분</th>
+                        <th>교육 주제</th>
+                        <th>교육 강사</th>
+                        <th>참석/서명</th>
+                        <th>사진</th>
+                        <th>관리 / 출력</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredStatusLogs.map((lg) => {
+                        const attList = Array.isArray(lg.attendees) ? lg.attendees : [];
+                        const signedCnt = attList.filter((a) => !!a.signDataUrl).length;
+                        const photoCnt =
+                          (lg.photo1_url ? 1 : 0) + (lg.photo2_url ? 1 : 0);
+
+                        return (
+                          <tr key={lg.id}>
+                            <td style={{ whiteSpace: "nowrap" }}>{lg.edu_date}</td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              <b>{lg.partner_name}</b>
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              <span
+                                className="pill"
+                                style={{
+                                  background: "#eff6ff",
+                                  color: "#1d4ed8",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {EDU_TYPE_META[lg.edu_type]?.title || lg.edu_type}
+                              </span>
+                            </td>
+                            <td>
+                              <b>{lg.doc_subject}</b>
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              {lg.instructor_name
+                                ? `${lg.instructor_name}${
+                                    lg.instructor_role ? ` (${lg.instructor_role})` : ""
+                                  }`
+                                : "-"}
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              총 {attList.length}명 (서명 {signedCnt}명)
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>{photoCnt}매</td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              <div style={{ display: "flex", gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="btn secondary"
+                                  style={{
+                                    padding: "5px 9px",
+                                    fontSize: 12,
+                                    background: "#f0fdf4",
+                                    color: "#15803d",
+                                    borderColor: "#86efac",
+                                    fontWeight: 700,
+                                  }}
+                                  onClick={() => {
+                                    setCopiedSignLink(false);
+                                    setQrShareLog(lg);
+                                  }}
+                                >
+                                  📱 서명 QR / 링크
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn secondary"
+                                  style={{
+                                    padding: "5px 9px",
+                                    fontSize: 12,
+                                    background: "#fffbeb",
+                                    color: "#b45309",
+                                    borderColor: "#fcd34d",
+                                    fontWeight: 700,
+                                  }}
+                                  onClick={() => startEditSavedLog(lg, "manage")}
+                                >
+                                  ✏️ 수정
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{
+                                    padding: "5px 10px",
+                                    fontSize: 12,
+                                    background: "#0284c7",
+                                    borderColor: "#0284c7",
+                                  }}
+                                  onClick={() => {
+                                    setViewingFromTab("manage");
+                                    setModalPrintLog(true);
+                                    setModalPrintMaterial(false);
+                                    setViewingSavedLog(lg);
+                                  }}
+                                >
+                                  📄 일지 보기 / A4 인쇄
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn secondary"
+                                  style={{
+                                    padding: "5px 8px",
+                                    fontSize: 12,
+                                    color: "#dc2626",
+                                  }}
+                                  onClick={() => handleDeleteSavedEduLog(lg)}
+                                >
+                                  삭제
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </main>
         )}
