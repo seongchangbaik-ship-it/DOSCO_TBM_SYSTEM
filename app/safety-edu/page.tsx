@@ -1549,9 +1549,11 @@ export default function SafetyLegalEducationPage() {
   const [statusFilterType, setStatusFilterType] = useState<string>("");
   const [statusStartDate, setStatusStartDate] = useState<string>("");
   const [statusEndDate, setStatusEndDate] = useState<string>("");
-  const [viewingSavedLog, setViewingSavedLog] = useState<SafetyEduLogRow | null>(
+const [viewingSavedLog, setViewingSavedLog] = useState<SafetyEduLogRow | null>(
     null
   );
+  const [qrShareLog, setQrShareLog] = useState<SafetyEduLogRow | null>(null);
+  const [copiedSignLink, setCopiedSignLink] = useState<boolean>(false);
 
   // 저장 일지 모달 전용 인쇄 체크박스 및 렌더링 페이지
   const [modalPrintLog, setModalPrintLog] = useState<boolean>(true);
@@ -2056,20 +2058,38 @@ function addAttendee() {
       alert("참석 근로자 성명을 입력해 주세요.");
       return;
     }
-    if (!newAttSignUrl) {
-      alert("아래 서명란에 본인 서명을 입력한 뒤 등록해 주세요.");
-      return;
-    }
     setAttendees((prev) => [
       ...prev,
       {
         id: `att-${Date.now()}`,
         name: newAttName.trim(),
-        signDataUrl: newAttSignUrl,
+        signDataUrl: newAttSignUrl || "",
       },
     ]);
     setNewAttName("");
     setNewAttSignUrl("");
+  }
+
+  function getWorkerSignUrl(logId: string) {
+    if (typeof window === "undefined") return `/safety-edu/sign?id=${logId}`;
+    return `${window.location.origin}/safety-edu/sign?id=${logId}`;
+  }
+
+  async function handleCopyWorkerSignUrl(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedSignLink(true);
+      setTimeout(() => setCopiedSignLink(false), 2500);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      setCopiedSignLink(true);
+      setTimeout(() => setCopiedSignLink(false), 2500);
+    }
   }
 
   function removeAttendee(id: string) {
@@ -2639,27 +2659,31 @@ function addAttendee() {
       return;
     }
 
-    setSavingEduLog(true);
-    const { error } = await supabase.from("safety_edu_logs").insert({
-      partner_name: params.resolvedCompanyName.trim(),
-      edu_date: eduDate,
-      edu_duration: eduDuration.trim(),
-      edu_place: eduPlace.trim(),
-      instructor_name: instructorName.trim(),
-      instructor_role: instructorRole.trim(),
-      edu_type: params.eduType,
-      sub_code: params.subCode,
-      doc_subject: params.docSubject,
-      legal_basis: params.legalBasis,
-      edu_methods: eduMethods,
-      material_names: params.materialNames,
-      material_files: params.materialFiles,
-      edu_sections: params.eduSections,
-      hide_approval: hideApprovalBox,
-      photo1_url: photo1Url,
-      photo2_url: photo2Url,
-      attendees,
-    });
+setSavingEduLog(true);
+    const { data: insertedLog, error } = await supabase
+      .from("safety_edu_logs")
+      .insert({
+        partner_name: params.resolvedCompanyName.trim(),
+        edu_date: eduDate,
+        edu_duration: eduDuration.trim(),
+        edu_place: eduPlace.trim(),
+        instructor_name: instructorName.trim(),
+        instructor_role: instructorRole.trim(),
+        edu_type: params.eduType,
+        sub_code: params.subCode,
+        doc_subject: params.docSubject,
+        legal_basis: params.legalBasis,
+        edu_methods: eduMethods,
+        material_names: params.materialNames,
+        material_files: params.materialFiles,
+        edu_sections: params.eduSections,
+        hide_approval: hideApprovalBox,
+        photo1_url: photo1Url,
+        photo2_url: photo2Url,
+        attendees,
+      })
+      .select("*")
+      .single();
     setSavingEduLog(false);
 
     if (error) {
@@ -2674,6 +2698,10 @@ function addAttendee() {
     setNoticeMsg(
       `[${params.resolvedCompanyName}] ${EDU_TYPE_META[params.eduType].title} 일지가 저장되어 '교육 실시 현황'에 반영되었습니다.`
     );
+    if (insertedLog) {
+      setCopiedSignLink(false);
+      setQrShareLog(insertedLog as SafetyEduLogRow);
+    }
     await loadTemplatesAndLogs();
   }
 
@@ -4343,13 +4371,15 @@ function addAttendee() {
                   </div>
                 </div>
 
-{/* 참석 근로자 명단 및 서명 (성명 + 서명 동시 입력 후 등록) */}
+{/* 참석 근로자 명단 및 서명 (성명만 등록 가능 + 저장 후 QR/링크 서명 연동) */}
                 <div className="card" style={{ margin: 0 }}>
                   <div
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 4,
                       marginBottom: 10,
                     }}
                   >
@@ -4357,7 +4387,7 @@ function addAttendee() {
                       4. 교육 참석 근로자 명단 ({attendees.length}명)
                     </h2>
                     <span className="muted" style={{ fontSize: 12 }}>
-                      성명 및 서명 입력 후 등록 클릭
+                      성명만 입력 후 등록 가능 (저장 후 QR·링크 서명 가능)
                     </span>
                   </div>
 
@@ -4380,18 +4410,27 @@ function addAttendee() {
                         placeholder="참석 근로자 성명을 입력해 주세요"
                         value={newAttName}
                         onChange={(e) => setNewAttName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addAttendee();
+                          }
+                        }}
                       />
                     </div>
 
                     <div className="field" style={{ marginBottom: 8 }}>
                       <label style={{ fontSize: 12.5, fontWeight: 700 }}>
-                        본인 자필 서명
+                        본인 자필 서명{" "}
+                        <span style={{ fontWeight: 400, color: "#64748b" }}>
+                          (선택 — 미서명 시 출력 후 서명 또는 저장 후 QR·링크 서명)
+                        </span>
                       </label>
                       <SignaturePadBox
                         value={newAttSignUrl}
                         onChange={setNewAttSignUrl}
-                        height={120}
-                        placeholder="여기에 손가락 또는 마우스로 서명해 주세요"
+                        height={110}
+                        placeholder="지금 서명하거나, 비워둔 채로 바로 등록할 수 있습니다"
                       />
                     </div>
 
@@ -4422,7 +4461,7 @@ function addAttendee() {
                         textAlign: "center",
                       }}
                     >
-                      등록된 참석자가 없습니다. 위에서 성명과 서명을 입력한 뒤 등록해 주세요.
+                      등록된 참석자가 없습니다. 성명만 넣고 등록하거나, 빈 명단으로 저장 후 QR·링크로 각자 서명받을 수 있습니다.
                     </div>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -4435,8 +4474,10 @@ function addAttendee() {
                             alignItems: "center",
                             padding: "6px 10px",
                             borderRadius: 8,
-                            border: "1px solid #bbf7d0",
-                            background: "#f0fdf4",
+                            border: att.signDataUrl
+                              ? "1px solid #bbf7d0"
+                              : "1px solid #cbd5e1",
+                            background: att.signDataUrl ? "#f0fdf4" : "#f8fafc",
                             gap: 8,
                           }}
                         >
@@ -4451,7 +4492,7 @@ function addAttendee() {
                             <b>
                               {idx + 1}. {att.name}
                             </b>
-                            {att.signDataUrl && (
+                            {att.signDataUrl ? (
                               <img
                                 src={att.signDataUrl}
                                 alt={`${att.name} 서명`}
@@ -4465,6 +4506,19 @@ function addAttendee() {
                                   padding: "1px 4px",
                                 }}
                               />
+                            ) : (
+                              <span
+                                style={{
+                                  fontSize: 11.5,
+                                  padding: "2px 7px",
+                                  borderRadius: 999,
+                                  background: "#fef3c7",
+                                  color: "#92400e",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                미서명
+                              </span>
                             )}
                           </div>
 
@@ -4820,6 +4874,24 @@ function addAttendee() {
                             <td style={{ whiteSpace: "nowrap" }}>{photoCnt}매</td>
                             <td style={{ whiteSpace: "nowrap" }}>
                               <div style={{ display: "flex", gap: 6 }}>
+<button
+                                  type="button"
+                                  className="btn secondary"
+                                  style={{
+                                    padding: "5px 9px",
+                                    fontSize: 12,
+                                    background: "#f0fdf4",
+                                    color: "#15803d",
+                                    borderColor: "#86efac",
+                                    fontWeight: 700,
+                                  }}
+                                  onClick={() => {
+                                    setCopiedSignLink(false);
+                                    setQrShareLog(lg);
+                                  }}
+                                >
+                                  📱 서명 QR / 링크
+                                </button>
                                 <button
                                   type="button"
                                   className="btn"
@@ -5999,7 +6071,7 @@ specialHeader={
               />
             </div>
 
-            {modalPrintMaterial && modalMaterialPages.length > 0 && (
+{modalPrintMaterial && modalMaterialPages.length > 0 && (
               <div className="print-material-container" style={{ display: "none" }}>
                 {modalMaterialPages.map((pageImg, pIdx) => (
                   <div
@@ -6017,6 +6089,163 @@ specialHeader={
         </div>
       )}
 
+      {/* ==================== 근로자 개별 모바일·PC 자필 서명 QR / 링크 공유 모달 ==================== */}
+      {qrShareLog && (
+        <div
+          className="no-print"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.72)",
+            zIndex: 1150,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            className="card"
+            style={{
+              width: "100%",
+              maxWidth: 460,
+              background: "#ffffff",
+              margin: 0,
+              padding: 20,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                borderBottom: "1px solid #e2e8f0",
+                paddingBottom: 10,
+                marginBottom: 14,
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17 }}>
+                  📱 근로자 개별 전자서명 QR · 주소 공유
+                </h3>
+                <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                  {qrShareLog.partner_name} · {qrShareLog.edu_date}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setQrShareLog(null)}
+              >
+                닫기
+              </button>
+            </div>
+
+            <div
+              style={{
+                background: "#f8fafc",
+                border: "1px solid #cbd5e1",
+                borderRadius: 10,
+                padding: 14,
+                textAlign: "center",
+                marginBottom: 12,
+              }}
+            >
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=10&data=${encodeURIComponent(
+                  getWorkerSignUrl(qrShareLog.id)
+                )}`}
+                alt="교육 서명 QR 코드"
+                style={{
+                  width: 200,
+                  height: 200,
+                  margin: "0 auto",
+                  display: "block",
+                  borderRadius: 8,
+                  border: "1px solid #e2e8f0",
+                  background: "#ffffff",
+                }}
+              />
+              <div style={{ fontSize: 12.5, color: "#334155", marginTop: 8 }}>
+                스마트폰 카메라로 QR 코드를 스캔하거나 아래 주소를 카카오톡·문자로 보내면
+                근로자 개인이 직접 서명할 수 있습니다.
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+              <input
+                className="input"
+                readOnly
+                value={getWorkerSignUrl(qrShareLog.id)}
+                style={{ fontSize: 12, background: "#f8fafc" }}
+                onClick={(e) => e.currentTarget.select()}
+              />
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  whiteSpace: "nowrap",
+                  background: copiedSignLink ? "#15803d" : "#1d4ed8",
+                  borderColor: copiedSignLink ? "#15803d" : "#1d4ed8",
+                }}
+                onClick={() =>
+                  handleCopyWorkerSignUrl(getWorkerSignUrl(qrShareLog.id))
+                }
+              >
+                {copiedSignLink ? "✔ 복사됨" : "📋 주소 복사"}
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                padding: "9px 12px",
+                borderRadius: 8,
+                background: "#f0fdf4",
+                border: "1px solid #bbf7d0",
+                fontSize: 13,
+              }}
+            >
+              <span>
+                현재 서명 현황:{" "}
+                <b>
+                  {
+                    (Array.isArray(qrShareLog.attendees)
+                      ? qrShareLog.attendees
+                      : []
+                    ).filter((a) => !!a.signDataUrl).length
+                  }
+                </b>{" "}
+                /{" "}
+                <b>
+                  {Array.isArray(qrShareLog.attendees)
+                    ? qrShareLog.attendees.length
+                    : 0}
+                </b>
+                명 완료
+              </span>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ padding: "4px 10px", fontSize: 12 }}
+                onClick={async () => {
+                  const { data } = await supabase
+                    .from("safety_edu_logs")
+                    .select("*")
+                    .eq("id", qrShareLog.id)
+                    .maybeSingle();
+                  if (data) setQrShareLog(data as SafetyEduLogRow);
+                  await loadTemplatesAndLogs();
+                }}
+              >
+                🔄 새로고침
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
