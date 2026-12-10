@@ -1563,10 +1563,10 @@ export default function SafetyLegalEducationPage() {
   const [photo1Url, setPhoto1Url] = useState<string>("");
   const [photo2Url, setPhoto2Url] = useState<string>("");
 
-  // 참석 근로자 명단 및 전자서명
+// 참석 근로자 명단 및 전자서명 (성명 + 서명 동시 입력 후 등록)
   const [attendees, setAttendees] = useState<AttendeeItem[]>([]);
   const [newAttName, setNewAttName] = useState("");
-  const [signingAttendeeId, setSigningAttendeeId] = useState<string | null>(null);
+  const [newAttSignUrl, setNewAttSignUrl] = useState("");
   const [savingEduLog, setSavingEduLog] = useState<boolean>(false);
 
   useEffect(() => {
@@ -2014,9 +2014,13 @@ export default function SafetyLegalEducationPage() {
     }
   }
 
-  function addAttendee() {
+function addAttendee() {
     if (!newAttName.trim()) {
       alert("참석 근로자 성명을 입력해 주세요.");
+      return;
+    }
+    if (!newAttSignUrl) {
+      alert("아래 서명란에 본인 서명을 입력한 뒤 등록해 주세요.");
       return;
     }
     setAttendees((prev) => [
@@ -2024,10 +2028,11 @@ export default function SafetyLegalEducationPage() {
       {
         id: `att-${Date.now()}`,
         name: newAttName.trim(),
-        signDataUrl: "",
+        signDataUrl: newAttSignUrl,
       },
     ]);
     setNewAttName("");
+    setNewAttSignUrl("");
   }
 
   function removeAttendee(id: string) {
@@ -2914,8 +2919,6 @@ export default function SafetyLegalEducationPage() {
     return Array.from(set);
   })();
 
-  const signingAttendee =
-    attendees.find((a) => a.id === signingAttendeeId) || null;
   const managedMaterial = getManagedMaterial();
   const modalMaterialFiles: AttachedMaterialFile[] = Array.isArray(
     viewingSavedLog?.material_files
@@ -4307,67 +4310,86 @@ export default function SafetyLegalEducationPage() {
                   </div>
                 </div>
 
-                {/* 참석 근로자 명단 및 서명 */}
+{/* 참석 근로자 명단 및 서명 (성명 + 서명 동시 입력 후 등록) */}
                 <div className="card" style={{ margin: 0 }}>
                   <div
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
-                      marginBottom: 8,
+                      marginBottom: 10,
                     }}
                   >
                     <h2 style={{ margin: 0, fontSize: 16 }}>
                       4. 교육 참석 근로자 명단 ({attendees.length}명)
                     </h2>
                     <span className="muted" style={{ fontSize: 12 }}>
-                      성명 추가 후 [서명하기] 클릭
+                      성명 및 서명 입력 후 등록 클릭
                     </span>
                   </div>
 
                   <div
                     style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr auto",
-                      gap: 8,
-                      marginBottom: 10,
+                      background: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: 10,
+                      padding: 12,
+                      marginBottom: 12,
                     }}
                   >
-                    <input
-                      className="input"
-                      placeholder="참석 근로자 성명 입력"
-                      value={newAttName}
-                      onChange={(e) => setNewAttName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          addAttendee();
-                        }
-                      }}
-                    />
+                    <div className="field" style={{ marginBottom: 8 }}>
+                      <label style={{ fontSize: 12.5, fontWeight: 700 }}>
+                        참석 근로자 성명
+                      </label>
+                      <input
+                        className="input"
+                        style={{ background: "#ffffff" }}
+                        placeholder="참석 근로자 성명을 입력해 주세요"
+                        value={newAttName}
+                        onChange={(e) => setNewAttName(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="field" style={{ marginBottom: 8 }}>
+                      <label style={{ fontSize: 12.5, fontWeight: 700 }}>
+                        본인 자필 서명
+                      </label>
+                      <SignaturePadBox
+                        value={newAttSignUrl}
+                        onChange={setNewAttSignUrl}
+                        height={120}
+                        placeholder="여기에 손가락 또는 마우스로 서명해 주세요"
+                      />
+                    </div>
+
                     <button
                       type="button"
                       className="btn"
-                      style={{ padding: "0 16px" }}
+                      style={{
+                        width: "100%",
+                        padding: "10px 14px",
+                        fontSize: 14,
+                        fontWeight: 700,
+                      }}
                       onClick={addAttendee}
                     >
-                      + 추가
+                      + 참석자 등록
                     </button>
                   </div>
 
                   {attendees.length === 0 ? (
                     <div
                       style={{
-                        padding: "14px 12px",
+                        padding: "12px",
                         borderRadius: 8,
                         border: "1px dashed #cbd5e1",
-                        background: "#f8fafc",
+                        background: "#ffffff",
                         color: "#64748b",
-                        fontSize: 13,
+                        fontSize: 12.5,
                         textAlign: "center",
                       }}
                     >
-                      등록된 참석자가 없습니다. 위 입력칸에 성명을 입력해 추가해 주세요.
+                      등록된 참석자가 없습니다. 위에서 성명과 서명을 입력한 뒤 등록해 주세요.
                     </div>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -4378,48 +4400,53 @@ export default function SafetyLegalEducationPage() {
                             display: "flex",
                             justifyContent: "space-between",
                             alignItems: "center",
-                            padding: "7px 10px",
+                            padding: "6px 10px",
                             borderRadius: 8,
-                            border: "1px solid #cbd5e1",
-                            background: att.signDataUrl ? "#f0fdf4" : "#f8fafc",
+                            border: "1px solid #bbf7d0",
+                            background: "#f0fdf4",
                             gap: 8,
                           }}
                         >
-                          <div style={{ fontSize: 13.5 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 10,
+                              fontSize: 13.5,
+                            }}
+                          >
                             <b>
                               {idx + 1}. {att.name}
                             </b>
+                            {att.signDataUrl && (
+                              <img
+                                src={att.signDataUrl}
+                                alt={`${att.name} 서명`}
+                                style={{
+                                  height: 26,
+                                  maxWidth: 80,
+                                  objectFit: "contain",
+                                  background: "#ffffff",
+                                  border: "1px solid #cbd5e1",
+                                  borderRadius: 4,
+                                  padding: "1px 4px",
+                                }}
+                              />
+                            )}
                           </div>
 
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                            <button
-                              type="button"
-                              className={att.signDataUrl ? "btn secondary" : "btn"}
-                              style={{
-                                padding: "4px 10px",
-                                fontSize: 12,
-                                background: att.signDataUrl ? "#dcfce7" : undefined,
-                                color: att.signDataUrl ? "#15803d" : undefined,
-                                borderColor: att.signDataUrl ? "#86efac" : undefined,
-                                fontWeight: 700,
-                              }}
-                              onClick={() => setSigningAttendeeId(att.id)}
-                            >
-                              {att.signDataUrl ? "✔ 서명완료 (재서명)" : "✍️ 서명하기"}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn secondary"
-                              style={{
-                                padding: "4px 8px",
-                                fontSize: 12,
-                                color: "#dc2626",
-                              }}
-                              onClick={() => removeAttendee(att.id)}
-                            >
-                              삭제
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{
+                              padding: "4px 9px",
+                              fontSize: 12,
+                              color: "#dc2626",
+                            }}
+                            onClick={() => removeAttendee(att.id)}
+                          >
+                            삭제
+                          </button>
                         </div>
                       ))}
                     </div>
