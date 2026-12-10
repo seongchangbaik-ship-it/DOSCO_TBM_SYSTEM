@@ -205,9 +205,28 @@ export default function SafetyEduWorkerSignPage() {
   const [isDirectInput, setIsDirectInput] = useState<boolean>(false);
   const [signerName, setSignerName] = useState<string>("");
   const [signDataUrl, setSignDataUrl] = useState<string>("");
-  const [submitting, setSubmitting] = useState<boolean>(false);
+const [submitting, setSubmitting] = useState<boolean>(false);
   const [completedName, setCompletedName] = useState<string>("");
   const [showContents, setShowContents] = useState<boolean>(false);
+  const [isClosed, setIsClosed] = useState<boolean>(false);
+
+  function handleClosePage() {
+    setIsClosed(true);
+    try {
+      const ua = navigator.userAgent.toLowerCase();
+      if (ua.includes("kakaotalk")) {
+        if (/iphone|ipad|ipod/.test(ua)) {
+          window.location.href = "kakaoweb://closeBrowser";
+        } else {
+          window.location.href = "kakaotalk://inappbrowser/close";
+        }
+      }
+      window.open("", "_self");
+      window.close();
+    } catch {
+      // 브라우저 정책으로 자동 닫기가 제한된 경우 종료 화면 유지
+    }
+  }
 
   async function fetchEduLog(targetId: string) {
     setLoading(true);
@@ -353,7 +372,7 @@ export default function SafetyEduWorkerSignPage() {
     );
   }
 
-  if (errorMsg || !eduLog) {
+if (errorMsg || !eduLog) {
     return (
       <main className="shell" style={{ maxWidth: 520, paddingTop: 40 }}>
         <div className="card" style={{ textAlign: "center", padding: 28 }}>
@@ -365,6 +384,51 @@ export default function SafetyEduWorkerSignPage() {
           </p>
         </div>
       </main>
+    );
+  }
+
+  if (isClosed) {
+    return (
+      <div
+        style={{
+          background: "#0f172a",
+          minHeight: "100vh",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 20,
+          color: "#f8fafc",
+        }}
+      >
+        <div
+          style={{
+            maxWidth: 420,
+            width: "100%",
+            background: "#1e293b",
+            border: "1px solid #334155",
+            borderRadius: 16,
+            padding: "32px 24px",
+            textAlign: "center",
+          }}
+        >
+          <div style={{ fontSize: 36, marginBottom: 10 }}>✅</div>
+          <div style={{ fontSize: 19, fontWeight: 800, marginBottom: 8 }}>
+            서명이 종료되었습니다
+          </div>
+          <p
+            style={{
+              fontSize: 13.5,
+              color: "#cbd5e1",
+              lineHeight: 1.6,
+              margin: 0,
+            }}
+          >
+            안전보건교육 서명이 정상적으로 반영되었습니다.
+            <br />
+            이제 현재 브라우저 화면(창)을 닫으셔도 됩니다.
+          </p>
+        </div>
+      </div>
     );
   }
 
@@ -512,14 +576,37 @@ export default function SafetyEduWorkerSignPage() {
             <div style={{ fontSize: 13, color: "#166534", marginTop: 4 }}>
               교육 실시 현황 및 교육일지 서명란에 자동 반영되었습니다.
             </div>
-            <button
-              type="button"
-              className="btn secondary"
-              style={{ marginTop: 10, fontSize: 12.5 }}
-              onClick={() => setCompletedName("")}
+<div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                marginTop: 12,
+              }}
             >
-              다른 참석자 이어서 서명하기
-            </button>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ width: "100%", fontSize: 13.5, fontWeight: 700 }}
+                onClick={() => setCompletedName("")}
+              >
+                다른 참석자 이어서 서명하기
+              </button>
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  width: "100%",
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  background: "#334155",
+                  borderColor: "#334155",
+                }}
+                onClick={handleClosePage}
+              >
+                종료하기
+              </button>
+            </div>
           </div>
         )}
 
