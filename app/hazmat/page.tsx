@@ -1296,10 +1296,10 @@ const auditDiffList = PLANTS.flatMap((pl) => {
       products[0];
     setEditLogProductId(matchedProd ? matchedProd.id : "");
 
-    if (lg.change_type === "입고" || lg.change_type === "출고") {
+if (lg.change_type === "입고" || lg.change_type === "출고") {
       setEditLogQtyInput(String(Math.abs(Number(lg.delta_units) || 0)));
     } else {
-      setEditLogQtyInput(String(Number(lg.delta_units) || 0));
+      setEditLogQtyInput(String(Number(lg.after_units) || 0));
     }
     const defaultHazMgr =
       lg.plant_name === "1공장 옥외저장소" ? "박일동" : "백승창";
@@ -1352,18 +1352,23 @@ const auditDiffList = PLANTS.flatMap((pl) => {
       return;
     }
 
-    const isInOut = editLogType === "입고" || editLogType === "출고";
+const isInOut = editLogType === "입고" || editLogType === "출고";
     if (isInOut && rawNum <= 0) {
       alert(`입고·출고 수량(${newProd.container_unit})은 0보다 큰 숫자를 입력해 주세요.`);
       return;
     }
+    if (!isInOut && rawNum < 0) {
+      alert(`실사 확정 재고 수량(${newProd.container_unit})은 0 이상의 숫자를 입력해 주세요.`);
+      return;
+    }
 
+    const newUnitL = Number(newProd.liters_per_unit) || 0;
+    const targetAfterUnits = isInOut ? 0 : roundNum(rawNum);
     const newDeltaUnits = isInOut
       ? editLogType === "입고"
         ? roundNum(rawNum)
         : roundNum(-rawNum)
-      : roundNum(rawNum);
-    const newUnitL = Number(newProd.liters_per_unit) || 0;
+      : 0;
     const newDeltaLiters = roundNum(newDeltaUnits * newUnitL);
 
     const resolvedEditInOutActor =
@@ -1379,33 +1384,6 @@ const auditDiffList = PLANTS.flatMap((pl) => {
     const actor = isInOut
       ? resolvedEditInOutActor
       : editLogActorName.trim() || managerLabel || "담당자";
-
-    // 실사 내역 수정 시 수정 시점 직전 장부 수량을 기준으로 실사 확정 수량 계산
-    let targetAfterUnits = Number(editingLog.after_units) || 0;
-    if (!isInOut) {
-      const probeLogs = logs.map((lg) =>
-        lg.id === editingLog.id
-          ? {
-              ...lg,
-              work_date: editLogDate,
-              plant_name: editLogPlant,
-              product_id: newProd.id,
-              product_name: newProd.product_name,
-              change_type: "입고",
-              delta_units: 0,
-            }
-          : lg
-      );
-      const probeSim = simulateLedgerAndStocks(probeLogs, products);
-      const bookBefore = probeSim.beforeUnitsByLogId.get(editingLog.id) ?? 0;
-      targetAfterUnits = roundNum(bookBefore + newDeltaUnits);
-      if (targetAfterUnits < 0) {
-        alert(
-          `수정 후 실사 확정 수량이 0보다 작아집니다(${targetAfterUnits}${newProd.container_unit}). 차이 수량을 확인해 주세요.`
-        );
-        return;
-      }
-    }
 
     const updatedMemo = isInOut
       ? formatTxMemo({
@@ -1959,7 +1937,7 @@ const auditDiffList = PLANTS.flatMap((pl) => {
     }
   }
 
-  const auditDateGroups = (() => {
+const auditDateGroups = (() => {
     const map = new Map<string, HazmatLog[]>();
     for (const lg of auditLogs) {
       const key = lg.work_date || "날짜미상";
@@ -1968,6 +1946,49 @@ const auditDiffList = PLANTS.flatMap((pl) => {
       map.set(key, arr);
     }
     return Array.from(map.entries()).sort(([a], [b]) => b.localeCompare(a));
+  })();
+
+  const editSelectedProd =
+    products.find((p) => p.id === editLogProductId) || null;
+  const isEditingAuditLog =
+    Boolean(editingLog) &&
+    editLogType !== "입고" &&
+    editLogType !== "출고";
+
+  const editAuditPreview = (() => {
+    if (!editingLog || !isEditingAuditLog || !editSelectedProd) {
+      return {
+        bookUnits: 0,
+        actualUnits: 0,
+        actualLiters: 0,
+        diffUnits: 0,
+        diffLiters: 0,
+        valid: false,
+      };
+    }
+    const simulated = logs.map((lg) =>
+      lg.id === editingLog.id
+        ? {
+            ...lg,
+            work_date: editLogDate || lg.work_date,
+            plant_name: editLogPlant || lg.plant_name,
+            product_id: editSelectedProd.id,
+            product_name: editSelectedProd.product_name,
+            change_type: editLogType,
+          }
+        : lg
+    );
+    const sim = simulateLedgerAndStocks(simulated, products);
+    const bookUnits = sim.beforeUnitsByLogId.get(editingLog.id) ?? 0;
+    const parsed = Number(editLogQtyInput);
+    const valid =
+      editLogQtyInput.trim() !== "" && !Number.isNaN(parsed) && parsed >= 0;
+    const actualUnits = valid ? roundNum(parsed) : 0;
+    const unitL = Number(editSelectedProd.liters_per_unit) || 0;
+    const actualLiters = roundNum(actualUnits * unitL);
+    const diffUnits = roundNum(actualUnits - bookUnits);
+    const diffLiters = roundNum(diffUnits * unitL);
+    return { bookUnits, actualUnits, actualLiters, diffUnits, diffLiters, valid };
   })();
 
   function downloadInOutExcel() {
@@ -4200,21 +4221,101 @@ a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTod
               </div>
             )}
 
-            <div className="field" style={{ marginTop: 10 }}>
+<div className="field" style={{ marginTop: 10 }}>
               <label>
                 {editLogType === "입고"
-                  ? "입고 수량"
+                  ? `입고 수량${editSelectedProd ? ` (${editSelectedProd.container_unit})` : ""}`
                   : editLogType === "출고"
-                  ? "출고 수량"
-                  : "실사 대비 차이 수량 (+/- 입력)"}
+                  ? `출고 수량${editSelectedProd ? ` (${editSelectedProd.container_unit})` : ""}`
+                  : `실사 확정 재고 수량${editSelectedProd ? ` (${editSelectedProd.container_unit})` : ""}`}
               </label>
               <input
                 type="number"
                 step="any"
+                min={isEditingAuditLog ? "0" : undefined}
                 className="input"
                 value={editLogQtyInput}
-                onChange={(e) => setEditLogQtyInput(e.target.value)}
+                onFocus={(e) => {
+                  if (isEditingAuditLog) e.target.select();
+                }}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  setEditLogQtyInput(nextVal);
+                  if (isEditingAuditLog && editSelectedProd) {
+                    const num = Number(nextVal);
+                    if (
+                      nextVal.trim() !== "" &&
+                      !Number.isNaN(num) &&
+                      num >= 0
+                    ) {
+                      setEditLogMemo(
+                        updateAuditMemoText(
+                          editLogMemo,
+                          editAuditPreview.bookUnits,
+                          roundNum(num),
+                          editSelectedProd.container_unit
+                        )
+                      );
+                    }
+                  }
+                }}
               />
+
+              {isEditingAuditLog && editSelectedProd && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: "9px 12px",
+                    borderRadius: 8,
+                    background: "#f8fafc",
+                    border: "1px solid #cbd5e1",
+                    fontSize: 12.5,
+                    lineHeight: 1.6,
+                  }}
+                >
+                  <div>
+                    기준 장부 재고:{" "}
+                    <b>
+                      {editAuditPreview.bookUnits}
+                      {editSelectedProd.container_unit}
+                    </b>{" "}
+                    → 실사 확정 용량:{" "}
+                    <b>
+                      {editAuditPreview.valid
+                        ? `${editAuditPreview.actualLiters.toLocaleString()} L`
+                        : "-"}
+                    </b>
+                  </div>
+                  <div>
+                    실사 대비 차이:{" "}
+                    <b
+                      style={{
+                        color: !editAuditPreview.valid
+                          ? "#94a3b8"
+                          : editAuditPreview.diffUnits > 0
+                          ? "#15803d"
+                          : editAuditPreview.diffUnits < 0
+                          ? "#dc2626"
+                          : "#0f766e",
+                      }}
+                    >
+                      {!editAuditPreview.valid
+                        ? "-"
+                        : editAuditPreview.diffUnits === 0
+                        ? `0${editSelectedProd.container_unit} (일치)`
+                        : `${
+                            editAuditPreview.diffUnits > 0
+                              ? `+${editAuditPreview.diffUnits}`
+                              : editAuditPreview.diffUnits
+                          }${editSelectedProd.container_unit} (${
+                            editAuditPreview.diffLiters > 0
+                              ? `+${editAuditPreview.diffLiters.toLocaleString()}`
+                              : editAuditPreview.diffLiters.toLocaleString()
+                          }L)`}
+                    </b>
+                  </div>
+                </div>
+              )}
             </div>
 
             {editingLog.change_type === "입고" || editingLog.change_type === "출고" ? (
