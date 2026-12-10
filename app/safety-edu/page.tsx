@@ -1276,84 +1276,86 @@ return (
         </tbody>
       </table>
 
-{/* 현장 안전보건교육 실시 사진 (2매) */}
-      <table
-        style={{
-          width: "100%",
-          borderCollapse: "collapse",
-          fontSize: 12,
-          marginBottom: 8,
-        }}
-      >
-        <thead>
-          <tr>
-            <th
-              colSpan={2}
-              style={{
-                border: "1px solid #475569",
-                background: "#f1f5f9",
-                padding: "5px 9px",
-                textAlign: "center",
-              }}
-            >
-              현장 안전보건교육 실시 사진 ({attachedPhotoCount}매 첨부)
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            {[photo1Url, photo2Url].map((pUrl, idx) => (
-              <td
-                key={idx}
+{/* 현장 안전보건교육 실시 사진 (첨부된 사진이 1매 이상일 때만 표시) */}
+      {attachedPhotoCount > 0 && (
+        <table
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 12,
+            marginBottom: 8,
+          }}
+        >
+          <thead>
+            <tr>
+              <th
+                colSpan={2}
                 style={{
                   border: "1px solid #475569",
-                  width: "50%",
-                  height: 205,
-                  padding: 6,
+                  background: "#f1f5f9",
+                  padding: "5px 9px",
                   textAlign: "center",
-                  verticalAlign: "middle",
-                  background: "#ffffff",
                 }}
               >
-                {pUrl ? (
-                  <img
-                    src={pUrl}
-                    alt={`교육 실시 사진 #${idx + 1}`}
-                    style={{
-                      width: "100%",
-                      height: 192,
-                      objectFit: "contain",
-                      background: "#f8fafc",
-                      borderRadius: 4,
-                      display: "block",
-                      margin: "0 auto",
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      height: 192,
-                      border: "1px dashed #94a3b8",
-                      borderRadius: 6,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color: "#64748b",
-                      fontSize: 11.5,
-                    }}
-                  >
-                    <b>교육 실시 사진 #{idx + 1} 부착란</b>
-                    <span style={{ fontSize: 10.5, marginTop: 2 }}>
-                      (첨부된 교육 사진이 없습니다)
-                    </span>
-                  </div>
-                )}
-              </td>
-            ))}
-          </tr>
-        </tbody>
-      </table>
+                현장 안전보건교육 실시 사진 ({attachedPhotoCount}매 첨부)
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {[photo1Url, photo2Url].map((pUrl, idx) => (
+                <td
+                  key={idx}
+                  style={{
+                    border: "1px solid #475569",
+                    width: "50%",
+                    height: 205,
+                    padding: 6,
+                    textAlign: "center",
+                    verticalAlign: "middle",
+                    background: "#ffffff",
+                  }}
+                >
+                  {pUrl ? (
+                    <img
+                      src={pUrl}
+                      alt={`교육 실시 사진 #${idx + 1}`}
+                      style={{
+                        width: "100%",
+                        height: 192,
+                        objectFit: "contain",
+                        background: "#f8fafc",
+                        borderRadius: 4,
+                        display: "block",
+                        margin: "0 auto",
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        height: 192,
+                        border: "1px dashed #94a3b8",
+                        borderRadius: 6,
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        color: "#64748b",
+                        fontSize: 11.5,
+                      }}
+                    >
+                      <b>교육 실시 사진 #{idx + 1} 부착란</b>
+                      <span style={{ fontSize: 10.5, marginTop: 2 }}>
+                        (첨부된 교육 사진이 없습니다)
+                      </span>
+                    </div>
+                  )}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      )}
 
       <div
         style={{
