@@ -1568,7 +1568,7 @@ const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
   const [eduPlace, setEduPlace] = useState<string>("");
   const [instructorName, setInstructorName] = useState<string>("");
   const [instructorRole, setInstructorRole] = useState<string>("");
-  const [eduMethods, setEduMethods] = useState<string[]>(["강의식", "TBM 토의"]);
+const [eduMethods, setEduMethods] = useState<string[]>(["강의식"]);
   const [customMaterialText, setCustomMaterialText] = useState<string>("");
   const [hideApprovalBox, setHideApprovalBox] = useState<boolean>(false);
 
@@ -5962,11 +5962,11 @@ function addAttendee() {
                       }`
                     : viewingSavedLog.instructor_role || ""
                 }
-                eduMethods={
+eduMethods={
                   Array.isArray(viewingSavedLog.edu_methods) &&
                   viewingSavedLog.edu_methods.length > 0
                     ? viewingSavedLog.edu_methods
-                    : ["강의식", "TBM 토의"]
+                    : ["강의식"]
                 }
                 materialNames={viewingSavedLog.material_names || ""}
                 attendees={
