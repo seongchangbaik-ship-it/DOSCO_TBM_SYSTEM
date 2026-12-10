@@ -1069,7 +1069,7 @@ return (
                 textAlign: "left",
               }}
             >
-              협력업체명
+업체명
             </th>
             <td style={{ border: "1px solid #475569", padding: "6px 9px", width: "34%" }}>
               <b>{partnerName}</b>
@@ -2981,8 +2981,8 @@ function addAttendee() {
     eduSections: EduContentSection[];
   }) {
 if (savingEduLog) return;
-    if (!params.resolvedCompanyName.trim()) {
-      alert("협력업체명을 입력해 주세요.");
+if (!params.resolvedCompanyName.trim()) {
+      alert("업체명을 입력해 주세요.");
       return;
     }
     if (!eduDate) {
@@ -3194,9 +3194,9 @@ const returnTarget = editReturnTab;
   const baseFontScale = largeFont ? 1.12 : 1;
 
   // 현재 일지 작성용 파생 데이터 계산
-  const resolvedCompanyName =
+const resolvedCompanyName =
     partnerSelect === "직접입력"
-      ? customPartnerName.trim() || "협력업체명 미입력"
+      ? customPartnerName.trim() || "업체명 미입력"
       : partnerSelect;
 
   const currentMeta = EDU_TYPE_META[activeEduType];
@@ -4049,14 +4049,14 @@ onClick={() => {
             >
               {/* 좌측 입력 패널 */}
               <div className="no-print" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                <div className="card" style={{ margin: 0 }}>
+<div className="card" style={{ margin: 0 }}>
                   <h2 style={{ margin: "0 0 12px 0", fontSize: 16 }}>
-                    1. 협력업체 및 교육 기본정보
+                    1. 교육 기본정보
                   </h2>
 
                   <div className="formgrid">
                     <div className="field">
-                      <label>협력업체 선택</label>
+                      <label>업체 선택</label>
                       <select
                         className="input"
                         value={partnerSelect}
@@ -4095,10 +4095,10 @@ onClick={() => {
 
                   {partnerSelect === "직접입력" && (
                     <div className="field" style={{ marginTop: 8 }}>
-                      <label>협력업체명 직접 입력</label>
+                      <label>업체명 직접 입력</label>
                       <input
                         className="input"
-                        placeholder="협력업체명을 입력해 주세요"
+                        placeholder="업체명을 입력해 주세요"
                         value={customPartnerName}
                         onChange={(e) => setCustomPartnerName(e.target.value)}
                       />
@@ -4995,7 +4995,7 @@ onClick={() => {
                 }}
               >
                 <div>
-                  <h2 style={{ margin: 0 }}>📊 협력업체 · 교육종류별 실시 현황 요약</h2>
+<h2 style={{ margin: 0 }}>📊 업체 · 교육종류별 실시 현황 요약</h2>
                   <div className="muted" style={{ fontSize: 12.5 }}>
                     저장된 교육일지를 기준으로 업체별 6종 교육 실시 여부와 누적 건수를 확인할 수 있습니다.
                   </div>
@@ -5027,7 +5027,7 @@ onClick={() => {
                 <table>
                   <thead>
                     <tr>
-<th>협력업체</th>
+<th>업체명</th>
                       {EDU_CARDS_ORDER.map((t) => (
                         <th key={t} style={{ textAlign: "center" }}>
                           {t === "월별" ? "정기" : t} 교육
@@ -5142,7 +5142,7 @@ onClick={() => {
                     value={statusFilterPartner}
                     onChange={(e) => setStatusFilterPartner(e.target.value)}
                   >
-                    <option value="">전체 협력업체</option>
+<option value="">전체 업체</option>
                     {statusPartnerList.map((p) => (
                       <option key={p} value={p}>
                         {p}
