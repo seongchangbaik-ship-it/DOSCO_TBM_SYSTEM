@@ -259,11 +259,11 @@ export default function Home() {
             <h2 style={{ marginTop: 12, marginBottom: 6, fontSize: 19 }}>
               안전보건 법정교육
             </h2>
-            <p
+<p
               className="muted"
               style={{ marginBottom: 20, fontSize: 13.5, lineHeight: 1.5 }}
             >
-              법정 5종(신규·정기·특별·관리감독자·MSDS) 교육일지 자동 생성, 현장 사진 및 서명·A4 출력
+              법정 5종(신규·정기·특별·관리감독자·MSDS) 및 월별 안전교육일지 자동 생성, 현장 사진 및 서명·A4 출력
             </p>
             <Link
               className="btn"
