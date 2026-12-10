@@ -519,10 +519,10 @@ function getTodayYmd() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-const TIME_OPTIONS_10M: string[] = (() => {
+const TIME_OPTIONS_30M: string[] = (() => {
   const list: string[] = [];
   for (let h = 0; h < 24; h++) {
-    for (let m = 0; m < 60; m += 10) {
+    for (let m = 0; m < 60; m += 30) {
       list.push(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
     }
   }
@@ -2020,16 +2020,8 @@ const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
 function enterEducationEditor(typeKey: EduTypeKey) {
     setNoticeMsg("");
     setSelectedEduType(typeKey);
-    if (typeKey === "관리감독자") {
-      setEduStartTime("13:00");
-      setEduEndTime("17:00");
-    } else if (typeKey === "정기" || typeKey === "특별" || typeKey === "월별") {
-      setEduStartTime("08:00");
-      setEduEndTime("10:00");
-    } else {
-      setEduStartTime("08:00");
-      setEduEndTime("09:00");
-    }
+    setEduStartTime("08:00");
+    setEduEndTime("09:00");
     setCustomMaterialText("");
     setPrintIncludeLog(true);
     setPrintIncludeMaterial(false);
@@ -3685,7 +3677,7 @@ function addAttendee() {
                   )}
 
 <div className="field" style={{ marginTop: 8 }}>
-                    <label>교육 시간 (10분 단위 선택 · 자동 계산)</label>
+                    <label>교육 시간 (30분 단위 선택 · 자동 계산)</label>
                     <div
                       style={{
                         display: "flex",
@@ -3700,7 +3692,7 @@ function addAttendee() {
                         value={eduStartTime}
                         onChange={(e) => setEduStartTime(e.target.value)}
                       >
-                        {TIME_OPTIONS_10M.map((t) => (
+                        {TIME_OPTIONS_30M.map((t) => (
                           <option key={`start-${t}`} value={t}>
                             {t}
                           </option>
@@ -3713,7 +3705,7 @@ function addAttendee() {
                         value={eduEndTime}
                         onChange={(e) => setEduEndTime(e.target.value)}
                       >
-                        {TIME_OPTIONS_10M.map((t) => (
+                        {TIME_OPTIONS_30M.map((t) => (
                           <option key={`end-${t}`} value={t}>
                             {t}
                           </option>
