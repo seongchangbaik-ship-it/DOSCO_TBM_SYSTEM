@@ -920,19 +920,19 @@ function EduA4Document({
         color: "#0f172a",
       }}
     >
-      {/* 문서 상단 타이틀 및 선택적 결재란(담당 · 검토 · 확인) */}
+{/* 문서 상단 타이틀 및 선택적 결재란(담당 · 검토 · 확인) */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
-          alignItems: "flex-end",
-          gap: 12,
+          alignItems: "center",
+          gap: 14,
           marginBottom: 12,
           borderBottom: "2px solid #0f172a",
           paddingBottom: 9,
         }}
       >
-        <div>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <h1 style={{ margin: "0 0 4px 0", fontSize: 22, letterSpacing: "0.04em" }}>
             안전보건교육 실시 일지
           </h1>
@@ -942,10 +942,13 @@ function EduA4Document({
         {!hideApprovalBox && (
           <table
             style={{
+              width: "auto",
+              minWidth: 0,
+              marginLeft: "auto",
+              flexShrink: 0,
               borderCollapse: "collapse",
               fontSize: 11.5,
               textAlign: "center",
-              minWidth: 204,
             }}
           >
             <tbody>
@@ -955,8 +958,10 @@ function EduA4Document({
                   style={{
                     border: "1px solid #334155",
                     background: "#f1f5f9",
-                    padding: "4px 6px",
+                    padding: "4px 5px",
                     width: 24,
+                    textAlign: "center",
+                    lineHeight: 1.35,
                   }}
                 >
                   결<br />재
@@ -965,7 +970,9 @@ function EduA4Document({
                   style={{
                     border: "1px solid #334155",
                     background: "#f1f5f9",
-                    padding: "3px 8px",
+                    padding: "4px 6px",
+                    width: 58,
+                    textAlign: "center",
                   }}
                 >
                   담당
@@ -974,7 +981,9 @@ function EduA4Document({
                   style={{
                     border: "1px solid #334155",
                     background: "#f1f5f9",
-                    padding: "3px 8px",
+                    padding: "4px 6px",
+                    width: 58,
+                    textAlign: "center",
                   }}
                 >
                   검토
@@ -983,16 +992,18 @@ function EduA4Document({
                   style={{
                     border: "1px solid #334155",
                     background: "#f1f5f9",
-                    padding: "3px 8px",
+                    padding: "4px 6px",
+                    width: 58,
+                    textAlign: "center",
                   }}
                 >
                   확인
                 </th>
               </tr>
               <tr>
-                <td style={{ border: "1px solid #334155", height: 40, width: 60 }} />
-                <td style={{ border: "1px solid #334155", height: 40, width: 60 }} />
-                <td style={{ border: "1px solid #334155", height: 40, width: 60 }} />
+                <td style={{ border: "1px solid #334155", height: 48, width: 58 }} />
+                <td style={{ border: "1px solid #334155", height: 48, width: 58 }} />
+                <td style={{ border: "1px solid #334155", height: 48, width: 58 }} />
               </tr>
             </tbody>
           </table>
@@ -1250,7 +1261,7 @@ function EduA4Document({
             </th>
           </tr>
         </thead>
-        <tbody>
+<tbody>
           <tr>
             {[photo1Url, photo2Url].map((pUrl, idx) => (
               <td
@@ -1258,10 +1269,11 @@ function EduA4Document({
                 style={{
                   border: "1px solid #475569",
                   width: "50%",
-                  height: 158,
-                  padding: 5,
+                  height: 235,
+                  padding: 6,
                   textAlign: "center",
                   verticalAlign: "middle",
+                  background: "#ffffff",
                 }}
               >
                 {pUrl ? (
@@ -1270,15 +1282,18 @@ function EduA4Document({
                     alt={`교육 실시 사진 #${idx + 1}`}
                     style={{
                       width: "100%",
-                      height: 146,
-                      objectFit: "cover",
+                      height: 222,
+                      objectFit: "contain",
+                      background: "#f8fafc",
                       borderRadius: 4,
+                      display: "block",
+                      margin: "0 auto",
                     }}
                   />
                 ) : (
                   <div
                     style={{
-                      height: 142,
+                      height: 222,
                       border: "1px dashed #94a3b8",
                       borderRadius: 6,
                       display: "flex",
@@ -4246,14 +4261,15 @@ export default function SafetyLegalEducationPage() {
                             )}
                           </div>
 
-                          {currentUrl ? (
+{currentUrl ? (
                             <img
                               src={currentUrl}
                               alt={`교육 실시 사진 ${slot}`}
                               style={{
                                 width: "100%",
-                                height: 110,
-                                objectFit: "cover",
+                                height: 140,
+                                objectFit: "contain",
+                                background: "#ffffff",
                                 borderRadius: 6,
                                 border: "1px solid #cbd5e1",
                                 marginBottom: 6,
