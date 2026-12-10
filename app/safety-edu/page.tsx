@@ -5940,13 +5940,19 @@ function addAttendee() {
                     ? viewingSavedLog.attendees
                     : []
                 }
-                specialHeader={
+specialHeader={
                   viewingSavedLog.edu_type === "특별" && viewingSavedLog.sub_code
-                    ? {
-                        code: viewingSavedLog.sub_code,
-                        workDesc: viewingSavedLog.doc_subject,
-                        appliedTrades: "",
-                      }
+                    ? (() => {
+                        const matched = specialWorks.find(
+                          (s) => s.code === viewingSavedLog.sub_code
+                        );
+                        return {
+                          code: viewingSavedLog.sub_code,
+                          workDesc:
+                            matched?.workDesc || viewingSavedLog.doc_subject,
+                          appliedTrades: matched?.appliedTrades || "",
+                        };
+                      })()
                     : null
                 }
                 docSubject={viewingSavedLog.doc_subject}
@@ -5978,76 +5984,6 @@ function addAttendee() {
         </div>
       )}
 
-      {/* ==================== 참석 근로자 터치 서명 모달 ==================== */}
-      {signingAttendee && (
-        <div
-          className="no-print"
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(15, 23, 42, 0.65)",
-            zIndex: 1100,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-          }}
-        >
-          <div
-            className="card"
-            style={{ width: "100%", maxWidth: 440, background: "#fff", margin: 0 }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 10,
-                paddingBottom: 8,
-                borderBottom: "1px solid #e2e8f0",
-              }}
-            >
-              <div>
-                <h3 style={{ margin: 0 }}>
-                  ✍️ 교육 참석자 자필 서명 — {signingAttendee.name}
-                </h3>
-                <div className="muted" style={{ fontSize: 12 }}>
-                  안전보건교육 내용을 숙지하였음을 확인합니다.
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => setSigningAttendeeId(null)}
-              >
-                닫기
-              </button>
-            </div>
-
-            <SignaturePadBox
-              value={signingAttendee.signDataUrl}
-              height={160}
-              placeholder={`${signingAttendee.name} 님, 여기에 손가락 또는 마우스로 서명해 주세요`}
-              onChange={(dataUrl) => {
-                setAttendees((prev) =>
-                  prev.map((a) =>
-                    a.id === signingAttendee.id ? { ...a, signDataUrl: dataUrl } : a
-                  )
-                );
-              }}
-            />
-
-            <button
-              type="button"
-              className="btn"
-              style={{ width: "100%", marginTop: 12 }}
-              onClick={() => setSigningAttendeeId(null)}
-            >
-              서명 확인 완료
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
