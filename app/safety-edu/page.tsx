@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
 
 type EduTypeKey = "신규" | "정기" | "특별" | "관리감독자" | "MSDS" | "월별";
+type ActiveTabKey = "write" | "status" | "manage";
 
 type SpecialWorkItem = {
   code: string;
@@ -16,10 +17,42 @@ type SpecialWorkItem = {
   legalContents: string[];
 };
 
+type MonthlyTopicItem = {
+  month: number;
+  theme: string;
+  points: string[];
+};
+
 type AttendeeItem = {
   id: string;
   name: string;
   signDataUrl: string;
+};
+
+type EduContentSection = {
+  heading: string;
+  subHeading?: string;
+  bullets: string[];
+};
+
+type SafetyEduLogRow = {
+  id: string;
+  partner_name: string;
+  edu_date: string;
+  edu_duration: string;
+  edu_place: string;
+  instructor_name: string;
+  instructor_role: string;
+  edu_type: EduTypeKey;
+  sub_code: string;
+  doc_subject: string;
+  legal_basis: string;
+  edu_sections: EduContentSection[];
+  hide_approval: boolean;
+  photo1_url: string;
+  photo2_url: string;
+  attendees: AttendeeItem[];
+  created_at: string;
 };
 
 type HazmatProductSimple = {
@@ -30,11 +63,15 @@ type HazmatProductSimple = {
   liters_per_unit: number;
 };
 
-const PARTNER_COMPANIES = [
+const DEFAULT_PARTNERS = [
   "다인스틸",
   "나로스틸",
   "세현스틸",
   "에스로지스",
+] as const;
+
+const PARTNER_SELECT_OPTIONS = [
+  ...DEFAULT_PARTNERS,
   "직접입력",
 ] as const;
 
@@ -152,14 +189,9 @@ const EDU_TYPE_META: Record<
   },
 };
 
-const MONTHLY_EDU_TOPICS: Record<
-  number,
+const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
   {
-    theme: string;
-    points: string[];
-  }
-> = {
-  1: {
+    month: 1,
     theme: "1월 중점 테마: 동절기 한파·결빙 전도 예방 및 설비 예열 안전관리",
     points: [
       "한파 시 유압설비·지게차·크레인 작업 전 10~15분 충분한 예열 및 누유·제동장치 사전 점검",
@@ -167,7 +199,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "보온·난방기구 주변 가연물 제거 및 소화기 비치 상태 점검으로 동절기 화재 예방",
     ],
   },
-  2: {
+  {
+    month: 2,
     theme: "2월 중점 테마: 해빙기 전조 지반·구조물 점검 및 밀폐공간 질식 예방",
     points: [
       "기온 상승에 따른 옥외 적치물·받침목 침하 여부 및 구조물 볼트 풀림·균열 사전 점검",
@@ -175,7 +208,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "연휴 전후 설비 재가동 시 시험운전 절차 준수 및 협착·끼임 방호장치 정상 작동 확인",
     ],
   },
-  3: {
+  {
+    month: 3,
     theme: "3월 중점 테마: 해빙기 안전사고 예방 및 신규·전환 배치 작업자 집중 관리",
     points: [
       "해빙기 지반 이완으로 인한 크레인·고소작업대·중량물 적치대 전도·침하 예방 점검",
@@ -183,7 +217,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "신규 투입 인원 및 공종 변경 작업자에 대한 작업표준·위험요인 사전 안내 철저",
     ],
   },
-  4: {
+  {
+    month: 4,
     theme: "4월 중점 테마: 봄철 건조기 화재 예방 및 크레인·중량물 줄걸이 안전",
     points: [
       "강풍·건조기 용접·용단·그라인더 작업 시 불티비산방지포 설치 및 화재감시자 배치 철저",
@@ -191,7 +226,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "코일·강관 등 중량물 상·하차 시 고임목·받침목 설치 및 권상 하부 출입통제 구역 설정",
     ],
   },
-  5: {
+  {
+    month: 5,
     theme: "5월 중점 테마: 고소작업 추락 재해 근절 및 안전보호구 100% 착용",
     points: [
       "2m 이상 고소작업 시 작업발판·안전난간 설치 및 안전대(2중 죔줄) 부착설비 고리 체결 철저",
@@ -199,7 +235,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "기온 상승에 따른 안전모 턱끈·보안경·안전장갑 임의 탈착 금지 및 상호 확인",
     ],
   },
-  6: {
+  {
+    month: 6,
     theme: "6월 중점 테마: 장마철 대비 전기 감전·누전 예방 및 배수 설비 점검",
     points: [
       "용접기·전동공구·이동식 케이블 피복 손상 점검 및 누전차단기(ELB) 정상 작동 테스트",
@@ -207,7 +244,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "집중호우 대비 옥외 배수로·집수정 청소 및 침수 우려 구역 양수기 가동 상태 확인",
     ],
   },
-  7: {
+  {
+    month: 7,
     theme: "7월 중점 테마: 혹서기 온열질환 예방 3대 수칙 및 밀폐공간 질식 예방",
     points: [
       "폭염 대비 3대 기본수칙(물·그늘·휴식) 이행: 시원한 식수·식염포도당 비치 및 규칙적 휴식 부여",
@@ -215,7 +253,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "땀으로 젖은 작업복·장갑 착용 상태에서의 전기용접·전동공구 사용 시 감전 주의 철저",
     ],
   },
-  8: {
+  {
+    month: 8,
     theme: "8월 중점 테마: 폭염·태풍 대비 옥외작업 안전 및 강풍 전도·비산 예방",
     points: [
       "체감온도 상승 시간대 고강도 옥외작업 탄력 조정 및 작업자 건강상태·열사병 전조 수시 확인",
@@ -223,7 +262,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "하계 휴가철 전후 설비 정비·점검 작업 시 전원 차단(LOTO) 및 안전작업허가(PTW) 준수",
     ],
   },
-  9: {
+  {
+    month: 9,
     theme: "9월 중점 테마: 설비 정비·수리 작업 끼임(협착) 재해 예방",
     points: [
       "설비 청소·급유·이물질 제거·점검 시 반드시 기계 정지 및 메인 전원 차단(LOTO) 실시",
@@ -231,7 +271,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "명절 전후 작업 집중에 따른 서두름 방지 및 작업 전 5분 안전점검 생활화",
     ],
   },
-  10: {
+  {
+    month: 10,
     theme: "10월 중점 테마: 지게차·운반차량 충돌 예방 및 가을철 화재 예방",
     points: [
       "지게차 운행 구간 제한속도(10km/h 이하) 준수, 후진 경보음·경광등 작동 및 전방 시야 확보",
@@ -239,7 +280,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "가을철 건조기 진입에 따른 지정장소 외 흡연 금지 및 인화성 물질(유류·도료) 보관함 정돈",
     ],
   },
-  11: {
+  {
+    month: 11,
     theme: "11월 중점 테마: 동절기 사전 대비 화기작업 관리 및 일조시간 단축 대응",
     points: [
       "동절기 대비 배관 보온·열선 점검 및 용접·절단 화기작업 시 소화기 비치·잔불 감시 철저",
@@ -247,7 +289,8 @@ const MONTHLY_EDU_TOPICS: Record<
       "일교차 확대에 따른 뇌·심혈관계 질환 예방을 위한 작업 전 혈압·건강상태 문진 실시",
     ],
   },
-  12: {
+  {
+    month: 12,
     theme: "12월 중점 테마: 연말 마무리 무리한 작업 금지 및 한파·화기 안전관리",
     points: [
       "연말 납기·공기 단축 압박에 따른 안전절차 생략 금지 및 상·하부 동시 작업 원칙 금지",
@@ -255,9 +298,9 @@ const MONTHLY_EDU_TOPICS: Record<
       "동절기 화기·전열기구 사용 증가에 따른 화재 예방 점검 및 밀폐구역 일산화탄소 중독 예방",
     ],
   },
-};
+];
 
-const SPECIAL_WORK_ITEMS: SpecialWorkItem[] = [
+const DEFAULT_SPECIAL_WORKS: SpecialWorkItem[] = [
   {
     code: "제14호",
     label: "1톤 이상의 크레인을 사용하는 작업 또는 1톤 이하의 크레인 또는 호이스트를 5대 이상 보유한 사업장에서 해당 기계로 하는 작업",
@@ -350,7 +393,7 @@ const SPECIAL_WORK_ITEMS: SpecialWorkItem[] = [
     code: "제19호",
     label: "굴착면의 높이가 2미터 이상이 되는 지반 굴착(터널 및 수직갱 외의 갱 굴착은 제외한다)작업",
     shortTag: "제19호 · 2m↑ 지반굴착",
-    isMajor: true,
+    isMajor: false,
     workDesc: "굴착면의 높이가 2미터 이상이 되는 지반 굴착(터널 및 수직갱 외의 갱 굴착은 제외한다)작업",
     appliedTrades: "터파기·사면 굴착·관로 트렌치 굴착 작업",
     legalContents: [
@@ -365,7 +408,7 @@ const SPECIAL_WORK_ITEMS: SpecialWorkItem[] = [
     code: "제20호",
     label: "흙막이 지보공의 보강 또는 동바리를 설치하거나 해체하는 작업",
     shortTag: "제20호 · 흙막이 지보공",
-    isMajor: true,
+    isMajor: false,
     workDesc: "흙막이 지보공의 보강 또는 동바리를 설치하거나 해체하는 작업",
     appliedTrades: "흙막이 가시설·띠장·버팀보 설치 및 해체 작업",
     legalContents: [
@@ -373,36 +416,6 @@ const SPECIAL_WORK_ITEMS: SpecialWorkItem[] = [
       "부재의 구조·재질 및 변형·부식 유무 점검에 관한 사항",
       "기구 및 공구의 점검 및 정비에 관한 사항",
       "붕괴·낙하 재해 예방 및 작업지휘자 배치에 관한 사항",
-      "그 밖에 안전·보건관리에 필요한 사항",
-    ],
-  },
-  {
-    code: "제25호",
-    label: "거푸집 동바리의 조립 또는 해체 작업",
-    shortTag: "제25호 · 거푸집 동바리",
-    isMajor: false,
-    workDesc: "거푸집 동바리의 조립 또는 해체 작업",
-    appliedTrades: "시스템 동바리·파이프 서포트·기초 거푸집 작업",
-    legalContents: [
-      "동바리의 조립방법 및 작업 절차에 관한 사항",
-      "조립재료의 취급방법 및 설치기준에 관한 사항 (수평연결재·가새·깔판 설치)",
-      "조립 해체 시의 사고 예방에 관한 사항 (상·하부 동시 작업 금지)",
-      "보호구 착용 및 점검에 관한 사항",
-      "그 밖에 안전·보건관리에 필요한 사항",
-    ],
-  },
-  {
-    code: "제18호",
-    label: "콘크리트 파쇄기를 사용하여 하는 파쇄작업(2미터 이상인 구축물의 파쇄작업만 해당)",
-    shortTag: "제18호 · 콘크리트 파쇄기",
-    isMajor: false,
-    workDesc: "콘크리트 파쇄기를 사용하여 하는 2미터 이상 구축물 파쇄작업",
-    appliedTrades: "브레이커·압쇄기 이용 기초·옹벽·구조물 해체 및 파쇄 작업",
-    legalContents: [
-      "콘크리트 파쇄기의 운전에 관한 사항",
-      "파쇄기의 점검 및 정비에 관한 사항",
-      "파쇄물의 비산 방지 및 출입금지 구역 설정에 관한 사항",
-      "소음·진동 저감 및 보호구 착용에 관한 사항",
       "그 밖에 안전·보건관리에 필요한 사항",
     ],
   },
@@ -414,7 +427,11 @@ function getTodayYmd() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-async function resizeImageToDataUrl(file: File, maxWidth = 1000): Promise<string> {
+async function resizeImageToDataUrl(
+  file: File,
+  maxWidth = 900,
+  quality = 0.78
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("파일을 읽을 수 없습니다."));
@@ -434,7 +451,7 @@ async function resizeImageToDataUrl(file: File, maxWidth = 1000): Promise<string
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", 0.85));
+        resolve(canvas.toDataURL("image/jpeg", quality));
       };
       img.src = String(reader.result || "");
     };
@@ -605,6 +622,484 @@ function SignaturePadBox({
   );
 }
 
+/** A4 교육일지 양식 렌더링 공용 컴포넌트 (작성 미리보기 및 저장 일지 출력 공용) */
+function EduA4Document({
+  legalBasis,
+  hideApprovalBox,
+  partnerName,
+  eduDate,
+  eduDuration,
+  eduTitle,
+  eduPlace,
+  instructorDisplay,
+  attendees,
+  specialHeader,
+  docSubject,
+  eduSections,
+  photo1Url,
+  photo2Url,
+}: {
+  legalBasis: string;
+  hideApprovalBox: boolean;
+  partnerName: string;
+  eduDate: string;
+  eduDuration: string;
+  eduTitle: string;
+  eduPlace: string;
+  instructorDisplay: string;
+  attendees: AttendeeItem[];
+  specialHeader?: { code: string; workDesc: string; appliedTrades: string } | null;
+  docSubject: string;
+  eduSections: EduContentSection[];
+  photo1Url: string;
+  photo2Url: string;
+}) {
+  const attachedPhotoCount = (photo1Url ? 1 : 0) + (photo2Url ? 1 : 0);
+
+  return (
+    <div
+      className="a4-sheet"
+      style={{
+        background: "#fff",
+        border: "1px solid #cbd5e1",
+        borderRadius: 12,
+        boxShadow: "0 8px 24px rgba(15, 23, 42, 0.08)",
+        padding: "26px 28px",
+        color: "#0f172a",
+      }}
+    >
+      {/* 문서 상단 타이틀 및 선택적 결재란(담당 · 검토 · 확인) */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "flex-end",
+          gap: 12,
+          marginBottom: 14,
+          borderBottom: "2px solid #0f172a",
+          paddingBottom: 10,
+        }}
+      >
+        <div>
+          <h1 style={{ margin: "0 0 4px 0", fontSize: 23, letterSpacing: "0.04em" }}>
+            안전보건교육 실시 일지
+          </h1>
+          <div style={{ fontSize: 12, color: "#334155" }}>{legalBasis}</div>
+        </div>
+
+        {!hideApprovalBox && (
+          <table
+            style={{
+              borderCollapse: "collapse",
+              fontSize: 11.5,
+              textAlign: "center",
+              minWidth: 204,
+            }}
+          >
+            <tbody>
+              <tr>
+                <th
+                  rowSpan={2}
+                  style={{
+                    border: "1px solid #334155",
+                    background: "#f1f5f9",
+                    padding: "4px 6px",
+                    width: 24,
+                  }}
+                >
+                  결<br />재
+                </th>
+                <th
+                  style={{
+                    border: "1px solid #334155",
+                    background: "#f1f5f9",
+                    padding: "3px 8px",
+                  }}
+                >
+                  담당
+                </th>
+                <th
+                  style={{
+                    border: "1px solid #334155",
+                    background: "#f1f5f9",
+                    padding: "3px 8px",
+                  }}
+                >
+                  검토
+                </th>
+                <th
+                  style={{
+                    border: "1px solid #334155",
+                    background: "#f1f5f9",
+                    padding: "3px 8px",
+                  }}
+                >
+                  확인
+                </th>
+              </tr>
+              <tr>
+                <td style={{ border: "1px solid #334155", height: 42, width: 60 }} />
+                <td style={{ border: "1px solid #334155", height: 42, width: 60 }} />
+                <td style={{ border: "1px solid #334155", height: 42, width: 60 }} />
+              </tr>
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* 기본정보 요약 표 */}
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: 12.5,
+          marginBottom: 12,
+        }}
+      >
+        <tbody>
+          <tr>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "7px 10px",
+                width: "18%",
+                textAlign: "left",
+              }}
+            >
+              협력업체명
+            </th>
+            <td style={{ border: "1px solid #475569", padding: "7px 10px", width: "32%" }}>
+              <b>{partnerName}</b>
+            </td>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "7px 10px",
+                width: "18%",
+                textAlign: "left",
+              }}
+            >
+              교육 일자
+            </th>
+            <td style={{ border: "1px solid #475569", padding: "7px 10px", width: "32%" }}>
+              {eduDate} {eduDuration ? `(${eduDuration})` : ""}
+            </td>
+          </tr>
+          <tr>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "7px 10px",
+                textAlign: "left",
+              }}
+            >
+              교육 구분
+            </th>
+            <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+              <b>{eduTitle}</b>
+            </td>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "7px 10px",
+                textAlign: "left",
+              }}
+            >
+              교육 장소
+            </th>
+            <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+              {eduPlace.trim() || " "}
+            </td>
+          </tr>
+          <tr>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "7px 10px",
+                textAlign: "left",
+              }}
+            >
+              교육 강사
+            </th>
+            <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+              {instructorDisplay || " "}
+            </td>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "7px 10px",
+                textAlign: "left",
+              }}
+            >
+              참석 인원
+            </th>
+            <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+              총 <b>{attendees.length}</b>명 (서명 완료{" "}
+              {attendees.filter((a) => !!a.signDataUrl).length}명)
+            </td>
+          </tr>
+          {specialHeader && (
+            <tr>
+              <th
+                style={{
+                  border: "1px solid #475569",
+                  background: "#f1f5f9",
+                  padding: "7px 10px",
+                  textAlign: "left",
+                }}
+              >
+                특별교육 항목
+              </th>
+              <td colSpan={3} style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+                <b>
+                  [{specialHeader.code}] {specialHeader.workDesc}
+                </b>
+                {specialHeader.appliedTrades && (
+                  <div style={{ fontSize: 11.5, color: "#475569", marginTop: 2 }}>
+                    ※ 적용 공종: {specialHeader.appliedTrades}
+                  </div>
+                )}
+              </td>
+            </tr>
+          )}
+          <tr>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "7px 10px",
+                textAlign: "left",
+              }}
+            >
+              교육 주제
+            </th>
+            <td colSpan={3} style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+              <b style={{ fontSize: 13 }}>{docSubject}</b>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* 주요 교육 내용 및 안전보건 수칙 */}
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: 12.5,
+          marginBottom: 12,
+        }}
+      >
+        <thead>
+          <tr>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "7px 10px",
+                textAlign: "center",
+                fontSize: 13,
+              }}
+            >
+              주요 교육 내용 및 안전보건 수칙
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td
+              style={{
+                border: "1px solid #475569",
+                padding: "11px 12px",
+                lineHeight: 1.65,
+              }}
+            >
+              {eduSections.map((sec, sIdx) => (
+                <div
+                  key={`${sec.heading}-${sIdx}`}
+                  style={{ marginBottom: sIdx < eduSections.length - 1 ? 10 : 0 }}
+                >
+                  <b>{sec.heading}</b>
+                  {sec.subHeading && (
+                    <div style={{ fontWeight: 700, marginTop: 3 }}>{sec.subHeading}</div>
+                  )}
+                  {sec.bullets.length > 0 && (
+                    <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                      {sec.bullets.map((line, bIdx) => (
+                        <li key={`${bIdx}-${line.slice(0, 12)}`}>{line}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* 현장 안전보건교육 실시 사진 (2매) */}
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: 12.5,
+          marginBottom: 10,
+        }}
+      >
+        <thead>
+          <tr>
+            <th
+              colSpan={2}
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "6px 10px",
+                textAlign: "center",
+              }}
+            >
+              현장 안전보건교육 실시 사진 ({attachedPhotoCount}매 첨부)
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            {[photo1Url, photo2Url].map((pUrl, idx) => (
+              <td
+                key={idx}
+                style={{
+                  border: "1px solid #475569",
+                  width: "50%",
+                  height: 175,
+                  padding: 6,
+                  textAlign: "center",
+                  verticalAlign: "middle",
+                }}
+              >
+                {pUrl ? (
+                  <img
+                    src={pUrl}
+                    alt={`교육 실시 사진 #${idx + 1}`}
+                    style={{
+                      width: "100%",
+                      height: 162,
+                      objectFit: "cover",
+                      borderRadius: 4,
+                    }}
+                  />
+                ) : (
+                  <div
+                    style={{
+                      height: 158,
+                      border: "1px dashed #94a3b8",
+                      borderRadius: 6,
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color: "#64748b",
+                      fontSize: 12,
+                    }}
+                  >
+                    <b>교육 실시 사진 #{idx + 1} 부착란</b>
+                    <span style={{ fontSize: 11, marginTop: 2 }}>
+                      (첨부된 교육 사진이 없습니다)
+                    </span>
+                  </div>
+                )}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+
+      <div
+        style={{
+          textAlign: "center",
+          fontSize: 12,
+          color: "#334155",
+          margin: "8px 0 12px",
+          fontWeight: 600,
+        }}
+      >
+        산업안전보건법 제29조에 의거 위와 같이 안전보건교육을 성실히 실시하였음을 확인합니다.
+      </div>
+
+      {/* 교육 참석자 명단 및 서명부 (번호 · 성명 · 본인 서명) */}
+      <table
+        style={{
+          width: "100%",
+          borderCollapse: "collapse",
+          fontSize: 12.5,
+          textAlign: "center",
+        }}
+      >
+        <thead>
+          <tr style={{ background: "#f1f5f9" }}>
+            <th style={{ border: "1px solid #475569", padding: "6px 8px", width: 64 }}>
+              번호
+            </th>
+            <th style={{ border: "1px solid #475569", padding: "6px 8px", width: "42%" }}>
+              성명
+            </th>
+            <th style={{ border: "1px solid #475569", padding: "6px 8px" }}>
+              본인 서명
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {attendees.length === 0 ? (
+            <tr>
+              <td
+                colSpan={3}
+                style={{
+                  border: "1px solid #475569",
+                  padding: 16,
+                  color: "#64748b",
+                }}
+              >
+                등록된 교육 참석 근로자가 없습니다.
+              </td>
+            </tr>
+          ) : (
+            attendees.map((att, idx) => (
+              <tr key={att.id}>
+                <td style={{ border: "1px solid #475569", padding: "6px 8px" }}>
+                  {idx + 1}
+                </td>
+                <td style={{ border: "1px solid #475569", padding: "6px 8px" }}>
+                  <b>{att.name}</b>
+                </td>
+                <td
+                  style={{
+                    border: "1px solid #475569",
+                    padding: "3px 8px",
+                    height: 38,
+                  }}
+                >
+                  {att.signDataUrl ? (
+                    <img
+                      src={att.signDataUrl}
+                      alt={`${att.name} 서명`}
+                      style={{ maxHeight: 32, maxWidth: 110, objectFit: "contain" }}
+                    />
+                  ) : (
+                    <span style={{ color: "#94a3b8", fontSize: 11.5 }}>(미서명)</span>
+                  )}
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function SafetyLegalEducationPage() {
   // 관리자 인증 상태 (구축 중 관리자 전용)
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -615,13 +1110,58 @@ export default function SafetyLegalEducationPage() {
   const [loginErr, setLoginErr] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // 상단 보기 옵션
+  // 상단 탭 및 보기 옵션
+  const [activeTab, setActiveTab] = useState<ActiveTabKey>("write");
   const [largeFont, setLargeFont] = useState(false);
+  const [noticeMsg, setNoticeMsg] = useState("");
 
-  // 선택된 교육 구분 (null이면 첫 화면 6칸 선택 카드 표시)
+  // ==================== [교육 내용 마스터 상태 (관리자 편집·저장 가능)] ====================
+  const [baseContentsMap, setBaseContentsMap] = useState<Record<EduTypeKey, string[]>>({
+    신규: [...EDU_TYPE_META["신규"].baseContents],
+    정기: [...EDU_TYPE_META["정기"].baseContents],
+    특별: [...EDU_TYPE_META["특별"].baseContents],
+    관리감독자: [...EDU_TYPE_META["관리감독자"].baseContents],
+    MSDS: [...EDU_TYPE_META["MSDS"].baseContents],
+    월별: [...EDU_TYPE_META["월별"].baseContents],
+  });
+  const [specialWorks, setSpecialWorks] = useState<SpecialWorkItem[]>(
+    DEFAULT_SPECIAL_WORKS
+  );
+  const [monthlyTopics, setMonthlyTopics] = useState<MonthlyTopicItem[]>(
+    DEFAULT_MONTHLY_TOPICS
+  );
+
+  // 교육 내용 관리 탭 전용 편집 상태
+  const [manageEduType, setManageEduType] = useState<EduTypeKey>("신규");
+  const [manageSpecialCode, setManageSpecialCode] = useState<string>("제14호");
+  const [manageMonth, setManageMonth] = useState<number>(
+    () => new Date().getMonth() + 1
+  );
+  const [newBulletText, setNewBulletText] = useState<string>("");
+  const [editingBulletIdx, setEditingBulletIdx] = useState<number | null>(null);
+  const [editingBulletVal, setEditingBulletVal] = useState<string>("");
+  const [savingTemplate, setSavingTemplate] = useState<boolean>(false);
+
+  // 새 특별교육 작업 추가 입력 상태
+  const [showAddSpecialForm, setShowAddSpecialForm] = useState<boolean>(false);
+  const [newSpecCode, setNewSpecCode] = useState<string>("");
+  const [newSpecShortTag, setNewSpecShortTag] = useState<string>("");
+  const [newSpecWorkDesc, setNewSpecWorkDesc] = useState<string>("");
+  const [newSpecTrades, setNewSpecTrades] = useState<string>("");
+
+  // ==================== [교육 실시 현황(제출 일지) 상태] ====================
+  const [savedEduLogs, setSavedEduLogs] = useState<SafetyEduLogRow[]>([]);
+  const [loadingLogs, setLoadingLogs] = useState<boolean>(false);
+  const [statusFilterPartner, setStatusFilterPartner] = useState<string>("");
+  const [statusFilterType, setStatusFilterType] = useState<string>("");
+  const [statusStartDate, setStatusStartDate] = useState<string>("");
+  const [statusEndDate, setStatusEndDate] = useState<string>("");
+  const [viewingSavedLog, setViewingSavedLog] = useState<SafetyEduLogRow | null>(
+    null
+  );
+
+  // ==================== [일지 작성 화면 상태] ====================
   const [selectedEduType, setSelectedEduType] = useState<EduTypeKey | null>(null);
-
-  // 1. 협력업체 및 교육 기본정보 (강사·직책·교육장소 초기값 빈칸)
   const [partnerSelect, setPartnerSelect] = useState<string>("다인스틸");
   const [customPartnerName, setCustomPartnerName] = useState<string>("");
   const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
@@ -631,8 +1171,6 @@ export default function SafetyLegalEducationPage() {
   const [eduPlace, setEduPlace] = useState<string>("");
   const [instructorName, setInstructorName] = useState<string>("");
   const [instructorRole, setInstructorRole] = useState<string>("");
-
-  // 결재란 숨김 여부 (체크 시 담당·검토·확인 결재란 숨김)
   const [hideApprovalBox, setHideApprovalBox] = useState<boolean>(false);
 
   // 특별교육 대상 작업 선택
@@ -640,7 +1178,7 @@ export default function SafetyLegalEducationPage() {
   const [onlyMajorSpecial, setOnlyMajorSpecial] = useState<boolean>(false);
   const [selectedSpecialCode, setSelectedSpecialCode] = useState<string>("제14호");
 
-  // MSDS 교육용 제품 목록 (기존 옥외저장소 위험물 마스터 연동)
+  // MSDS 교육용 제품 목록
   const [hazmatProducts, setHazmatProducts] = useState<HazmatProductSimple[]>([]);
   const [selectedMsdsNames, setSelectedMsdsNames] = useState<string[]>([
     "동원켐 페인트 (DWC-131)",
@@ -648,22 +1186,23 @@ export default function SafetyLegalEducationPage() {
     "TECTYL HP 380HF",
   ]);
 
-  // 월별 안전보건교육 대상 월 (기본: 교육일자의 월)
+  // 월별 안전보건교육 대상 월
   const [selectedMonth, setSelectedMonth] = useState<number>(
     () => new Date().getMonth() + 1
   );
 
-  // 추가 메모 / 특이사항 (선택)
+  // 추가 메모
   const [extraEduNote, setExtraEduNote] = useState<string>("");
 
   // 현장 사진 2매
   const [photo1Url, setPhoto1Url] = useState<string>("");
   const [photo2Url, setPhoto2Url] = useState<string>("");
 
-  // 참석 근로자 명단 및 전자서명 (예시 없음, 빈 목록 시작)
+  // 참석 근로자 명단 및 전자서명
   const [attendees, setAttendees] = useState<AttendeeItem[]>([]);
   const [newAttName, setNewAttName] = useState("");
   const [signingAttendeeId, setSigningAttendeeId] = useState<string | null>(null);
+  const [savingEduLog, setSavingEduLog] = useState<boolean>(false);
 
   useEffect(() => {
     async function verifyAdmin() {
@@ -709,17 +1248,98 @@ export default function SafetyLegalEducationPage() {
     verifyAdmin();
   }, []);
 
-  useEffect(() => {
-    if (!canManage || !configured) return;
-    supabase
-      .from("hazmat_products")
-      .select("id, product_name, hazard_class, container_unit, liters_per_unit")
-      .order("sort_order", { ascending: true })
-      .then(({ data }) => {
-        if (data && data.length > 0) {
-          setHazmatProducts(data as HazmatProductSimple[]);
+  async function loadTemplatesAndLogs() {
+    if (!configured) return;
+    setLoadingLogs(true);
+
+    const [hazRes, tplRes, logRes] = await Promise.all([
+      supabase
+        .from("hazmat_products")
+        .select("id, product_name, hazard_class, container_unit, liters_per_unit")
+        .order("sort_order", { ascending: true }),
+      supabase
+        .from("safety_edu_templates")
+        .select("*")
+        .order("sort_order", { ascending: true }),
+      supabase
+        .from("safety_edu_logs")
+        .select("*")
+        .order("edu_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(500),
+    ]);
+
+    if (hazRes.data && hazRes.data.length > 0) {
+      setHazmatProducts(hazRes.data as HazmatProductSimple[]);
+    }
+
+    if (tplRes.data && tplRes.data.length > 0) {
+      const nextBase: Record<EduTypeKey, string[]> = {
+        신규: [...EDU_TYPE_META["신규"].baseContents],
+        정기: [...EDU_TYPE_META["정기"].baseContents],
+        특별: [...EDU_TYPE_META["특별"].baseContents],
+        관리감독자: [...EDU_TYPE_META["관리감독자"].baseContents],
+        MSDS: [...EDU_TYPE_META["MSDS"].baseContents],
+        월별: [...EDU_TYPE_META["월별"].baseContents],
+      };
+      const specialFromDb: SpecialWorkItem[] = [];
+      const monthlyMap = new Map<number, MonthlyTopicItem>();
+      DEFAULT_MONTHLY_TOPICS.forEach((m) => monthlyMap.set(m.month, { ...m }));
+
+      for (const row of tplRes.data) {
+        const eType = row.edu_type as EduTypeKey;
+        const arr = Array.isArray(row.items) ? (row.items as string[]) : [];
+
+        if (eType === "특별" && row.sub_key !== "default") {
+          specialFromDb.push({
+            code: row.sub_key,
+            label: row.sub_title || row.sub_key,
+            shortTag: row.short_tag || `${row.sub_key} · ${row.sub_title}`,
+            isMajor: Boolean(row.is_major),
+            workDesc: row.sub_title || row.sub_key,
+            appliedTrades: row.applied_trades || "",
+            legalContents: arr,
+          });
+        } else if (eType === "월별" && row.sub_key !== "default") {
+          const mNum = Number(row.sub_key);
+          if (mNum >= 1 && mNum <= 12) {
+            monthlyMap.set(mNum, {
+              month: mNum,
+              theme: row.sub_title || `${mNum}월 중점 안전보건교육`,
+              points: arr,
+            });
+          }
+        } else if (nextBase[eType]) {
+          nextBase[eType] = arr;
         }
-      });
+      }
+
+      setBaseContentsMap(nextBase);
+      if (specialFromDb.length > 0) {
+        setSpecialWorks(specialFromDb);
+        if (!specialFromDb.some((s) => s.code === selectedSpecialCode)) {
+          setSelectedSpecialCode(specialFromDb[0].code);
+        }
+        if (!specialFromDb.some((s) => s.code === manageSpecialCode)) {
+          setManageSpecialCode(specialFromDb[0].code);
+        }
+      }
+      setMonthlyTopics(
+        Array.from(monthlyMap.values()).sort((a, b) => a.month - b.month)
+      );
+    }
+
+    if (logRes.data) {
+      setSavedEduLogs(logRes.data as SafetyEduLogRow[]);
+    }
+
+    setLoadingLogs(false);
+  }
+
+  useEffect(() => {
+    if (canManage) {
+      loadTemplatesAndLogs();
+    }
   }, [canManage]);
 
   async function handleLogin() {
@@ -780,6 +1400,7 @@ export default function SafetyLegalEducationPage() {
   }
 
   function enterEducationEditor(typeKey: EduTypeKey) {
+    setNoticeMsg("");
     setSelectedEduType(typeKey);
     setEduDuration(EDU_TYPE_META[typeKey].defaultDuration);
     const m = Number((eduDate || "").split("-")[1]);
@@ -795,7 +1416,7 @@ export default function SafetyLegalEducationPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const dataUrl = await resizeImageToDataUrl(file, 1000);
+      const dataUrl = await resizeImageToDataUrl(file, 900, 0.78);
       if (slot === 1) setPhoto1Url(dataUrl);
       else setPhoto2Url(dataUrl);
     } catch {
@@ -823,6 +1444,347 @@ export default function SafetyLegalEducationPage() {
 
   function removeAttendee(id: string) {
     setAttendees((prev) => prev.filter((a) => a.id !== id));
+  }
+
+  // ==================== [교육 내용 관리 저장/추가/삭제 로직] ====================
+  async function persistTemplateRow(params: {
+    template_key: string;
+    edu_type: EduTypeKey;
+    sub_key: string;
+    sub_title?: string;
+    applied_trades?: string;
+    short_tag?: string;
+    is_major?: boolean;
+    sort_order?: number;
+    items: string[];
+  }) {
+    setSavingTemplate(true);
+    const { error } = await supabase.from("safety_edu_templates").upsert(
+      {
+        template_key: params.template_key,
+        edu_type: params.edu_type,
+        sub_key: params.sub_key,
+        sub_title: params.sub_title ?? "",
+        applied_trades: params.applied_trades ?? "",
+        short_tag: params.short_tag ?? "",
+        is_major: params.is_major ?? true,
+        sort_order: params.sort_order ?? 0,
+        items: params.items,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "template_key" }
+    );
+    setSavingTemplate(false);
+
+    if (error) {
+      alert(
+        "교육 내용 저장 실패: " +
+          error.message +
+          "\n(Supabase SQL Editor에서 safety_edu_templates 테이블 생성 SQL을 실행했는지 확인해 주세요.)"
+      );
+      return false;
+    }
+    setNoticeMsg("교육 내용이 저장되어 일지 작성 양식에 즉시 반영되었습니다.");
+    return true;
+  }
+
+  function getManagedBullets(): string[] {
+    if (manageEduType === "특별") {
+      const found = specialWorks.find((s) => s.code === manageSpecialCode);
+      return found ? found.legalContents : [];
+    }
+    if (manageEduType === "월별") {
+      const found = monthlyTopics.find((m) => m.month === manageMonth);
+      return found ? found.points : [];
+    }
+    return baseContentsMap[manageEduType] || [];
+  }
+
+  async function saveManagedBullets(nextBullets: string[]) {
+    if (manageEduType === "특별") {
+      const idx = specialWorks.findIndex((s) => s.code === manageSpecialCode);
+      if (idx === -1) return;
+      const target = { ...specialWorks[idx], legalContents: nextBullets };
+      const nextList = specialWorks.map((s, i) => (i === idx ? target : s));
+      setSpecialWorks(nextList);
+      await persistTemplateRow({
+        template_key: `특별::${target.code}`,
+        edu_type: "특별",
+        sub_key: target.code,
+        sub_title: target.workDesc,
+        applied_trades: target.appliedTrades,
+        short_tag: target.shortTag,
+        is_major: target.isMajor,
+        sort_order: idx + 1,
+        items: nextBullets,
+      });
+    } else if (manageEduType === "월별") {
+      const idx = monthlyTopics.findIndex((m) => m.month === manageMonth);
+      if (idx === -1) return;
+      const target = { ...monthlyTopics[idx], points: nextBullets };
+      const nextList = monthlyTopics.map((m, i) => (i === idx ? target : m));
+      setMonthlyTopics(nextList);
+      await persistTemplateRow({
+        template_key: `월별::${target.month}`,
+        edu_type: "월별",
+        sub_key: String(target.month),
+        sub_title: target.theme,
+        sort_order: target.month,
+        items: nextBullets,
+      });
+    } else {
+      setBaseContentsMap((prev) => ({
+        ...prev,
+        [manageEduType]: nextBullets,
+      }));
+      await persistTemplateRow({
+        template_key: `${manageEduType}::default`,
+        edu_type: manageEduType,
+        sub_key: "default",
+        sub_title: EDU_TYPE_META[manageEduType].title,
+        items: nextBullets,
+      });
+    }
+  }
+
+  async function handleAddBullet() {
+    const trimmed = newBulletText.trim();
+    if (!trimmed) {
+      alert("추가할 교육 내용 항목을 입력해 주세요.");
+      return;
+    }
+    const current = getManagedBullets();
+    await saveManagedBullets([...current, trimmed]);
+    setNewBulletText("");
+  }
+
+  async function handleDeleteBullet(index: number) {
+    const current = getManagedBullets();
+    const next = current.filter((_, idx) => idx !== index);
+    await saveManagedBullets(next);
+    if (editingBulletIdx === index) {
+      setEditingBulletIdx(null);
+      setEditingBulletVal("");
+    }
+  }
+
+  async function handleSaveEditedBullet(index: number) {
+    const trimmed = editingBulletVal.trim();
+    if (!trimmed) {
+      alert("교육 내용을 입력해 주세요.");
+      return;
+    }
+    const current = getManagedBullets();
+    const next = current.map((item, idx) => (idx === index ? trimmed : item));
+    await saveManagedBullets(next);
+    setEditingBulletIdx(null);
+    setEditingBulletVal("");
+  }
+
+  async function handleMoveBullet(index: number, dir: -1 | 1) {
+    const current = getManagedBullets();
+    const targetIdx = index + dir;
+    if (targetIdx < 0 || targetIdx >= current.length) return;
+    const copy = [...current];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(targetIdx, 0, moved);
+    await saveManagedBullets(copy);
+  }
+
+  async function handleAddSpecialWork() {
+    const code = newSpecCode.trim();
+    const workDesc = newSpecWorkDesc.trim();
+    if (!code || !workDesc) {
+      alert("호수(예: 제10호)와 대상 작업명을 입력해 주세요.");
+      return;
+    }
+    if (specialWorks.some((s) => s.code === code)) {
+      alert("이미 등록된 호수입니다. 다른 호수를 입력해 주세요.");
+      return;
+    }
+    const shortTag =
+      newSpecShortTag.trim() || `${code} · ${workDesc.slice(0, 10)}`;
+    const appliedTrades = newSpecTrades.trim();
+    const newItem: SpecialWorkItem = {
+      code,
+      label: workDesc,
+      shortTag,
+      isMajor: true,
+      workDesc,
+      appliedTrades,
+      legalContents: [
+        "작업 순서 및 안전작업방법에 관한 사항",
+        "기계·기구 및 방호장치 사전 점검에 관한 사항",
+        "개인보호구 착용 및 비상시 대피 요령에 관한 사항",
+      ],
+    };
+    const nextList = [...specialWorks, newItem];
+    setSpecialWorks(nextList);
+    setManageSpecialCode(code);
+    setNewSpecCode("");
+    setNewSpecShortTag("");
+    setNewSpecWorkDesc("");
+    setNewSpecTrades("");
+    setShowAddSpecialForm(false);
+
+    await persistTemplateRow({
+      template_key: `특별::${code}`,
+      edu_type: "특별",
+      sub_key: code,
+      sub_title: workDesc,
+      applied_trades: appliedTrades,
+      short_tag: shortTag,
+      is_major: true,
+      sort_order: nextList.length,
+      items: newItem.legalContents,
+    });
+  }
+
+  async function handleDeleteSpecialWork(code: string) {
+    if (specialWorks.length <= 1) {
+      alert("최소 1개 이상의 특별교육 작업 항목이 필요합니다.");
+      return;
+    }
+    if (!window.confirm(`[${code}] 특별교육 작업 항목을 삭제하시겠습니까?`)) {
+      return;
+    }
+    const nextList = specialWorks.filter((s) => s.code !== code);
+    setSpecialWorks(nextList);
+    setManageSpecialCode(nextList[0].code);
+    if (selectedSpecialCode === code) {
+      setSelectedSpecialCode(nextList[0].code);
+    }
+    await supabase
+      .from("safety_edu_templates")
+      .delete()
+      .eq("template_key", `특별::${code}`);
+    setNoticeMsg(`[${code}] 특별교육 항목이 삭제되었습니다.`);
+  }
+
+  async function handleSaveMonthlyThemeTitle(nextTheme: string) {
+    const idx = monthlyTopics.findIndex((m) => m.month === manageMonth);
+    if (idx === -1) return;
+    const target = { ...monthlyTopics[idx], theme: nextTheme };
+    setMonthlyTopics((prev) => prev.map((m, i) => (i === idx ? target : m)));
+    await persistTemplateRow({
+      template_key: `월별::${target.month}`,
+      edu_type: "월별",
+      sub_key: String(target.month),
+      sub_title: nextTheme,
+      sort_order: target.month,
+      items: target.points,
+    });
+  }
+
+  async function handleResetManagedTemplate() {
+    if (
+      !window.confirm(
+        `[${EDU_TYPE_META[manageEduType].title}] 내용을 최초 기본 법정 기준으로 초기화하시겠습니까?`
+      )
+    ) {
+      return;
+    }
+    if (manageEduType === "특별") {
+      const def = DEFAULT_SPECIAL_WORKS.find((s) => s.code === manageSpecialCode);
+      if (def) {
+        await saveManagedBullets([...def.legalContents]);
+      }
+    } else if (manageEduType === "월별") {
+      const def = DEFAULT_MONTHLY_TOPICS.find((m) => m.month === manageMonth);
+      if (def) {
+        const nextList = monthlyTopics.map((m) =>
+          m.month === manageMonth ? { ...def } : m
+        );
+        setMonthlyTopics(nextList);
+        await persistTemplateRow({
+          template_key: `월별::${def.month}`,
+          edu_type: "월별",
+          sub_key: String(def.month),
+          sub_title: def.theme,
+          sort_order: def.month,
+          items: def.points,
+        });
+      }
+    } else {
+      await saveManagedBullets([...EDU_TYPE_META[manageEduType].baseContents]);
+    }
+  }
+
+  // ==================== [교육일지 저장(실시 현황 등록) 및 삭제] ====================
+  async function handleSaveEducationLog(params: {
+    resolvedCompanyName: string;
+    eduType: EduTypeKey;
+    subCode: string;
+    docSubject: string;
+    legalBasis: string;
+    eduSections: EduContentSection[];
+  }) {
+    if (savingEduLog) return;
+    if (!params.resolvedCompanyName.trim()) {
+      alert("협력업체명을 입력해 주세요.");
+      return;
+    }
+    if (!eduDate) {
+      alert("교육 일자를 선택해 주세요.");
+      return;
+    }
+
+    setSavingEduLog(true);
+    const { error } = await supabase.from("safety_edu_logs").insert({
+      partner_name: params.resolvedCompanyName.trim(),
+      edu_date: eduDate,
+      edu_duration: eduDuration.trim(),
+      edu_place: eduPlace.trim(),
+      instructor_name: instructorName.trim(),
+      instructor_role: instructorRole.trim(),
+      edu_type: params.eduType,
+      sub_code: params.subCode,
+      doc_subject: params.docSubject,
+      legal_basis: params.legalBasis,
+      edu_sections: params.eduSections,
+      hide_approval: hideApprovalBox,
+      photo1_url: photo1Url,
+      photo2_url: photo2Url,
+      attendees,
+    });
+    setSavingEduLog(false);
+
+    if (error) {
+      alert(
+        "교육일지 저장 실패: " +
+          error.message +
+          "\n(Supabase SQL Editor에서 safety_edu_logs 테이블 생성 SQL을 실행했는지 확인해 주세요.)"
+      );
+      return;
+    }
+
+    setNoticeMsg(
+      `[${params.resolvedCompanyName}] ${EDU_TYPE_META[params.eduType].title} 일지가 저장되어 '교육 실시 현황'에 반영되었습니다.`
+    );
+    await loadTemplatesAndLogs();
+  }
+
+  async function handleDeleteSavedEduLog(logRow: SafetyEduLogRow) {
+    if (
+      !window.confirm(
+        `[${logRow.edu_date} · ${logRow.partner_name}] ${EDU_TYPE_META[logRow.edu_type].title} 일지를 삭제하시겠습니까?`
+      )
+    ) {
+      return;
+    }
+    const { error } = await supabase
+      .from("safety_edu_logs")
+      .delete()
+      .eq("id", logRow.id);
+    if (error) {
+      alert("삭제 실패: " + error.message);
+      return;
+    }
+    if (viewingSavedLog?.id === logRow.id) {
+      setViewingSavedLog(null);
+    }
+    setNoticeMsg("선택한 교육 실시 일지가 삭제되었습니다.");
+    await loadTemplatesAndLogs();
   }
 
   if (!configured) {
@@ -912,192 +1874,18 @@ export default function SafetyLegalEducationPage() {
 
   const baseFontScale = largeFont ? 1.12 : 1;
 
-  // ==================== [화면 1: 6개 교육 구분 선택 카드 화면] ====================
-  if (!selectedEduType) {
-    return (
-      <div style={{ fontSize: `${baseFontScale}rem` }}>
-        <header
-          style={{
-            background: "#0f172a",
-            color: "#fff",
-            padding: "12px 20px",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 10,
-            borderBottom: "1px solid #1e293b",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <b style={{ fontSize: 16 }}>안전보건 법정·월별 교육일지 작성</b>
-            <span
-              style={{
-                fontSize: 11.5,
-                fontWeight: 700,
-                padding: "2px 9px",
-                borderRadius: 999,
-                background: "#1e3a8a",
-                color: "#93c5fd",
-                border: "1px solid #3b82f6",
-              }}
-            >
-              관리자 구축 모드 ({adminLabel})
-            </span>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Link
-              href="/"
-              className="btn secondary"
-              style={{
-                background: "#1e293b",
-                color: "#e2e8f0",
-                borderColor: "#334155",
-                textDecoration: "none",
-                fontSize: 13,
-              }}
-            >
-              전체 홈
-            </Link>
-            <button
-              type="button"
-              className="btn secondary"
-              style={{
-                background: "#1e293b",
-                color: "#fca5a5",
-                borderColor: "#334155",
-                fontSize: 13,
-              }}
-              onClick={handleLogout}
-            >
-              로그아웃
-            </button>
-          </div>
-        </header>
-
-        <main className="shell" style={{ maxWidth: 920, paddingTop: 32, paddingBottom: 48 }}>
-          <div className="card" style={{ padding: 26 }}>
-            <div style={{ marginBottom: 18 }}>
-              <h1 style={{ margin: "0 0 6px 0", fontSize: 21 }}>
-                교육 구분 선택 (법정 5종 + 월별 안전교육)
-              </h1>
-              <p className="muted" style={{ margin: 0, fontSize: 14 }}>
-                실시하실 교육 종류를 선택하면 해당 법정·월별 교육내용이 자동으로 채워진 교육일지 작성 화면으로 이동합니다.
-              </p>
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-                gap: 14,
-              }}
-            >
-              {EDU_CARDS_ORDER.map((key) => {
-                const meta = EDU_TYPE_META[key];
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => enterEducationEditor(key)}
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      alignItems: "flex-start",
-                      textAlign: "left",
-                      padding: "18px 20px",
-                      borderRadius: 14,
-                      border: "1.5px solid #cbd5e1",
-                      background: "#f8fafc",
-                      cursor: "pointer",
-                      transition: "all 0.15s ease",
-                      gap: 10,
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = "#f59e0b";
-                      e.currentTarget.style.background = "#fffbeb";
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.borderColor = "#cbd5e1";
-                      e.currentTarget.style.background = "#f8fafc";
-                    }}
-                  >
-                    <div
-                      style={{
-                        width: "100%",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: 8,
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: 16.5,
-                          fontWeight: 800,
-                          color: "#0f172a",
-                        }}
-                      >
-                        {meta.title}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 700,
-                          padding: "3px 8px",
-                          borderRadius: 999,
-                          background: "#e2e8f0",
-                          color: "#334155",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {meta.badge}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        fontSize: 13,
-                        color: "#475569",
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      {meta.cardDesc}
-                    </div>
-
-                    <div
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: 700,
-                        color: "#1d4ed8",
-                        marginTop: 2,
-                      }}
-                    >
-                      교육일지 작성하기 →
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  // ==================== [화면 2: 선택된 교육 일지 작성 및 A4 미리보기] ====================
-  const eduType = selectedEduType;
+  // 현재 일지 작성용 파생 데이터 계산
+  const activeEduType: EduTypeKey = selectedEduType || "신규";
   const resolvedCompanyName =
     partnerSelect === "직접입력"
       ? customPartnerName.trim() || "협력업체명 미입력"
       : partnerSelect;
 
-  const currentMeta = EDU_TYPE_META[eduType];
-  const monthlyInfo = MONTHLY_EDU_TOPICS[selectedMonth] || MONTHLY_EDU_TOPICS[12];
+  const currentMeta = EDU_TYPE_META[activeEduType];
+  const currentMonthlyInfo =
+    monthlyTopics.find((m) => m.month === selectedMonth) || monthlyTopics[0];
 
-  const filteredSpecialList = SPECIAL_WORK_ITEMS.filter((item) => {
+  const filteredSpecialList = specialWorks.filter((item) => {
     if (onlyMajorSpecial && !item.isMajor) return false;
     const q = specialSearch.trim().toLowerCase();
     if (!q) return true;
@@ -1110,13 +1898,17 @@ export default function SafetyLegalEducationPage() {
   });
 
   const selectedSpecialItem =
-    SPECIAL_WORK_ITEMS.find((item) => item.code === selectedSpecialCode) ||
-    SPECIAL_WORK_ITEMS[0];
+    specialWorks.find((item) => item.code === selectedSpecialCode) ||
+    specialWorks[0];
 
   const generatedDocSubject =
-    eduType === "특별"
-      ? `특별 안전보건교육 - ${selectedSpecialItem.code} (${selectedSpecialItem.appliedTrades})`
-      : eduType === "MSDS"
+    activeEduType === "특별"
+      ? `특별 안전보건교육 - ${selectedSpecialItem.code}${
+          selectedSpecialItem.appliedTrades
+            ? ` (${selectedSpecialItem.appliedTrades})`
+            : ""
+        }`
+      : activeEduType === "MSDS"
       ? `MSDS 물질안전보건자료 교육 (${
           selectedMsdsNames.length > 0
             ? `${selectedMsdsNames[0]}${
@@ -1126,8 +1918,8 @@ export default function SafetyLegalEducationPage() {
               }`
             : "취급 유해·위험물질"
         })`
-      : eduType === "월별"
-      ? `${selectedMonth}월 정기 안전보건교육 (${monthlyInfo.theme.replace(
+      : activeEduType === "월별"
+      ? `${selectedMonth}월 정기 안전보건교육 (${currentMonthlyInfo.theme.replace(
           `${selectedMonth}월 중점 테마: `,
           ""
         )})`
@@ -1142,12 +1934,84 @@ export default function SafetyLegalEducationPage() {
     return "";
   })();
 
-  const attachedPhotoCount = (photo1Url ? 1 : 0) + (photo2Url ? 1 : 0);
+  const builtEduSections: EduContentSection[] = (() => {
+    const sections: EduContentSection[] = [];
+
+    if (activeEduType === "특별") {
+      sections.push({
+        heading: `[특별 안전보건교육 — 별표 5 ${selectedSpecialItem.code} 개별 교육내용]`,
+        subHeading: `■ 대상 작업: ${selectedSpecialItem.workDesc}`,
+        bullets: selectedSpecialItem.legalContents,
+      });
+      if ((baseContentsMap["특별"] || []).length > 0) {
+        sections.push({
+          heading: "[특별 안전보건교육 공통 준수사항]",
+          bullets: baseContentsMap["특별"],
+        });
+      }
+    } else if (activeEduType === "월별") {
+      sections.push({
+        heading: `[${currentMonthlyInfo.theme}]`,
+        bullets: currentMonthlyInfo.points,
+      });
+      if ((baseContentsMap["월별"] || []).length > 0) {
+        sections.push({
+          heading: "[월별 정기 안전보건교육 공통 필수사항]",
+          bullets: baseContentsMap["월별"],
+        });
+      }
+    } else {
+      sections.push({
+        heading: `[${currentMeta.title} — 필수 교육내용]`,
+        bullets: baseContentsMap[activeEduType] || [],
+      });
+    }
+
+    if (activeEduType === "MSDS" && selectedMsdsNames.length > 0) {
+      sections.push({
+        heading: "[교육 대상 유해·위험물질(MSDS) 목록]",
+        bullets: [
+          `대상 물질: ${selectedMsdsNames.join(", ")}`,
+          "취급 기준: 경고표지 그림문자 숙지, 화기·스파크 엄금, 불침투성 보호장갑·보안경·방독(방진)마스크 착용 철저",
+        ],
+      });
+    }
+
+    if (extraEduNote.trim()) {
+      sections.push({
+        heading: "[추가 전달사항 / 특이사항]",
+        bullets: [extraEduNote.trim()],
+      });
+    }
+
+    return sections;
+  })();
+
+  // 교육 실시 현황 필터링 및 협력업체×교육종류 매트릭스 계산
+  const filteredStatusLogs = savedEduLogs.filter((lg) => {
+    if (statusFilterPartner && lg.partner_name !== statusFilterPartner) return false;
+    if (statusFilterType && lg.edu_type !== statusFilterType) return false;
+    if (statusStartDate && (lg.edu_date || "") < statusStartDate) return false;
+    if (statusEndDate && (lg.edu_date || "") > statusEndDate) return false;
+    return true;
+  });
+
+  const statusPartnerList = (() => {
+    const set = new Set<string>(DEFAULT_PARTNERS);
+    for (const lg of savedEduLogs) {
+      if (lg.partner_name) set.add(lg.partner_name);
+    }
+    return Array.from(set);
+  })();
+
   const signingAttendee =
     attendees.find((a) => a.id === signingAttendeeId) || null;
 
   return (
-    <div style={{ fontSize: `${baseFontScale}rem` }}>
+    <div
+      className={viewingSavedLog ? "has-saved-modal" : ""}
+      style={{ fontSize: `${baseFontScale}rem` }}
+    >
       <style>{`
         @media print {
           @page {
@@ -1161,6 +2025,23 @@ export default function SafetyLegalEducationPage() {
           }
           .no-print {
             display: none !important;
+          }
+          .has-saved-modal .main-edu-view {
+            display: none !important;
+          }
+          .saved-log-modal-backdrop {
+            position: static !important;
+            background: transparent !important;
+            padding: 0 !important;
+            overflow: visible !important;
+          }
+          .saved-log-modal-box {
+            box-shadow: none !important;
+            border: none !important;
+            max-width: 100% !important;
+            width: 100% !important;
+            padding: 0 !important;
+            margin: 0 !important;
           }
           .edu-workspace {
             display: block !important;
@@ -1179,1221 +2060,1890 @@ export default function SafetyLegalEducationPage() {
         }
       `}</style>
 
-      {/* 상단 시스템 바 */}
-      <header
-        className="no-print"
-        style={{
-          background: "#0f172a",
-          color: "#fff",
-          padding: "12px 20px",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 10,
-          borderBottom: "1px solid #1e293b",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn secondary"
-            style={{
-              background: "#1e293b",
-              color: "#f8fafc",
-              borderColor: "#475569",
-              fontWeight: 700,
-              fontSize: 13,
-            }}
-            onClick={() => setSelectedEduType(null)}
-          >
-            ← 교육 구분 다시 선택 (6종)
-          </button>
-          <b style={{ fontSize: 16 }}>{currentMeta.title} 일지 작성</b>
-          <span
-            style={{
-              fontSize: 11.5,
-              fontWeight: 700,
-              padding: "2px 9px",
-              borderRadius: 999,
-              background: "#1e3a8a",
-              color: "#93c5fd",
-              border: "1px solid #3b82f6",
-            }}
-          >
-            관리자 구축 모드 ({adminLabel})
-          </span>
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className="btn secondary"
-            style={{
-              background: largeFont ? "#f59e0b" : "#1e293b",
-              color: largeFont ? "#0f172a" : "#e2e8f0",
-              borderColor: largeFont ? "#f59e0b" : "#334155",
-              fontWeight: 700,
-              fontSize: 13,
-            }}
-            onClick={() => setLargeFont((v) => !v)}
-          >
-            🔍 큰 글씨 {largeFont ? "ON" : "OFF"}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            style={{
-              background: "#0284c7",
-              borderColor: "#0284c7",
-              fontWeight: 700,
-              fontSize: 13.5,
-            }}
-            onClick={() => window.print()}
-          >
-            🖨️ A4 인쇄 / PDF 저장
-          </button>
-          <Link
-            href="/"
-            className="btn secondary"
-            style={{
-              background: "#1e293b",
-              color: "#e2e8f0",
-              borderColor: "#334155",
-              textDecoration: "none",
-              fontSize: 13,
-            }}
-          >
-            전체 홈
-          </Link>
-        </div>
-      </header>
-
-      {/* 메인 2단 작업 영역 */}
-      <div
-        className="edu-workspace"
-        style={{
-          maxWidth: 1520,
-          margin: "0 auto",
-          padding: "18px 16px 40px",
-          display: "grid",
-          gridTemplateColumns: "minmax(360px, 530px) minmax(420px, 1fr)",
-          gap: 18,
-          alignItems: "start",
-        }}
-      >
-        {/* ==================== 좌측: 교육 설정 입력 패널 ==================== */}
-        <div className="no-print" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {/* 1. 협력업체 및 교육 기본정보 */}
-          <div className="card" style={{ margin: 0 }}>
-            <h2 style={{ margin: "0 0 12px 0", fontSize: 16 }}>
-              1. 협력업체 및 교육 기본정보
-            </h2>
-
-            <div className="formgrid">
-              <div className="field">
-                <label>협력업체 선택</label>
-                <select
-                  className="input"
-                  value={partnerSelect}
-                  onChange={(e) => {
-                    setPartnerSelect(e.target.value);
-                    if (e.target.value !== "직접입력") {
-                      setCustomPartnerName("");
-                    }
-                  }}
-                >
-                  {PARTNER_COMPANIES.map((company) => (
-                    <option key={company} value={company}>
-                      {company}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="field">
-                <label>교육 일자</label>
-                <input
-                  type="date"
-                  className="input"
-                  value={eduDate}
-                  onChange={(e) => {
-                    const nextDate = e.target.value;
-                    setEduDate(nextDate);
-                    const m = Number((nextDate || "").split("-")[1]);
-                    if (m >= 1 && m <= 12) {
-                      setSelectedMonth(m);
-                    }
-                  }}
-                />
-              </div>
-            </div>
-
-            {partnerSelect === "직접입력" && (
-              <div className="field" style={{ marginTop: 8 }}>
-                <label>협력업체명 직접 입력</label>
-                <input
-                  className="input"
-                  placeholder="협력업체명을 입력해 주세요"
-                  value={customPartnerName}
-                  onChange={(e) => setCustomPartnerName(e.target.value)}
-                />
-              </div>
-            )}
-
-            <div className="formgrid" style={{ marginTop: 8 }}>
-              <div className="field">
-                <label>교육 시간</label>
-                <input
-                  className="input"
-                  value={eduDuration}
-                  onChange={(e) => setEduDuration(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label>교육 장소</label>
-                <input
-                  className="input"
-                  placeholder="교육 장소 입력"
-                  value={eduPlace}
-                  onChange={(e) => setEduPlace(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="formgrid" style={{ marginTop: 8 }}>
-              <div className="field">
-                <label>교육 강사</label>
-                <input
-                  className="input"
-                  placeholder="교육 강사 성명 입력"
-                  value={instructorName}
-                  onChange={(e) => setInstructorName(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
-                <label>강사 직책</label>
-                <input
-                  className="input"
-                  placeholder="강사 직책 입력"
-                  value={instructorRole}
-                  onChange={(e) => setInstructorRole(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div
+      {/* ==================== 메인 화면 영역 ==================== */}
+      <div className="main-edu-view">
+        {/* 상단 네비게이션 및 대시보드 탭 바 */}
+        <header
+          className="no-print"
+          style={{
+            background: "#0f172a",
+            color: "#fff",
+            padding: "12px 20px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10,
+            borderBottom: "1px solid #1e293b",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <b style={{ fontSize: 16 }}>안전보건 법정·월별 교육 통합 시스템</b>
+            <span
               style={{
-                marginTop: 12,
-                paddingTop: 10,
-                borderTop: "1px solid #e2e8f0",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
+                fontSize: 11.5,
+                fontWeight: 700,
+                padding: "2px 9px",
+                borderRadius: 999,
+                background: "#1e3a8a",
+                color: "#93c5fd",
+                border: "1px solid #3b82f6",
               }}
             >
-              <label
+              관리자 모드 ({adminLabel})
+            </span>
+
+            {/* 3대 핵심 메뉴 탭 */}
+            <div
+              style={{
+                display: "inline-flex",
+                background: "#1e293b",
+                padding: 3,
+                borderRadius: 10,
+                gap: 4,
+                marginLeft: 4,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("write");
+                  setNoticeMsg("");
+                }}
                 style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 7,
-                  fontSize: 13.5,
-                  fontWeight: 700,
-                  color: "#334155",
+                  padding: "6px 13px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: activeTab === "write" ? "#f59e0b" : "transparent",
+                  color: activeTab === "write" ? "#0f172a" : "#e2e8f0",
+                  fontWeight: 800,
+                  fontSize: 13,
                   cursor: "pointer",
                 }}
               >
-                <input
-                  type="checkbox"
-                  checked={hideApprovalBox}
-                  onChange={(e) => setHideApprovalBox(e.target.checked)}
-                />
-                일지 우측 상단 결재란(담당 · 검토 · 확인) 없애기
-              </label>
+                📝 교육일지 작성
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("status");
+                  setNoticeMsg("");
+                }}
+                style={{
+                  padding: "6px 13px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: activeTab === "status" ? "#38bdf8" : "transparent",
+                  color: activeTab === "status" ? "#0f172a" : "#e2e8f0",
+                  fontWeight: 800,
+                  fontSize: 13,
+                  cursor: "pointer",
+                }}
+              >
+                📊 교육 실시 현황 ({savedEduLogs.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("manage");
+                  setNoticeMsg("");
+                }}
+                style={{
+                  padding: "6px 13px",
+                  borderRadius: 8,
+                  border: "none",
+                  background: activeTab === "manage" ? "#34d399" : "transparent",
+                  color: activeTab === "manage" ? "#0f172a" : "#e2e8f0",
+                  fontWeight: 800,
+                  fontSize: 13,
+                  cursor: "pointer",
+                }}
+              >
+                ⚙️ 교육 내용 관리
+              </button>
             </div>
           </div>
 
-          {/* 2. 교육 구분 및 세부 교육내용 선택 */}
-          <div className="card" style={{ margin: 0 }}>
-            <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
-              2. 교육 구분 및 세부 내용 ({currentMeta.title})
-            </h2>
-
-            <div
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn secondary"
               style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: 6,
-                marginBottom: 12,
-              }}
-            >
-              {EDU_CARDS_ORDER.map((key) => {
-                const isSelected = eduType === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => enterEducationEditor(key)}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      padding: "9px 12px",
-                      borderRadius: 9,
-                      border: isSelected
-                        ? "2px solid #f59e0b"
-                        : "1px solid #cbd5e1",
-                      background: isSelected ? "#fffbeb" : "#f8fafc",
-                      color: "#0f172a",
-                      fontWeight: 700,
-                      fontSize: 13,
-                      cursor: "pointer",
-                      textAlign: "left",
-                    }}
-                  >
-                    <span>{EDU_TYPE_META[key].title}</span>
-                    {isSelected && (
-                      <span style={{ color: "#d97706", fontSize: 15 }}>✔</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              style={{
-                background: "#f1f5f9",
-                border: "1px solid #cbd5e1",
-                borderRadius: 10,
-                padding: "10px 12px",
+                background: largeFont ? "#f59e0b" : "#1e293b",
+                color: largeFont ? "#0f172a" : "#e2e8f0",
+                borderColor: largeFont ? "#f59e0b" : "#334155",
+                fontWeight: 700,
                 fontSize: 12.5,
-                lineHeight: 1.5,
-                color: "#334155",
+              }}
+              onClick={() => setLargeFont((v) => !v)}
+            >
+              🔍 큰 글씨 {largeFont ? "ON" : "OFF"}
+            </button>
+            <Link
+              href="/"
+              className="btn secondary"
+              style={{
+                background: "#1e293b",
+                color: "#e2e8f0",
+                borderColor: "#334155",
+                textDecoration: "none",
+                fontSize: 12.5,
               }}
             >
-              <div>
-                ℹ️ <b>{currentMeta.legalBasis}</b>
-              </div>
-              <div style={{ color: "#0f172a", fontWeight: 700, marginTop: 2 }}>
-                · 권장시간: {currentMeta.recommendedHours}
-              </div>
-            </div>
-
-            {/* 2-A. 특별 안전보건교육 선택 시 대상 작업 선택 UI */}
-            {eduType === "특별" && (
-              <div
-                style={{
-                  marginTop: 12,
-                  background: "#fffbeb",
-                  border: "1.5px solid #fcd34d",
-                  borderRadius: 12,
-                  padding: 12,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                    flexWrap: "wrap",
-                    marginBottom: 6,
-                  }}
-                >
-                  <div>
-                    <b style={{ fontSize: 14, color: "#0f172a" }}>
-                      특별교육 대상 작업 선택 (시행규칙 별표 5)
-                    </b>
-                    <div style={{ fontSize: 12, color: "#64748b" }}>
-                      작업을 선택하면 법정 개별 교육내용이 일지에 자동 반영됩니다.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    style={{
-                      padding: "4px 9px",
-                      fontSize: 12,
-                      background: onlyMajorSpecial ? "#fef3c7" : "#fff",
-                      borderColor: "#f59e0b",
-                      fontWeight: 700,
-                    }}
-                    onClick={() => setOnlyMajorSpecial((v) => !v)}
-                  >
-                    {onlyMajorSpecial ? "전체 항목 보기" : "주요 공종만 필터"}
-                  </button>
-                </div>
-
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0 10px" }}>
-                  {SPECIAL_WORK_ITEMS.filter((i) => i.isMajor).map((item) => {
-                    const active = item.code === selectedSpecialCode;
-                    return (
-                      <button
-                        key={item.code}
-                        type="button"
-                        onClick={() => setSelectedSpecialCode(item.code)}
-                        style={{
-                          padding: "5px 10px",
-                          borderRadius: 999,
-                          border: active
-                            ? "1.5px solid #d97706"
-                            : "1px solid #cbd5e1",
-                          background: active ? "#fef3c7" : "#fff",
-                          color: active ? "#92400e" : "#334155",
-                          fontWeight: 700,
-                          fontSize: 12,
-                          cursor: "pointer",
-                        }}
-                      >
-                        {item.shortTag}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <input
-                  className="input"
-                  style={{ background: "#fff", marginBottom: 8, fontSize: 13 }}
-                  placeholder="🔍 호수 또는 작업명 검색 (예: 14, 크레인, 화기, 용접, 밀폐, 중량물)"
-                  value={specialSearch}
-                  onChange={(e) => setSpecialSearch(e.target.value)}
-                />
-
-                <select
-                  className="input"
-                  style={{
-                    background: "#fff",
-                    borderColor: "#f59e0b",
-                    fontWeight: 700,
-                    fontSize: 13,
-                  }}
-                  value={selectedSpecialCode}
-                  onChange={(e) => setSelectedSpecialCode(e.target.value)}
-                >
-                  {filteredSpecialList.map((item) => (
-                    <option key={item.code} value={item.code}>
-                      [{item.code}] {item.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* 2-B. MSDS 교육 선택 시 옥외저장소 취급 유해·위험물질 자동 연동 */}
-            {eduType === "MSDS" && (
-              <div
-                style={{
-                  marginTop: 12,
-                  background: "#eff6ff",
-                  border: "1px solid #93c5fd",
-                  borderRadius: 10,
-                  padding: 12,
-                }}
-              >
-                <b style={{ fontSize: 13.5, color: "#1e3a8a" }}>
-                  🧪 교육 대상 화학물질(MSDS) 선택
-                </b>
-                <div className="muted" style={{ fontSize: 12, margin: "3px 0 8px" }}>
-                  선택한 제품의 유별·취급주의 사항이 교육일지 본문에 자동 기입됩니다.
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {(hazmatProducts.length > 0
-                    ? hazmatProducts.map((p) => ({
-                        name: p.product_name,
-                        hazard: p.hazard_class,
-                      }))
-                    : [
-                        { name: "동원켐 페인트 (DWC-131)", hazard: "제2석유류" },
-                        { name: "BW RUSTOP P-325S", hazard: "제2석유류" },
-                        { name: "TECTYL HP 380HF", hazard: "제3석유류" },
-                        { name: "BW RUSTOP P-380", hazard: "제3석유류" },
-                        { name: "OLEX ROLL OIL", hazard: "기타(비위험물)" },
-                      ]
-                  ).map((item) => {
-                    const checked = selectedMsdsNames.includes(item.name);
-                    return (
-                      <label
-                        key={item.name}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                          padding: "5px 10px",
-                          borderRadius: 8,
-                          background: checked ? "#dbeafe" : "#fff",
-                          border: checked
-                            ? "1.5px solid #2563eb"
-                            : "1px solid #cbd5e1",
-                          fontSize: 12.5,
-                          fontWeight: checked ? 700 : 500,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setSelectedMsdsNames((prev) =>
-                              prev.includes(item.name)
-                                ? prev.filter((x) => x !== item.name)
-                                : [...prev, item.name]
-                            )
-                          }
-                        />
-                        <span>{item.name}</span>
-                        <span style={{ fontSize: 11, color: "#1d4ed8" }}>
-                          ({item.hazard})
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* 2-C. 월별 안전보건교육 선택 시 대상 월 선택 */}
-            {eduType === "월별" && (
-              <div
-                style={{
-                  marginTop: 12,
-                  background: "#f0fdf4",
-                  border: "1px solid #86efac",
-                  borderRadius: 10,
-                  padding: 12,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                    marginBottom: 6,
-                  }}
-                >
-                  <b style={{ fontSize: 13.5, color: "#14532d" }}>
-                    📅 월별 안전보건교육 테마 선택
-                  </b>
-                  <select
-                    className="input"
-                    style={{ width: 110, padding: "4px 8px", fontSize: 13, fontWeight: 700 }}
-                    value={selectedMonth}
-                    onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                  >
-                    {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                      <option key={m} value={m}>
-                        {m}월 교육
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div style={{ fontSize: 12.5, color: "#15803d", fontWeight: 700 }}>
-                  {monthlyInfo.theme}
-                </div>
-              </div>
-            )}
-
-            <div className="field" style={{ marginTop: 12 }}>
-              <label>추가 교육내용 / 특이사항 메모 (선택)</label>
-              <input
-                className="input"
-                placeholder="추가로 기재할 현장 전달사항이 있으면 입력해 주세요"
-                value={extraEduNote}
-                onChange={(e) => setExtraEduNote(e.target.value)}
-              />
-            </div>
+              전체 홈
+            </Link>
+            <button
+              type="button"
+              className="btn secondary"
+              style={{
+                background: "#1e293b",
+                color: "#fca5a5",
+                borderColor: "#334155",
+                fontSize: 12.5,
+              }}
+              onClick={handleLogout}
+            >
+              로그아웃
+            </button>
           </div>
+        </header>
 
-          {/* 3. 현장 교육 실시 사진 첨부 (2매) */}
-          <div className="card" style={{ margin: 0 }}>
-            <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
-              3. 현장 안전보건교육 실시 사진 첨부 (2매)
-            </h2>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              {([1, 2] as const).map((slot) => {
-                const currentUrl = slot === 1 ? photo1Url : photo2Url;
-                return (
-                  <div
-                    key={slot}
-                    style={{
-                      border: "1px solid #cbd5e1",
-                      borderRadius: 10,
-                      padding: 10,
-                      background: "#f8fafc",
-                    }}
-                  >
-                    <div
+        {noticeMsg && (
+          <div
+            className="no-print"
+            style={{
+              maxWidth: 1480,
+              margin: "12px auto 0",
+              padding: "10px 16px",
+              borderRadius: 10,
+              background: "#f0fdf4",
+              border: "1px solid #86efac",
+              color: "#15803d",
+              fontWeight: 700,
+              fontSize: 13.5,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <span>✅ {noticeMsg}</span>
+            <button
+              type="button"
+              onClick={() => setNoticeMsg("")}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#15803d",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* ==================== 탭 1: 교육일지 작성 ==================== */}
+        {activeTab === "write" && !selectedEduType && (
+          <main className="shell" style={{ maxWidth: 940, paddingTop: 28, paddingBottom: 48 }}>
+            <div className="card" style={{ padding: 26 }}>
+              <div style={{ marginBottom: 18 }}>
+                <h1 style={{ margin: "0 0 6px 0", fontSize: 21 }}>
+                  교육 구분 선택 (법정 5종 + 월별 안전교육)
+                </h1>
+                <p className="muted" style={{ margin: 0, fontSize: 14 }}>
+                  실시하실 교육 종류를 선택하면 해당 법정·월별 교육내용이 자동으로 채워진 교육일지 작성 화면으로 이동합니다.
+                </p>
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                  gap: 14,
+                }}
+              >
+                {EDU_CARDS_ORDER.map((key) => {
+                  const meta = EDU_TYPE_META[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => enterEducationEditor(key)}
                       style={{
                         display: "flex",
+                        flexDirection: "column",
                         justifyContent: "space-between",
-                        alignItems: "center",
-                        marginBottom: 6,
+                        alignItems: "flex-start",
+                        textAlign: "left",
+                        padding: "18px 20px",
+                        borderRadius: 14,
+                        border: "1.5px solid #cbd5e1",
+                        background: "#f8fafc",
+                        cursor: "pointer",
+                        transition: "all 0.15s ease",
+                        gap: 10,
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.borderColor = "#f59e0b";
+                        e.currentTarget.style.background = "#fffbeb";
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.borderColor = "#cbd5e1";
+                        e.currentTarget.style.background = "#f8fafc";
                       }}
                     >
-                      <b style={{ fontSize: 13 }}>교육 사진 #{slot}</b>
-                      {currentUrl && (
-                        <button
-                          type="button"
-                          className="btn secondary"
-                          style={{ padding: "2px 7px", fontSize: 11.5, color: "#dc2626" }}
-                          onClick={() =>
-                            slot === 1 ? setPhoto1Url("") : setPhoto2Url("")
-                          }
-                        >
-                          삭제
-                        </button>
-                      )}
-                    </div>
-
-                    {currentUrl ? (
-                      <img
-                        src={currentUrl}
-                        alt={`교육 실시 사진 ${slot}`}
-                        style={{
-                          width: "100%",
-                          height: 110,
-                          objectFit: "cover",
-                          borderRadius: 6,
-                          border: "1px solid #cbd5e1",
-                          marginBottom: 6,
-                        }}
-                      />
-                    ) : (
                       <div
                         style={{
-                          height: 110,
-                          border: "1px dashed #94a3b8",
-                          borderRadius: 6,
+                          width: "100%",
                           display: "flex",
+                          justifyContent: "space-between",
                           alignItems: "center",
-                          justifyContent: "center",
-                          color: "#64748b",
-                          fontSize: 12,
-                          marginBottom: 6,
-                          background: "#fff",
+                          gap: 8,
                         }}
                       >
-                        📷 촬영 또는 사진 선택
+                        <span
+                          style={{
+                            fontSize: 16.5,
+                            fontWeight: 800,
+                            color: "#0f172a",
+                          }}
+                        >
+                          {meta.title}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            padding: "3px 8px",
+                            borderRadius: 999,
+                            background: "#e2e8f0",
+                            color: "#334155",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {meta.badge}
+                        </span>
                       </div>
-                    )}
 
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={(e) => handlePhotoUpload(slot, e)}
-                      style={{ width: "100%", fontSize: 12 }}
-                    />
-                  </div>
-                );
-              })}
+                      <div
+                        style={{
+                          fontSize: 13,
+                          color: "#475569",
+                          lineHeight: 1.5,
+                        }}
+                      >
+                        {meta.cardDesc}
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          color: "#1d4ed8",
+                          marginTop: 2,
+                        }}
+                      >
+                        교육일지 작성하기 →
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          </main>
+        )}
 
-          {/* 4. 교육 참석 근로자 명단 및 전자서명 */}
-          <div className="card" style={{ margin: 0 }}>
+        {activeTab === "write" && selectedEduType && (
+          <>
+            {/* 작성 서브 액션 바 */}
             <div
+              className="no-print"
               style={{
+                maxWidth: 1520,
+                margin: "14px auto 0",
+                padding: "0 16px",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                marginBottom: 8,
-              }}
-            >
-              <h2 style={{ margin: 0, fontSize: 16 }}>
-                4. 교육 참석 근로자 명단 ({attendees.length}명)
-              </h2>
-              <span className="muted" style={{ fontSize: 12 }}>
-                성명 추가 후 [서명하기] 클릭
-              </span>
-            </div>
-
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr auto",
+                flexWrap: "wrap",
                 gap: 8,
-                marginBottom: 10,
               }}
             >
-              <input
-                className="input"
-                placeholder="참석 근로자 성명 입력"
-                value={newAttName}
-                onChange={(e) => setNewAttName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addAttendee();
-                  }
-                }}
-              />
               <button
                 type="button"
-                className="btn"
-                style={{ padding: "0 16px" }}
-                onClick={addAttendee}
+                className="btn secondary"
+                style={{ fontWeight: 700, fontSize: 13 }}
+                onClick={() => setSelectedEduType(null)}
               >
-                + 추가
+                ← 교육 구분 다시 선택 (6종)
               </button>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    background: "#15803d",
+                    borderColor: "#15803d",
+                    fontWeight: 700,
+                    fontSize: 13.5,
+                  }}
+                  disabled={savingEduLog}
+                  onClick={() =>
+                    handleSaveEducationLog({
+                      resolvedCompanyName,
+                      eduType: activeEduType,
+                      subCode:
+                        activeEduType === "특별"
+                          ? selectedSpecialItem.code
+                          : activeEduType === "월별"
+                          ? `${selectedMonth}월`
+                          : "",
+                      docSubject: generatedDocSubject,
+                      legalBasis: currentMeta.legalBasis,
+                      eduSections: builtEduSections,
+                    })
+                  }
+                >
+                  {savingEduLog
+                    ? "저장 중..."
+                    : "💾 교육일지 저장 (실시 현황 등록)"}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    background: "#0284c7",
+                    borderColor: "#0284c7",
+                    fontWeight: 700,
+                    fontSize: 13.5,
+                  }}
+                  onClick={() => window.print()}
+                >
+                  🖨️ A4 인쇄 / PDF 저장
+                </button>
+              </div>
             </div>
 
-            {attendees.length === 0 ? (
-              <div
-                style={{
-                  padding: "14px 12px",
-                  borderRadius: 8,
-                  border: "1px dashed #cbd5e1",
-                  background: "#f8fafc",
-                  color: "#64748b",
-                  fontSize: 13,
-                  textAlign: "center",
-                }}
-              >
-                등록된 참석자가 없습니다. 위 입력칸에 성명을 입력해 추가해 주세요.
-              </div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {attendees.map((att, idx) => (
+            {/* 좌측 입력 + 우측 A4 미리보기 */}
+            <div
+              className="edu-workspace"
+              style={{
+                maxWidth: 1520,
+                margin: "0 auto",
+                padding: "14px 16px 40px",
+                display: "grid",
+                gridTemplateColumns: "minmax(360px, 530px) minmax(420px, 1fr)",
+                gap: 18,
+                alignItems: "start",
+              }}
+            >
+              {/* 좌측 입력 패널 */}
+              <div className="no-print" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div className="card" style={{ margin: 0 }}>
+                  <h2 style={{ margin: "0 0 12px 0", fontSize: 16 }}>
+                    1. 협력업체 및 교육 기본정보
+                  </h2>
+
+                  <div className="formgrid">
+                    <div className="field">
+                      <label>협력업체 선택</label>
+                      <select
+                        className="input"
+                        value={partnerSelect}
+                        onChange={(e) => {
+                          setPartnerSelect(e.target.value);
+                          if (e.target.value !== "직접입력") {
+                            setCustomPartnerName("");
+                          }
+                        }}
+                      >
+                        {PARTNER_SELECT_OPTIONS.map((company) => (
+                          <option key={company} value={company}>
+                            {company}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label>교육 일자</label>
+                      <input
+                        type="date"
+                        className="input"
+                        value={eduDate}
+                        onChange={(e) => {
+                          const nextDate = e.target.value;
+                          setEduDate(nextDate);
+                          const m = Number((nextDate || "").split("-")[1]);
+                          if (m >= 1 && m <= 12) {
+                            setSelectedMonth(m);
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {partnerSelect === "직접입력" && (
+                    <div className="field" style={{ marginTop: 8 }}>
+                      <label>협력업체명 직접 입력</label>
+                      <input
+                        className="input"
+                        placeholder="협력업체명을 입력해 주세요"
+                        value={customPartnerName}
+                        onChange={(e) => setCustomPartnerName(e.target.value)}
+                      />
+                    </div>
+                  )}
+
+                  <div className="formgrid" style={{ marginTop: 8 }}>
+                    <div className="field">
+                      <label>교육 시간</label>
+                      <input
+                        className="input"
+                        value={eduDuration}
+                        onChange={(e) => setEduDuration(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="field">
+                      <label>교육 장소</label>
+                      <input
+                        className="input"
+                        placeholder="교육 장소 입력"
+                        value={eduPlace}
+                        onChange={(e) => setEduPlace(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="formgrid" style={{ marginTop: 8 }}>
+                    <div className="field">
+                      <label>교육 강사</label>
+                      <input
+                        className="input"
+                        placeholder="교육 강사 성명 입력"
+                        value={instructorName}
+                        onChange={(e) => setInstructorName(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="field">
+                      <label>강사 직책</label>
+                      <input
+                        className="input"
+                        placeholder="강사 직책 입력"
+                        value={instructorRole}
+                        onChange={(e) => setInstructorRole(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
                   <div
-                    key={att.id}
+                    style={{
+                      marginTop: 12,
+                      paddingTop: 10,
+                      borderTop: "1px solid #e2e8f0",
+                    }}
+                  >
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 7,
+                        fontSize: 13.5,
+                        fontWeight: 700,
+                        color: "#334155",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={hideApprovalBox}
+                        onChange={(e) => setHideApprovalBox(e.target.checked)}
+                      />
+                      일지 우측 상단 결재란(담당 · 검토 · 확인) 없애기
+                    </label>
+                  </div>
+                </div>
+
+                <div className="card" style={{ margin: 0 }}>
+                  <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
+                    2. 교육 구분 및 세부 내용 ({currentMeta.title})
+                  </h2>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: 6,
+                      marginBottom: 12,
+                    }}
+                  >
+                    {EDU_CARDS_ORDER.map((key) => {
+                      const isSelected = activeEduType === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => enterEducationEditor(key)}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "9px 12px",
+                            borderRadius: 9,
+                            border: isSelected
+                              ? "2px solid #f59e0b"
+                              : "1px solid #cbd5e1",
+                            background: isSelected ? "#fffbeb" : "#f8fafc",
+                            color: "#0f172a",
+                            fontWeight: 700,
+                            fontSize: 13,
+                            cursor: "pointer",
+                            textAlign: "left",
+                          }}
+                        >
+                          <span>{EDU_TYPE_META[key].title}</span>
+                          {isSelected && (
+                            <span style={{ color: "#d97706", fontSize: 15 }}>✔</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    style={{
+                      background: "#f1f5f9",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: 10,
+                      padding: "10px 12px",
+                      fontSize: 12.5,
+                      lineHeight: 1.5,
+                      color: "#334155",
+                    }}
+                  >
+                    <div>
+                      ℹ️ <b>{currentMeta.legalBasis}</b>
+                    </div>
+                    <div style={{ color: "#0f172a", fontWeight: 700, marginTop: 2 }}>
+                      · 권장시간: {currentMeta.recommendedHours}
+                    </div>
+                  </div>
+
+                  {activeEduType === "특별" && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        background: "#fffbeb",
+                        border: "1.5px solid #fcd34d",
+                        borderRadius: 12,
+                        padding: 12,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
+                          flexWrap: "wrap",
+                          marginBottom: 6,
+                        }}
+                      >
+                        <b style={{ fontSize: 14, color: "#0f172a" }}>
+                          특별교육 대상 작업 선택 (시행규칙 별표 5)
+                        </b>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          style={{
+                            padding: "4px 9px",
+                            fontSize: 12,
+                            background: onlyMajorSpecial ? "#fef3c7" : "#fff",
+                            borderColor: "#f59e0b",
+                            fontWeight: 700,
+                          }}
+                          onClick={() => setOnlyMajorSpecial((v) => !v)}
+                        >
+                          {onlyMajorSpecial ? "전체 항목 보기" : "주요 공종만 필터"}
+                        </button>
+                      </div>
+
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0 10px" }}>
+                        {specialWorks
+                          .filter((i) => i.isMajor)
+                          .map((item) => {
+                            const active = item.code === selectedSpecialCode;
+                            return (
+                              <button
+                                key={item.code}
+                                type="button"
+                                onClick={() => setSelectedSpecialCode(item.code)}
+                                style={{
+                                  padding: "5px 10px",
+                                  borderRadius: 999,
+                                  border: active
+                                    ? "1.5px solid #d97706"
+                                    : "1px solid #cbd5e1",
+                                  background: active ? "#fef3c7" : "#fff",
+                                  color: active ? "#92400e" : "#334155",
+                                  fontWeight: 700,
+                                  fontSize: 12,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {item.shortTag}
+                              </button>
+                            );
+                          })}
+                      </div>
+
+                      <input
+                        className="input"
+                        style={{ background: "#fff", marginBottom: 8, fontSize: 13 }}
+                        placeholder="🔍 호수 또는 작업명 검색 (예: 14, 크레인, 화기, 용접, 밀폐)"
+                        value={specialSearch}
+                        onChange={(e) => setSpecialSearch(e.target.value)}
+                      />
+
+                      <select
+                        className="input"
+                        style={{
+                          background: "#fff",
+                          borderColor: "#f59e0b",
+                          fontWeight: 700,
+                          fontSize: 13,
+                        }}
+                        value={selectedSpecialCode}
+                        onChange={(e) => setSelectedSpecialCode(e.target.value)}
+                      >
+                        {filteredSpecialList.map((item) => (
+                          <option key={item.code} value={item.code}>
+                            [{item.code}] {item.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {activeEduType === "MSDS" && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        background: "#eff6ff",
+                        border: "1px solid #93c5fd",
+                        borderRadius: 10,
+                        padding: 12,
+                      }}
+                    >
+                      <b style={{ fontSize: 13.5, color: "#1e3a8a" }}>
+                        🧪 교육 대상 화학물질(MSDS) 선택
+                      </b>
+                      <div className="muted" style={{ fontSize: 12, margin: "3px 0 8px" }}>
+                        선택한 제품의 유별·취급주의 사항이 교육일지 본문에 자동 기입됩니다.
+                      </div>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                        {(hazmatProducts.length > 0
+                          ? hazmatProducts.map((p) => ({
+                              name: p.product_name,
+                              hazard: p.hazard_class,
+                            }))
+                          : [
+                              { name: "동원켐 페인트 (DWC-131)", hazard: "제2석유류" },
+                              { name: "BW RUSTOP P-325S", hazard: "제2석유류" },
+                              { name: "TECTYL HP 380HF", hazard: "제3석유류" },
+                              { name: "BW RUSTOP P-380", hazard: "제3석유류" },
+                              { name: "OLEX ROLL OIL", hazard: "기타(비위험물)" },
+                            ]
+                        ).map((item) => {
+                          const checked = selectedMsdsNames.includes(item.name);
+                          return (
+                            <label
+                              key={item.name}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                padding: "5px 10px",
+                                borderRadius: 8,
+                                background: checked ? "#dbeafe" : "#fff",
+                                border: checked
+                                  ? "1.5px solid #2563eb"
+                                  : "1px solid #cbd5e1",
+                                fontSize: 12.5,
+                                fontWeight: checked ? 700 : 500,
+                                cursor: "pointer",
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setSelectedMsdsNames((prev) =>
+                                    prev.includes(item.name)
+                                      ? prev.filter((x) => x !== item.name)
+                                      : [...prev, item.name]
+                                  )
+                                }
+                              />
+                              <span>{item.name}</span>
+                              <span style={{ fontSize: 11, color: "#1d4ed8" }}>
+                                ({item.hazard})
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeEduType === "월별" && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        background: "#f0fdf4",
+                        border: "1px solid #86efac",
+                        borderRadius: 10,
+                        padding: 12,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
+                          marginBottom: 6,
+                        }}
+                      >
+                        <b style={{ fontSize: 13.5, color: "#14532d" }}>
+                          📅 월별 안전보건교육 테마 선택
+                        </b>
+                        <select
+                          className="input"
+                          style={{
+                            width: 110,
+                            padding: "4px 8px",
+                            fontSize: 13,
+                            fontWeight: 700,
+                          }}
+                          value={selectedMonth}
+                          onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                        >
+                          {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                            <option key={m} value={m}>
+                              {m}월 교육
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: "#15803d", fontWeight: 700 }}>
+                        {currentMonthlyInfo.theme}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="field" style={{ marginTop: 12 }}>
+                    <label>추가 교육내용 / 특이사항 메모 (선택)</label>
+                    <input
+                      className="input"
+                      placeholder="추가로 기재할 현장 전달사항이 있으면 입력해 주세요"
+                      value={extraEduNote}
+                      onChange={(e) => setExtraEduNote(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {/* 사진 첨부 */}
+                <div className="card" style={{ margin: 0 }}>
+                  <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
+                    3. 현장 안전보건교육 실시 사진 첨부 (2매)
+                  </h2>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                    {([1, 2] as const).map((slot) => {
+                      const currentUrl = slot === 1 ? photo1Url : photo2Url;
+                      return (
+                        <div
+                          key={slot}
+                          style={{
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 10,
+                            padding: 10,
+                            background: "#f8fafc",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              marginBottom: 6,
+                            }}
+                          >
+                            <b style={{ fontSize: 13 }}>교육 사진 #{slot}</b>
+                            {currentUrl && (
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{
+                                  padding: "2px 7px",
+                                  fontSize: 11.5,
+                                  color: "#dc2626",
+                                }}
+                                onClick={() =>
+                                  slot === 1 ? setPhoto1Url("") : setPhoto2Url("")
+                                }
+                              >
+                                삭제
+                              </button>
+                            )}
+                          </div>
+
+                          {currentUrl ? (
+                            <img
+                              src={currentUrl}
+                              alt={`교육 실시 사진 ${slot}`}
+                              style={{
+                                width: "100%",
+                                height: 110,
+                                objectFit: "cover",
+                                borderRadius: 6,
+                                border: "1px solid #cbd5e1",
+                                marginBottom: 6,
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                height: 110,
+                                border: "1px dashed #94a3b8",
+                                borderRadius: 6,
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                color: "#64748b",
+                                fontSize: 12,
+                                marginBottom: 6,
+                                background: "#fff",
+                              }}
+                            >
+                              📷 촬영 또는 사진 선택
+                            </div>
+                          )}
+
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            onChange={(e) => handlePhotoUpload(slot, e)}
+                            style={{ width: "100%", fontSize: 12 }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 참석 근로자 명단 및 서명 */}
+                <div className="card" style={{ margin: 0 }}>
+                  <div
                     style={{
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
-                      padding: "7px 10px",
-                      borderRadius: 8,
-                      border: "1px solid #cbd5e1",
-                      background: att.signDataUrl ? "#f0fdf4" : "#f8fafc",
-                      gap: 8,
+                      marginBottom: 8,
                     }}
                   >
-                    <div style={{ fontSize: 13.5 }}>
-                      <b>
-                        {idx + 1}. {att.name}
-                      </b>
-                    </div>
+                    <h2 style={{ margin: 0, fontSize: 16 }}>
+                      4. 교육 참석 근로자 명단 ({attendees.length}명)
+                    </h2>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      성명 추가 후 [서명하기] 클릭
+                    </span>
+                  </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr auto",
+                      gap: 8,
+                      marginBottom: 10,
+                    }}
+                  >
+                    <input
+                      className="input"
+                      placeholder="참석 근로자 성명 입력"
+                      value={newAttName}
+                      onChange={(e) => setNewAttName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addAttendee();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: "0 16px" }}
+                      onClick={addAttendee}
+                    >
+                      + 추가
+                    </button>
+                  </div>
+
+                  {attendees.length === 0 ? (
+                    <div
+                      style={{
+                        padding: "14px 12px",
+                        borderRadius: 8,
+                        border: "1px dashed #cbd5e1",
+                        background: "#f8fafc",
+                        color: "#64748b",
+                        fontSize: 13,
+                        textAlign: "center",
+                      }}
+                    >
+                      등록된 참석자가 없습니다. 위 입력칸에 성명을 입력해 추가해 주세요.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {attendees.map((att, idx) => (
+                        <div
+                          key={att.id}
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "7px 10px",
+                            borderRadius: 8,
+                            border: "1px solid #cbd5e1",
+                            background: att.signDataUrl ? "#f0fdf4" : "#f8fafc",
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ fontSize: 13.5 }}>
+                            <b>
+                              {idx + 1}. {att.name}
+                            </b>
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <button
+                              type="button"
+                              className={att.signDataUrl ? "btn secondary" : "btn"}
+                              style={{
+                                padding: "4px 10px",
+                                fontSize: 12,
+                                background: att.signDataUrl ? "#dcfce7" : undefined,
+                                color: att.signDataUrl ? "#15803d" : undefined,
+                                borderColor: att.signDataUrl ? "#86efac" : undefined,
+                                fontWeight: 700,
+                              }}
+                              onClick={() => setSigningAttendeeId(att.id)}
+                            >
+                              {att.signDataUrl ? "✔ 서명완료 (재서명)" : "✍️ 서명하기"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn secondary"
+                              style={{
+                                padding: "4px 8px",
+                                fontSize: 12,
+                                color: "#dc2626",
+                              }}
+                              onClick={() => removeAttendee(att.id)}
+                            >
+                              삭제
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 우측 실시간 A4 미리보기 */}
+              <EduA4Document
+                legalBasis={currentMeta.legalBasis}
+                hideApprovalBox={hideApprovalBox}
+                partnerName={resolvedCompanyName}
+                eduDate={eduDate}
+                eduDuration={eduDuration}
+                eduTitle={currentMeta.title}
+                eduPlace={eduPlace}
+                instructorDisplay={instructorDisplay}
+                attendees={attendees}
+                specialHeader={
+                  activeEduType === "특별"
+                    ? {
+                        code: selectedSpecialItem.code,
+                        workDesc: selectedSpecialItem.workDesc,
+                        appliedTrades: selectedSpecialItem.appliedTrades,
+                      }
+                    : null
+                }
+                docSubject={generatedDocSubject}
+                eduSections={builtEduSections}
+                photo1Url={photo1Url}
+                photo2Url={photo2Url}
+              />
+            </div>
+          </>
+        )}
+
+        {/* ==================== 탭 2: 교육 실시 현황 (종류별 실시 여부 + 일지 인쇄/PDF) ==================== */}
+        {activeTab === "status" && (
+          <main className="shell" style={{ maxWidth: 1320, paddingTop: 22, paddingBottom: 48 }}>
+            {/* 1. 협력업체 × 교육종류별 실시 현황 매트릭스 */}
+            <div className="card section">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  marginBottom: 12,
+                }}
+              >
+                <div>
+                  <h2 style={{ margin: 0 }}>📊 협력업체 · 교육종류별 실시 현황 요약</h2>
+                  <div className="muted" style={{ fontSize: 12.5 }}>
+                    저장된 교육일지를 기준으로 업체별 6종 교육 실시 여부와 누적 건수를 확인할 수 있습니다.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={loadTemplatesAndLogs}
+                  disabled={loadingLogs}
+                >
+                  🔄 새로고침
+                </button>
+              </div>
+
+              <div className="tablewrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>협력업체</th>
+                      {EDU_CARDS_ORDER.map((t) => (
+                        <th key={t} style={{ textAlign: "center" }}>
+                          {t} 교육
+                        </th>
+                      ))}
+                      <th
+                        style={{
+                          textAlign: "center",
+                          background: "#eff6ff",
+                          color: "#1e3a8a",
+                        }}
+                      >
+                        총 실시 건수
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {statusPartnerList.map((partner) => {
+                      const pLogs = savedEduLogs.filter(
+                        (lg) => lg.partner_name === partner
+                      );
+                      return (
+                        <tr key={partner}>
+                          <td>
+                            <b>{partner}</b>
+                          </td>
+                          {EDU_CARDS_ORDER.map((t) => {
+                            const matched = pLogs.filter((lg) => lg.edu_type === t);
+                            const latestDate = matched[0]?.edu_date || "";
+                            return (
+                              <td key={t} style={{ textAlign: "center" }}>
+                                {matched.length > 0 ? (
+                                  <div>
+                                    <span
+                                      className="pill"
+                                      style={{
+                                        background: "#dcfce7",
+                                        color: "#15803d",
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      실시 ({matched.length}건)
+                                    </span>
+                                    <div
+                                      style={{
+                                        fontSize: 11,
+                                        color: "#64748b",
+                                        marginTop: 2,
+                                      }}
+                                    >
+                                      최근 {latestDate}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span
+                                    style={{
+                                      fontSize: 12,
+                                      color: "#94a3b8",
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    미실시
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          })}
+                          <td
+                            style={{
+                              textAlign: "center",
+                              fontWeight: 800,
+                              background: "#f8fbff",
+                              color: "#1e3a8a",
+                            }}
+                          >
+                            {pLogs.length}건
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 2. 제출된 교육일지 목록 및 A4 인쇄/PDF 출력 */}
+            <div className="card section">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  marginBottom: 12,
+                }}
+              >
+                <div>
+                  <h2 style={{ margin: 0 }}>🗂️ 저장된 교육일지 목록 및 출력</h2>
+                  <div className="muted" style={{ fontSize: 12.5 }}>
+                    우측 [일지 보기 / A4 인쇄] 버튼을 누르면 서명·사진이 포함된 원본 일지를 출력하거나 PDF로 저장할 수 있습니다.
+                  </div>
+                </div>
+
+                {/* 검색 필터 */}
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <select
+                    className="input"
+                    style={{ height: 34, padding: "4px 8px", fontSize: 12.5, width: 130 }}
+                    value={statusFilterPartner}
+                    onChange={(e) => setStatusFilterPartner(e.target.value)}
+                  >
+                    <option value="">전체 협력업체</option>
+                    {statusPartnerList.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    className="input"
+                    style={{ height: 34, padding: "4px 8px", fontSize: 12.5, width: 140 }}
+                    value={statusFilterType}
+                    onChange={(e) => setStatusFilterType(e.target.value)}
+                  >
+                    <option value="">전체 교육구분</option>
+                    {EDU_CARDS_ORDER.map((t) => (
+                      <option key={t} value={t}>
+                        {EDU_TYPE_META[t].title}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="date"
+                    className="input"
+                    style={{ height: 34, padding: "4px 8px", fontSize: 12.5, width: 135 }}
+                    value={statusStartDate}
+                    onChange={(e) => setStatusStartDate(e.target.value)}
+                  />
+                  <span className="muted">~</span>
+                  <input
+                    type="date"
+                    className="input"
+                    style={{ height: 34, padding: "4px 8px", fontSize: 12.5, width: 135 }}
+                    value={statusEndDate}
+                    onChange={(e) => setStatusEndDate(e.target.value)}
+                  />
+
+                  {(statusFilterPartner ||
+                    statusFilterType ||
+                    statusStartDate ||
+                    statusEndDate) && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      style={{ padding: "5px 10px", fontSize: 12 }}
+                      onClick={() => {
+                        setStatusFilterPartner("");
+                        setStatusFilterType("");
+                        setStatusStartDate("");
+                        setStatusEndDate("");
+                      }}
+                    >
+                      초기화
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {loadingLogs ? (
+                <div className="empty">교육 실시 현황을 불러오는 중...</div>
+              ) : filteredStatusLogs.length === 0 ? (
+                <div className="empty">
+                  저장된 교육일지가 없습니다. [교육일지 작성] 탭에서 작성 후 &lsquo;교육일지 저장&rsquo;을 눌러 주세요.
+                </div>
+              ) : (
+                <div className="tablewrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>교육 일자</th>
+                        <th>협력업체</th>
+                        <th>교육 구분</th>
+                        <th>교육 주제</th>
+                        <th>교육 강사</th>
+                        <th>참석/서명</th>
+                        <th>사진</th>
+                        <th>관리 / 출력</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredStatusLogs.map((lg) => {
+                        const attList = Array.isArray(lg.attendees) ? lg.attendees : [];
+                        const signedCnt = attList.filter((a) => !!a.signDataUrl).length;
+                        const photoCnt =
+                          (lg.photo1_url ? 1 : 0) + (lg.photo2_url ? 1 : 0);
+
+                        return (
+                          <tr key={lg.id}>
+                            <td style={{ whiteSpace: "nowrap" }}>{lg.edu_date}</td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              <b>{lg.partner_name}</b>
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              <span
+                                className="pill"
+                                style={{
+                                  background: "#eff6ff",
+                                  color: "#1d4ed8",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {EDU_TYPE_META[lg.edu_type]?.title || lg.edu_type}
+                              </span>
+                            </td>
+                            <td>
+                              <b>{lg.doc_subject}</b>
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              {lg.instructor_name
+                                ? `${lg.instructor_name}${
+                                    lg.instructor_role ? ` (${lg.instructor_role})` : ""
+                                  }`
+                                : "-"}
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              총 {attList.length}명 (서명 {signedCnt}명)
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>{photoCnt}매</td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              <div style={{ display: "flex", gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  style={{
+                                    padding: "5px 10px",
+                                    fontSize: 12,
+                                    background: "#0284c7",
+                                    borderColor: "#0284c7",
+                                  }}
+                                  onClick={() => setViewingSavedLog(lg)}
+                                >
+                                  📄 일지 보기 / A4 인쇄
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn secondary"
+                                  style={{
+                                    padding: "5px 8px",
+                                    fontSize: 12,
+                                    color: "#dc2626",
+                                  }}
+                                  onClick={() => handleDeleteSavedEduLog(lg)}
+                                >
+                                  삭제
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </main>
+        )}
+
+        {/* ==================== 탭 3: 교육 내용 관리 (관리자 추가·수정·삭제) ==================== */}
+        {activeTab === "manage" && (
+          <main className="shell" style={{ maxWidth: 1020, paddingTop: 22, paddingBottom: 48 }}>
+            <div className="card">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  marginBottom: 14,
+                }}
+              >
+                <div>
+                  <h1 style={{ margin: "0 0 4px 0", fontSize: 20 }}>
+                    ⚙️ 교육 종류별 교육 내용 관리 (관리자 전용)
+                  </h1>
+                  <div className="muted" style={{ fontSize: 13 }}>
+                    교육 종류별로 일지에 자동 입력되는 교육 항목을 추가·수정·삭제할 수 있습니다.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ fontSize: 12.5 }}
+                  onClick={handleResetManagedTemplate}
+                >
+                  ↺ 기본 법정 내용으로 복원
+                </button>
+              </div>
+
+              {/* 6개 교육 구분 선택 탭 */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                  gap: 8,
+                  marginBottom: 16,
+                }}
+              >
+                {EDU_CARDS_ORDER.map((key) => {
+                  const active = manageEduType === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setManageEduType(key);
+                        setEditingBulletIdx(null);
+                        setNewBulletText("");
+                      }}
+                      style={{
+                        padding: "10px 12px",
+                        borderRadius: 10,
+                        border: active
+                          ? "2px solid #0f766e"
+                          : "1px solid #cbd5e1",
+                        background: active ? "#f0fdfa" : "#f8fafc",
+                        color: active ? "#0f766e" : "#334155",
+                        fontWeight: 800,
+                        fontSize: 13.5,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {EDU_TYPE_META[key].title}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 특별교육일 때: 대상 작업 선택 및 새 작업 추가·삭제 */}
+              {manageEduType === "특별" && (
+                <div
+                  style={{
+                    background: "#fffbeb",
+                    border: "1px solid #fcd34d",
+                    borderRadius: 10,
+                    padding: 14,
+                    marginBottom: 16,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <b style={{ fontSize: 14 }}>
+                      특별교육 대상 작업 선택 ({specialWorks.length}종)
+                    </b>
+                    <div style={{ display: "flex", gap: 6 }}>
                       <button
                         type="button"
-                        className={att.signDataUrl ? "btn secondary" : "btn"}
+                        className="btn"
                         style={{
-                          padding: "4px 10px",
+                          padding: "5px 10px",
                           fontSize: 12,
-                          background: att.signDataUrl ? "#dcfce7" : undefined,
-                          color: att.signDataUrl ? "#15803d" : undefined,
-                          borderColor: att.signDataUrl ? "#86efac" : undefined,
-                          fontWeight: 700,
+                          background: "#d97706",
+                          borderColor: "#d97706",
                         }}
-                        onClick={() => setSigningAttendeeId(att.id)}
+                        onClick={() => setShowAddSpecialForm((v) => !v)}
                       >
-                        {att.signDataUrl ? "✔ 서명완료 (재서명)" : "✍️ 서명하기"}
+                        {showAddSpecialForm ? "닫기" : "+ 새 특별교육 작업 추가"}
                       </button>
                       <button
                         type="button"
                         className="btn secondary"
-                        style={{ padding: "4px 8px", fontSize: 12, color: "#dc2626" }}
-                        onClick={() => removeAttendee(att.id)}
+                        style={{
+                          padding: "5px 10px",
+                          fontSize: 12,
+                          color: "#dc2626",
+                        }}
+                        onClick={() => handleDeleteSpecialWork(manageSpecialCode)}
                       >
-                        삭제
+                        선택 작업 삭제
                       </button>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
 
-        {/* ==================== 우측: 실시간 A4 안전보건교육 일지 미리보기 ==================== */}
+                  <select
+                    className="input"
+                    style={{ background: "#fff", fontWeight: 700 }}
+                    value={manageSpecialCode}
+                    onChange={(e) => {
+                      setManageSpecialCode(e.target.value);
+                      setEditingBulletIdx(null);
+                    }}
+                  >
+                    {specialWorks.map((s) => (
+                      <option key={s.code} value={s.code}>
+                        [{s.code}] {s.workDesc}
+                      </option>
+                    ))}
+                  </select>
+
+                  {showAddSpecialForm && (
+                    <div
+                      style={{
+                        marginTop: 12,
+                        paddingTop: 12,
+                        borderTop: "1px dashed #f59e0b",
+                        display: "grid",
+                        gridTemplateColumns: "1fr 1fr",
+                        gap: 8,
+                      }}
+                    >
+                      <input
+                        className="input"
+                        style={{ background: "#fff" }}
+                        placeholder="호수 입력 (예: 제10호)"
+                        value={newSpecCode}
+                        onChange={(e) => setNewSpecCode(e.target.value)}
+                      />
+                      <input
+                        className="input"
+                        style={{ background: "#fff" }}
+                        placeholder="빠른선택 태그 (예: 제10호 · 프레스 작업)"
+                        value={newSpecShortTag}
+                        onChange={(e) => setNewSpecShortTag(e.target.value)}
+                      />
+                      <input
+                        className="input"
+                        style={{ background: "#fff", gridColumn: "1 / -1" }}
+                        placeholder="대상 작업명 (예: 동력프레스 5대 이상 보유 사업장의 해당 기계 작업)"
+                        value={newSpecWorkDesc}
+                        onChange={(e) => setNewSpecWorkDesc(e.target.value)}
+                      />
+                      <input
+                        className="input"
+                        style={{ background: "#fff" }}
+                        placeholder="적용 공종 (선택 · 예: 성형·절단 작업)"
+                        value={newSpecTrades}
+                        onChange={(e) => setNewSpecTrades(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={handleAddSpecialWork}
+                      >
+                        특별교육 작업 등록
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 월별교육일 때: 1월~12월 선택 및 테마 제목 편집 */}
+              {manageEduType === "월별" && (
+                <div
+                  style={{
+                    background: "#f0fdf4",
+                    border: "1px solid #86efac",
+                    borderRadius: 10,
+                    padding: 14,
+                    marginBottom: 16,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      marginBottom: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <b style={{ fontSize: 14 }}>편집할 월 선택:</b>
+                    <select
+                      className="input"
+                      style={{
+                        width: 115,
+                        background: "#fff",
+                        padding: "5px 8px",
+                        fontWeight: 700,
+                      }}
+                      value={manageMonth}
+                      onChange={(e) => {
+                        setManageMonth(Number(e.target.value));
+                        setEditingBulletIdx(null);
+                      }}
+                    >
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                        <option key={m} value={m}>
+                          {m}월 교육
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="field" style={{ margin: 0 }}>
+                    <label>{manageMonth}월 중점 테마 제목 (포커스 해제 시 자동 저장)</label>
+                    <input
+                      className="input"
+                      style={{ background: "#fff", fontWeight: 700 }}
+                      value={
+                        monthlyTopics.find((m) => m.month === manageMonth)?.theme || ""
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMonthlyTopics((prev) =>
+                          prev.map((m) =>
+                            m.month === manageMonth ? { ...m, theme: val } : m
+                          )
+                        );
+                      }}
+                      onBlur={(e) => handleSaveMonthlyThemeTitle(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* 새 교육 내용 항목 추가 입력바 */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr auto",
+                  gap: 8,
+                  marginBottom: 14,
+                }}
+              >
+                <input
+                  className="input"
+                  placeholder={`[${EDU_TYPE_META[manageEduType].title}]에 추가할 교육 내용 항목을 입력하세요`}
+                  value={newBulletText}
+                  onChange={(e) => setNewBulletText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddBullet();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    background: "#0f766e",
+                    borderColor: "#0f766e",
+                    padding: "0 18px",
+                  }}
+                  disabled={savingTemplate}
+                  onClick={handleAddBullet}
+                >
+                  + 항목 추가
+                </button>
+              </div>
+
+              {/* 등록된 교육 내용 리스트 */}
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {getManagedBullets().length === 0 ? (
+                  <div className="empty">
+                    등록된 교육 내용 항목이 없습니다. 위 입력창에서 항목을 추가해 주세요.
+                  </div>
+                ) : (
+                  getManagedBullets().map((bullet, idx) => {
+                    const isEditing = editingBulletIdx === idx;
+                    return (
+                      <div
+                        key={`${idx}-${bullet.slice(0, 12)}`}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 10,
+                          padding: "10px 12px",
+                          borderRadius: 10,
+                          border: "1px solid #cbd5e1",
+                          background: "#f8fafc",
+                        }}
+                      >
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          {isEditing ? (
+                            <input
+                              className="input"
+                              style={{ background: "#fff" }}
+                              value={editingBulletVal}
+                              onChange={(e) => setEditingBulletVal(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleSaveEditedBullet(idx);
+                                }
+                              }}
+                              autoFocus
+                            />
+                          ) : (
+                            <div style={{ fontSize: 13.5, lineHeight: 1.5 }}>
+                              <b style={{ color: "#0f766e", marginRight: 6 }}>
+                                {idx + 1}.
+                              </b>
+                              {bullet}
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                          {isEditing ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: "5px 10px", fontSize: 12 }}
+                                onClick={() => handleSaveEditedBullet(idx)}
+                              >
+                                저장
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{ padding: "5px 10px", fontSize: 12 }}
+                                onClick={() => {
+                                  setEditingBulletIdx(null);
+                                  setEditingBulletVal("");
+                                }}
+                              >
+                                취소
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{ padding: "4px 7px", fontSize: 12 }}
+                                disabled={idx === 0}
+                                onClick={() => handleMoveBullet(idx, -1)}
+                                title="위로 이동"
+                              >
+                                ▲
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{ padding: "4px 7px", fontSize: 12 }}
+                                disabled={idx === getManagedBullets().length - 1}
+                                onClick={() => handleMoveBullet(idx, 1)}
+                                title="아래로 이동"
+                              >
+                                ▼
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{ padding: "4px 9px", fontSize: 12 }}
+                                onClick={() => {
+                                  setEditingBulletIdx(idx);
+                                  setEditingBulletVal(bullet);
+                                }}
+                              >
+                                수정
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{
+                                  padding: "4px 9px",
+                                  fontSize: 12,
+                                  color: "#dc2626",
+                                  background: "#fee2e2",
+                                  borderColor: "#fca5a5",
+                                }}
+                                onClick={() => handleDeleteBullet(idx)}
+                              >
+                                삭제
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </main>
+        )}
+      </div>
+
+      {/* ==================== 저장된 교육일지 A4 보기 & 인쇄/PDF 모달 ==================== */}
+      {viewingSavedLog && (
         <div
-          className="a4-sheet"
+          className="saved-log-modal-backdrop"
           style={{
-            background: "#fff",
-            border: "1px solid #cbd5e1",
-            borderRadius: 12,
-            boxShadow: "0 8px 24px rgba(15, 23, 42, 0.08)",
-            padding: "26px 28px",
-            color: "#0f172a",
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.72)",
+            zIndex: 1000,
+            overflowY: "auto",
+            padding: 16,
           }}
         >
-          {/* 문서 상단 타이틀 및 선택적 결재란(담당 · 검토 · 확인) */}
           <div
+            className="saved-log-modal-box"
             style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "flex-end",
-              gap: 12,
-              marginBottom: 14,
-              borderBottom: "2px solid #0f172a",
-              paddingBottom: 10,
+              maxWidth: 920,
+              margin: "12px auto",
+              background: "#f8fafc",
+              borderRadius: 14,
+              padding: 16,
             }}
           >
-            <div>
-              <h1 style={{ margin: "0 0 4px 0", fontSize: 23, letterSpacing: "0.04em" }}>
-                안전보건교육 실시 일지
-              </h1>
-              <div style={{ fontSize: 12, color: "#334155" }}>
-                {currentMeta.legalBasis}
+            <div
+              className="no-print"
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                marginBottom: 12,
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <b style={{ fontSize: 16 }}>
+                  📄 저장된 교육일지 출력 ({viewingSavedLog.partner_name} ·{" "}
+                  {viewingSavedLog.edu_date})
+                </b>
+                <div className="muted" style={{ fontSize: 12.5 }}>
+                  인쇄 대화상자에서 대상을 &lsquo;PDF로 저장&rsquo;으로 선택하면 PDF 파일로 저장됩니다.
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    background: "#0284c7",
+                    borderColor: "#0284c7",
+                    fontWeight: 700,
+                  }}
+                  onClick={() => window.print()}
+                >
+                  🖨️ A4 인쇄 / PDF 저장
+                </button>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => setViewingSavedLog(null)}
+                >
+                  닫기
+                </button>
               </div>
             </div>
 
-            {/* 결재란 (체크박스로 숨김 가능) */}
-            {!hideApprovalBox && (
-              <table
-                style={{
-                  borderCollapse: "collapse",
-                  fontSize: 11.5,
-                  textAlign: "center",
-                  minWidth: 204,
-                }}
-              >
-                <tbody>
-                  <tr>
-                    <th
-                      rowSpan={2}
-                      style={{
-                        border: "1px solid #334155",
-                        background: "#f1f5f9",
-                        padding: "4px 6px",
-                        width: 24,
-                      }}
-                    >
-                      결<br />재
-                    </th>
-                    <th
-                      style={{
-                        border: "1px solid #334155",
-                        background: "#f1f5f9",
-                        padding: "3px 8px",
-                      }}
-                    >
-                      담당
-                    </th>
-                    <th
-                      style={{
-                        border: "1px solid #334155",
-                        background: "#f1f5f9",
-                        padding: "3px 8px",
-                      }}
-                    >
-                      검토
-                    </th>
-                    <th
-                      style={{
-                        border: "1px solid #334155",
-                        background: "#f1f5f9",
-                        padding: "3px 8px",
-                      }}
-                    >
-                      확인
-                    </th>
-                  </tr>
-                  <tr>
-                    <td style={{ border: "1px solid #334155", height: 42, width: 60 }} />
-                    <td style={{ border: "1px solid #334155", height: 42, width: 60 }} />
-                    <td style={{ border: "1px solid #334155", height: 42, width: 60 }} />
-                  </tr>
-                </tbody>
-              </table>
-            )}
+            <EduA4Document
+              legalBasis={
+                viewingSavedLog.legal_basis ||
+                EDU_TYPE_META[viewingSavedLog.edu_type]?.legalBasis ||
+                ""
+              }
+              hideApprovalBox={Boolean(viewingSavedLog.hide_approval)}
+              partnerName={viewingSavedLog.partner_name}
+              eduDate={viewingSavedLog.edu_date}
+              eduDuration={viewingSavedLog.edu_duration || ""}
+              eduTitle={
+                EDU_TYPE_META[viewingSavedLog.edu_type]?.title ||
+                viewingSavedLog.edu_type
+              }
+              eduPlace={viewingSavedLog.edu_place || ""}
+              instructorDisplay={
+                viewingSavedLog.instructor_name
+                  ? `${viewingSavedLog.instructor_name}${
+                      viewingSavedLog.instructor_role
+                        ? ` (${viewingSavedLog.instructor_role})`
+                        : ""
+                    }`
+                  : viewingSavedLog.instructor_role || ""
+              }
+              attendees={
+                Array.isArray(viewingSavedLog.attendees)
+                  ? viewingSavedLog.attendees
+                  : []
+              }
+              specialHeader={
+                viewingSavedLog.edu_type === "특별" && viewingSavedLog.sub_code
+                  ? {
+                      code: viewingSavedLog.sub_code,
+                      workDesc: viewingSavedLog.doc_subject,
+                      appliedTrades: "",
+                    }
+                  : null
+              }
+              docSubject={viewingSavedLog.doc_subject}
+              eduSections={
+                Array.isArray(viewingSavedLog.edu_sections)
+                  ? viewingSavedLog.edu_sections
+                  : []
+              }
+              photo1Url={viewingSavedLog.photo1_url || ""}
+              photo2Url={viewingSavedLog.photo2_url || ""}
+            />
           </div>
-
-          {/* 기본정보 요약 표 */}
-          <table
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: 12.5,
-              marginBottom: 12,
-            }}
-          >
-            <tbody>
-              <tr>
-                <th
-                  style={{
-                    border: "1px solid #475569",
-                    background: "#f1f5f9",
-                    padding: "7px 10px",
-                    width: "18%",
-                    textAlign: "left",
-                  }}
-                >
-                  협력업체명
-                </th>
-                <td style={{ border: "1px solid #475569", padding: "7px 10px", width: "32%" }}>
-                  <b>{resolvedCompanyName}</b>
-                </td>
-                <th
-                  style={{
-                    border: "1px solid #475569",
-                    background: "#f1f5f9",
-                    padding: "7px 10px",
-                    width: "18%",
-                    textAlign: "left",
-                  }}
-                >
-                  교육 일자
-                </th>
-                <td style={{ border: "1px solid #475569", padding: "7px 10px", width: "32%" }}>
-                  {eduDate} ({eduDuration})
-                </td>
-              </tr>
-              <tr>
-                <th
-                  style={{
-                    border: "1px solid #475569",
-                    background: "#f1f5f9",
-                    padding: "7px 10px",
-                    textAlign: "left",
-                  }}
-                >
-                  교육 구분
-                </th>
-                <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
-                  <b>{currentMeta.title}</b>
-                </td>
-                <th
-                  style={{
-                    border: "1px solid #475569",
-                    background: "#f1f5f9",
-                    padding: "7px 10px",
-                    textAlign: "left",
-                  }}
-                >
-                  교육 장소
-                </th>
-                <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
-                  {eduPlace.trim() || " "}
-                </td>
-              </tr>
-              <tr>
-                <th
-                  style={{
-                    border: "1px solid #475569",
-                    background: "#f1f5f9",
-                    padding: "7px 10px",
-                    textAlign: "left",
-                  }}
-                >
-                  교육 강사
-                </th>
-                <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
-                  {instructorDisplay || " "}
-                </td>
-                <th
-                  style={{
-                    border: "1px solid #475569",
-                    background: "#f1f5f9",
-                    padding: "7px 10px",
-                    textAlign: "left",
-                  }}
-                >
-                  참석 인원
-                </th>
-                <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
-                  총 <b>{attendees.length}</b>명 (서명 완료{" "}
-                  {attendees.filter((a) => !!a.signDataUrl).length}명)
-                </td>
-              </tr>
-              {eduType === "특별" && (
-                <tr>
-                  <th
-                    style={{
-                      border: "1px solid #475569",
-                      background: "#f1f5f9",
-                      padding: "7px 10px",
-                      textAlign: "left",
-                    }}
-                  >
-                    특별교육 항목
-                  </th>
-                  <td colSpan={3} style={{ border: "1px solid #475569", padding: "7px 10px" }}>
-                    <b>
-                      [{selectedSpecialItem.code}] {selectedSpecialItem.workDesc}
-                    </b>
-                    <div style={{ fontSize: 11.5, color: "#475569", marginTop: 2 }}>
-                      ※ 적용 공종: {selectedSpecialItem.appliedTrades}
-                    </div>
-                  </td>
-                </tr>
-              )}
-              <tr>
-                <th
-                  style={{
-                    border: "1px solid #475569",
-                    background: "#f1f5f9",
-                    padding: "7px 10px",
-                    textAlign: "left",
-                  }}
-                >
-                  교육 주제
-                </th>
-                <td colSpan={3} style={{ border: "1px solid #475569", padding: "7px 10px" }}>
-                  <b style={{ fontSize: 13 }}>{generatedDocSubject}</b>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-
-          {/* 주요 교육 내용 및 안전보건 수칙 */}
-          <table
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: 12.5,
-              marginBottom: 12,
-            }}
-          >
-            <thead>
-              <tr>
-                <th
-                  style={{
-                    border: "1px solid #475569",
-                    background: "#f1f5f9",
-                    padding: "7px 10px",
-                    textAlign: "center",
-                    fontSize: 13,
-                  }}
-                >
-                  주요 교육 내용 및 안전보건 수칙
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td
-                  style={{
-                    border: "1px solid #475569",
-                    padding: "11px 12px",
-                    lineHeight: 1.65,
-                  }}
-                >
-                  {eduType === "특별" ? (
-                    <div style={{ marginBottom: 8 }}>
-                      <b>[특별 안전보건교육 — 별표 5 {selectedSpecialItem.code} 개별 교육내용]</b>
-                      <div style={{ fontWeight: 700, marginTop: 3 }}>
-                        ■ 대상 작업: {selectedSpecialItem.workDesc}
-                      </div>
-                      <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
-                        {selectedSpecialItem.legalContents.map((line) => (
-                          <li key={line}>{line}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : eduType === "월별" ? (
-                    <>
-                      <div style={{ marginBottom: 10 }}>
-                        <b>[{monthlyInfo.theme}]</b>
-                        <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
-                          {monthlyInfo.points.map((pt) => (
-                            <li key={pt}>{pt}</li>
-                          ))}
-                        </ul>
-                      </div>
-                      <div style={{ marginBottom: 8 }}>
-                        <b>[월별 정기 안전보건교육 공통 필수사항]</b>
-                        <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
-                          {currentMeta.baseContents.map((line) => (
-                            <li key={line}>{line}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    </>
-                  ) : (
-                    <div style={{ marginBottom: 8 }}>
-                      <b>[{currentMeta.title} — 법정 필수 교육내용]</b>
-                      <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
-                        {currentMeta.baseContents.map((line) => (
-                          <li key={line}>{line}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {eduType === "MSDS" && selectedMsdsNames.length > 0 && (
-                    <div style={{ marginBottom: 8 }}>
-                      <b>[교육 대상 유해·위험물질(MSDS) 목록]</b>
-                      <div style={{ marginTop: 3 }}>
-                        - 대상 물질: <b>{selectedMsdsNames.join(", ")}</b>
-                      </div>
-                      <div>
-                        - 취급 기준: 경고표지 그림문자 숙지, 화기·스파크 엄금, 불침투성 보호장갑·보안경·방독(방진)마스크 착용 철저
-                      </div>
-                    </div>
-                  )}
-
-                  {extraEduNote.trim() && (
-                    <div style={{ marginTop: 6 }}>
-                      <b>[추가 전달사항 / 특이사항]</b> {extraEduNote.trim()}
-                    </div>
-                  )}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-
-          {/* 현장 안전보건교육 실시 사진 (2매) */}
-          <table
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: 12.5,
-              marginBottom: 10,
-            }}
-          >
-            <thead>
-              <tr>
-                <th
-                  colSpan={2}
-                  style={{
-                    border: "1px solid #475569",
-                    background: "#f1f5f9",
-                    padding: "6px 10px",
-                    textAlign: "center",
-                  }}
-                >
-                  현장 안전보건교육 실시 사진 ({attachedPhotoCount}매 첨부)
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                {[photo1Url, photo2Url].map((pUrl, idx) => (
-                  <td
-                    key={idx}
-                    style={{
-                      border: "1px solid #475569",
-                      width: "50%",
-                      height: 175,
-                      padding: 6,
-                      textAlign: "center",
-                      verticalAlign: "middle",
-                    }}
-                  >
-                    {pUrl ? (
-                      <img
-                        src={pUrl}
-                        alt={`교육 실시 사진 #${idx + 1}`}
-                        style={{
-                          width: "100%",
-                          height: 162,
-                          objectFit: "cover",
-                          borderRadius: 4,
-                        }}
-                      />
-                    ) : (
-                      <div
-                        style={{
-                          height: 158,
-                          border: "1px dashed #94a3b8",
-                          borderRadius: 6,
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          color: "#64748b",
-                          fontSize: 12,
-                        }}
-                      >
-                        <b>교육 실시 사진 #{idx + 1} 부착란</b>
-                        <span style={{ fontSize: 11, marginTop: 2 }}>
-                          (좌측 패널에서 현장 교육 사진을 업로드하세요)
-                        </span>
-                      </div>
-                    )}
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-
-          <div
-            style={{
-              textAlign: "center",
-              fontSize: 12,
-              color: "#334155",
-              margin: "8px 0 12px",
-              fontWeight: 600,
-            }}
-          >
-            산업안전보건법 제29조에 의거 위와 같이 안전보건교육을 성실히 실시하였음을 확인합니다.
-          </div>
-
-          {/* 교육 참석자 명단 및 서명부 (번호 · 성명 · 본인 서명) */}
-          <table
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: 12.5,
-              textAlign: "center",
-            }}
-          >
-            <thead>
-              <tr style={{ background: "#f1f5f9" }}>
-                <th style={{ border: "1px solid #475569", padding: "6px 8px", width: 64 }}>
-                  번호
-                </th>
-                <th style={{ border: "1px solid #475569", padding: "6px 8px", width: "42%" }}>
-                  성명
-                </th>
-                <th style={{ border: "1px solid #475569", padding: "6px 8px" }}>
-                  본인 서명
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {attendees.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={3}
-                    style={{
-                      border: "1px solid #475569",
-                      padding: 16,
-                      color: "#64748b",
-                    }}
-                  >
-                    좌측 패널에서 교육 참석 근로자 성명을 추가해 주세요.
-                  </td>
-                </tr>
-              ) : (
-                attendees.map((att, idx) => (
-                  <tr key={att.id}>
-                    <td style={{ border: "1px solid #475569", padding: "6px 8px" }}>
-                      {idx + 1}
-                    </td>
-                    <td style={{ border: "1px solid #475569", padding: "6px 8px" }}>
-                      <b>{att.name}</b>
-                    </td>
-                    <td
-                      style={{
-                        border: "1px solid #475569",
-                        padding: "3px 8px",
-                        height: 38,
-                      }}
-                    >
-                      {att.signDataUrl ? (
-                        <img
-                          src={att.signDataUrl}
-                          alt={`${att.name} 서명`}
-                          style={{ maxHeight: 32, maxWidth: 110, objectFit: "contain" }}
-                        />
-                      ) : (
-                        <span style={{ color: "#94a3b8", fontSize: 11.5 }}>(미서명)</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
         </div>
-      </div>
+      )}
 
-      {/* 참석 근로자 터치 서명 모달 */}
+      {/* ==================== 참석 근로자 터치 서명 모달 ==================== */}
       {signingAttendee && (
         <div
           className="no-print"
@@ -2401,7 +3951,7 @@ export default function SafetyLegalEducationPage() {
             position: "fixed",
             inset: 0,
             background: "rgba(15, 23, 42, 0.65)",
-            zIndex: 1000,
+            zIndex: 1100,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
