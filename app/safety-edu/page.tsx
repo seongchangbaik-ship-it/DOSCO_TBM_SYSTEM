@@ -159,8 +159,8 @@ const EDU_TYPE_META: Record<
     badge: "별표 5 작업선택",
     legalBasis:
       "산업안전보건법 제29조 제3항 · 시행규칙 별표 5 (유해·위험작업 특별교육)",
-    recommendedHours:
-      "일용직 2시간(타워신호 8h) / 일반 16시간 (최초 4h 이상 실시 후 3개월 내 분할)",
+recommendedHours:
+      "일반 16시간 (최초 4H 이상 실시 후 3개월 내 분할), 1일 8시간 2회 권장",
     defaultDuration: "08:00 ~ 10:00 (2시간)",
     baseContents: [
       "작업 전 안전점검표 확인 및 필수 개인보호구(안전모·안전대·안전화 등) 착용 상태 점검",
@@ -174,7 +174,7 @@ const EDU_TYPE_META: Record<
     badge: "연간 16시간",
     legalBasis:
       "산업안전보건법 제29조 제1항 · 시행규칙 별표 5 (관리감독자 정기교육)",
-    recommendedHours: "연간 16시간 이상",
+recommendedHours: "연간 16시간 이상, 1일 8시간 2회 권장",
     defaultDuration: "13:00 ~ 17:00 (4시간)",
     baseContents: [
       "공정안전관리 및 유해·위험 방지계획에 관한 사항 (관리감독자의 법적 직무와 현장 안전책임)",
@@ -3714,7 +3714,7 @@ function addAttendee() {
                           </option>
                         ))}
                       </select>
-                      <span
+<span
                         style={{
                           padding: "6px 11px",
                           borderRadius: 8,
@@ -3728,6 +3728,21 @@ function addAttendee() {
                       >
                         총 {eduDuration.replace(/^.*\((.*)\)$/, "$1")}
                       </span>
+                    </div>
+
+                    <div
+                      style={{
+                        marginTop: 7,
+                        background: "#f1f5f9",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: 8,
+                        padding: "7px 11px",
+                        fontSize: 12.5,
+                        color: "#0f172a",
+                        fontWeight: 700,
+                      }}
+                    >
+                      · 권장시간: {currentMeta.recommendedHours}
                     </div>
                   </div>
 
@@ -3848,25 +3863,6 @@ function addAttendee() {
                   <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
                     2. 세부 교육 내용 설정 ({currentMeta.title})
                   </h2>
-
-                  <div
-                    style={{
-                      background: "#f1f5f9",
-                      border: "1px solid #cbd5e1",
-                      borderRadius: 10,
-                      padding: "10px 12px",
-                      fontSize: 12.5,
-                      lineHeight: 1.5,
-                      color: "#334155",
-                    }}
-                  >
-                    <div>
-                      ℹ️ <b>{currentMeta.legalBasis}</b>
-                    </div>
-                    <div style={{ color: "#0f172a", fontWeight: 700, marginTop: 2 }}>
-                      · 권장시간: {currentMeta.recommendedHours}
-                    </div>
-                  </div>
 
                   {activeEduType === "특별" && (
                     <div
