@@ -7,6 +7,12 @@ import { supabase, configured } from "@/lib/supabase";
 type EduTypeKey = "신규" | "정기" | "특별" | "관리감독자" | "MSDS" | "월별";
 type ActiveTabKey = "write" | "status" | "manage";
 
+type AttachedMaterialFile = {
+  name: string;
+  url: string;
+  label?: string;
+};
+
 type SpecialWorkItem = {
   code: string;
   label: string;
@@ -15,12 +21,25 @@ type SpecialWorkItem = {
   workDesc: string;
   appliedTrades: string;
   legalContents: string[];
+  fileUrl: string;
+  fileName: string;
 };
 
 type MonthlyTopicItem = {
   month: number;
   theme: string;
   points: string[];
+  fileUrl: string;
+  fileName: string;
+};
+
+type MsdsProductItem = {
+  id: string;
+  category: string;
+  product_name: string;
+  file_url: string;
+  file_name: string;
+  sort_order: number;
 };
 
 type AttendeeItem = {
@@ -47,6 +66,9 @@ type SafetyEduLogRow = {
   sub_code: string;
   doc_subject: string;
   legal_basis: string;
+  edu_methods: string[];
+  material_names: string;
+  material_files: AttachedMaterialFile[];
   edu_sections: EduContentSection[];
   hide_approval: boolean;
   photo1_url: string;
@@ -55,18 +77,7 @@ type SafetyEduLogRow = {
   created_at: string;
 };
 
-type MsdsProductItem = {
-  id: string;
-  category: string;
-  product_name: string;
-  sort_order: number;
-};
-
-const DEFAULT_MSDS_ITEMS: Omit<MsdsProductItem, "id">[] = [
-  { category: "용접봉", product_name: "CR-13", sort_order: 1 },
-  { category: "윤활유", product_name: "구리스 (다목적 리튬)", sort_order: 2 },
-  { category: "스프레이", product_name: "아연말 방청 스프레이", sort_order: 3 },
-];
+const STORAGE_BUCKET = "safety-edu-files";
 
 const DEFAULT_PARTNERS = [
   "다인스틸",
@@ -75,9 +86,13 @@ const DEFAULT_PARTNERS = [
   "에스로지스",
 ] as const;
 
-const PARTNER_SELECT_OPTIONS = [
-  ...DEFAULT_PARTNERS,
-  "직접입력",
+const PARTNER_SELECT_OPTIONS = [...DEFAULT_PARTNERS, "직접입력"] as const;
+
+const EDU_METHODS_OPTIONS = [
+  "강의식",
+  "시청각",
+  "현장실습",
+  "TBM 토의",
 ] as const;
 
 const EDU_CARDS_ORDER: EduTypeKey[] = [
@@ -105,7 +120,8 @@ const EDU_TYPE_META: Record<
     title: "신규 안전보건교육",
     cardDesc: "채용 시 및 일용근로자 신규 투입 전 필수 법정 안전보건교육",
     badge: "법정 8대 항목",
-    legalBasis: "산업안전보건법 제29조 제2항 · 시행규칙 별표 5 (채용 시 / 일용근로자 교육)",
+    legalBasis:
+      "산업안전보건법 제29조 제2항 · 시행규칙 별표 5 (채용 시 / 일용근로자 교육)",
     recommendedHours: "일용근로자 1시간 이상 / 상용·채용 시 8시간 이상",
     defaultDuration: "08:00 ~ 09:00 (1시간)",
     baseContents: [
@@ -123,8 +139,10 @@ const EDU_TYPE_META: Record<
     title: "정기 안전보건교육",
     cardDesc: "현장 근로자 정기 안전보건 의식 제고 및 재해사례 예방 교육",
     badge: "법정 정기교육",
-    legalBasis: "산업안전보건법 제29조 제1항 · 시행규칙 별표 5 (근로자 정기교육)",
-    recommendedHours: "사무직 외 근로자 매분기 6시간 이상 (월 2시간 분할 실시 권장)",
+    legalBasis:
+      "산업안전보건법 제29조 제1항 · 시행규칙 별표 5 (근로자 정기교육)",
+    recommendedHours:
+      "사무직 외 근로자 매분기 6시간 이상 (월 2시간 분할 실시 권장)",
     defaultDuration: "08:00 ~ 10:00 (2시간)",
     baseContents: [
       "산업안전 및 사고 예방에 관한 사항 (최근 동종 업종 끼임·깔림·추락 재해사례 및 재발방지 대책)",
@@ -139,8 +157,10 @@ const EDU_TYPE_META: Record<
     title: "특별 안전보건교육",
     cardDesc: "크레인·화기·용접·밀폐공간·중량물 등 유해·위험작업 특별교육",
     badge: "별표 5 작업선택",
-    legalBasis: "산업안전보건법 제29조 제3항 · 시행규칙 별표 5 (유해·위험작업 특별교육)",
-    recommendedHours: "일용직 2시간(타워신호 8h) / 일반 16시간 (최초 4h 이상 실시 후 3개월 내 분할)",
+    legalBasis:
+      "산업안전보건법 제29조 제3항 · 시행규칙 별표 5 (유해·위험작업 특별교육)",
+    recommendedHours:
+      "일용직 2시간(타워신호 8h) / 일반 16시간 (최초 4h 이상 실시 후 3개월 내 분할)",
     defaultDuration: "08:00 ~ 10:00 (2시간)",
     baseContents: [
       "작업 전 안전점검표 확인 및 필수 개인보호구(안전모·안전대·안전화 등) 착용 상태 점검",
@@ -152,7 +172,8 @@ const EDU_TYPE_META: Record<
     title: "관리감독자 안전보건교육",
     cardDesc: "현장 반장·팀장·관리감독자의 안전점검 및 작업지휘 직무 교육",
     badge: "연간 16시간",
-    legalBasis: "산업안전보건법 제29조 제1항 · 시행규칙 별표 5 (관리감독자 정기교육)",
+    legalBasis:
+      "산업안전보건법 제29조 제1항 · 시행규칙 별표 5 (관리감독자 정기교육)",
     recommendedHours: "연간 16시간 이상",
     defaultDuration: "13:00 ~ 17:00 (4시간)",
     baseContents: [
@@ -165,13 +186,14 @@ const EDU_TYPE_META: Record<
   },
   MSDS: {
     title: "MSDS (물질안전보건자료) 교육",
-    cardDesc: "방청유·도료·세척제 등 취급 화학물질 유해성·위험성 및 응급조치 교육",
-    badge: "위험물 품목연동",
-    legalBasis: "산업안전보건법 제114조 · 시행규칙 제169조 (취급 화학물질 유해성·위험성 교육)",
+    cardDesc: "용접봉·윤활유·스프레이·도료 등 취급 화학물질 유해성 및 응급조치 교육",
+    badge: "제품별 PDF 연동",
+    legalBasis:
+      "산업안전보건법 제114조 · 시행규칙 제169조 (취급 화학물질 유해성·위험성 교육)",
     recommendedHours: "신규 취급·변경 시 및 정기 교육 병행 (1시간 이상 권장)",
     defaultDuration: "08:00 ~ 09:00 (1시간)",
     baseContents: [
-      "대상 화학물질의 명칭(제품명) 및 유해성·위험성 분류 (인화성 액체·유기용제·피부/호흡기 자극성 등)",
+      "대상 화학물질의 명칭(제품명) 및 유해성·위험성 분류 (인화성 액체·유기용제·용접 흄·자극성 등)",
       "안전 및 보건상의 취급주의 사항 (화기·스파크 엄금, 정전기 접지, 국소배기·환기장치 가동 기준)",
       "환경에 미치는 영향 및 누출·비산 시 흡착포·방제장비를 활용한 긴급 방제 처리 요령",
       "물질안전보건자료(MSDS) 현장 게시 위치 확인 및 경고표지(그림문자·신호어) 해독 방법",
@@ -182,7 +204,8 @@ const EDU_TYPE_META: Record<
     title: "월별 안전보건교육",
     cardDesc: "매월 시기별·공정별 중점 안전테마 및 계절 재해 예방 정기 교육",
     badge: "월별 중점테마",
-    legalBasis: "산업안전보건법 제29조 제1항 (월별 안전보건교육 및 현장 중점 안전관리 기준)",
+    legalBasis:
+      "산업안전보건법 제29조 제1항 (월별 안전보건교육 및 현장 중점 안전관리 기준)",
     recommendedHours: "매월 2시간 이상 정기 실시 권장",
     defaultDuration: "08:00 ~ 10:00 (2시간)",
     baseContents: [
@@ -194,6 +217,30 @@ const EDU_TYPE_META: Record<
   },
 };
 
+const DEFAULT_MSDS_ITEMS: Omit<MsdsProductItem, "id">[] = [
+  {
+    category: "용접봉",
+    product_name: "CR-13",
+    file_url: "",
+    file_name: "",
+    sort_order: 1,
+  },
+  {
+    category: "윤활유",
+    product_name: "구리스 (다목적 리튬)",
+    file_url: "",
+    file_name: "",
+    sort_order: 2,
+  },
+  {
+    category: "스프레이",
+    product_name: "아연말 방청 스프레이",
+    file_url: "",
+    file_name: "",
+    sort_order: 3,
+  },
+];
+
 const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
   {
     month: 1,
@@ -203,6 +250,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "옥외 통로·계단·작업발판 결빙 구간 제빙 조치 및 주머니에 손 넣고 보행 금지",
       "보온·난방기구 주변 가연물 제거 및 소화기 비치 상태 점검으로 동절기 화재 예방",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 2,
@@ -212,6 +261,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "피트·맨홀·탱크 등 밀폐공간 출입 전 산소·유해가스 농도 측정 및 연속 환기 철저",
       "연휴 전후 설비 재가동 시 시험운전 절차 준수 및 협착·끼임 방호장치 정상 작동 확인",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 3,
@@ -221,6 +272,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "춘곤증 및 작업 리듬 변화에 따른 불안전 행동 예방(작업 전 스트레칭 및 TBM 위험예지 훈련)",
       "신규 투입 인원 및 공종 변경 작업자에 대한 작업표준·위험요인 사전 안내 철저",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 4,
@@ -230,6 +283,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "천장크레인·이동식 크레인 줄걸이 용구(와이어로프·슬링벨트·샤클) 손상 여부 작업 전 점검",
       "코일·강관 등 중량물 상·하차 시 고임목·받침목 설치 및 권상 하부 출입통제 구역 설정",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 5,
@@ -239,6 +294,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "사다리 작업 안전수칙 준수(최상단 발판 작업 금지, 아웃트리거 설치 및 2인 1조 보조)",
       "기온 상승에 따른 안전모 턱끈·보안경·안전장갑 임의 탈착 금지 및 상호 확인",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 6,
@@ -248,6 +305,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "우천·습윤 상태에서의 전기 취급 시 절연장갑·절연화 착용 및 가설분전반 빗물 유입 차단",
       "집중호우 대비 옥외 배수로·집수정 청소 및 침수 우려 구역 양수기 가동 상태 확인",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 7,
@@ -257,6 +316,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "고온 다습 환경에서의 피트·맨홀·관로 내부 유해가스 급증 대비 산소·가스 농도 측정 의무화",
       "땀으로 젖은 작업복·장갑 착용 상태에서의 전기용접·전동공구 사용 시 감전 주의 철저",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 8,
@@ -266,6 +327,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "태풍·강풍 예보 시 옥외 자재·가설물 결속 보강, 크레인 붐 고정 및 출입문·창호 잠금 점검",
       "하계 휴가철 전후 설비 정비·점검 작업 시 전원 차단(LOTO) 및 안전작업허가(PTW) 준수",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 9,
@@ -275,6 +338,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "2인 이상 공동 정비·시운전 작업 시 신호체계 통일 및 조작반 임의 기동 금지 표지 부착",
       "명절 전후 작업 집중에 따른 서두름 방지 및 작업 전 5분 안전점검 생활화",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 10,
@@ -284,6 +349,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "보행자 전용 통로 이용 철저 및 자재 적치장 모서리 사각지대 일시정지·경적 울림 준수",
       "가을철 건조기 진입에 따른 지정장소 외 흡연 금지 및 인화성 물질(유류·도료) 보관함 정돈",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 11,
@@ -293,6 +360,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "일몰 시간 단축에 따른 작업장·통로 조명 조도 점검 및 야간·박명 시 반사조끼 착용",
       "일교차 확대에 따른 뇌·심혈관계 질환 예방을 위한 작업 전 혈압·건강상태 문진 실시",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     month: 12,
@@ -302,6 +371,8 @@ const DEFAULT_MONTHLY_TOPICS: MonthlyTopicItem[] = [
       "한파 시 건설기계·지게차·크레인 예열 운행 및 노면 결빙 구간 제빙 작업 후 이동",
       "동절기 화기·전열기구 사용 증가에 따른 화재 예방 점검 및 밀폐구역 일산화탄소 중독 예방",
     ],
+    fileUrl: "",
+    fileName: "",
   },
 ];
 
@@ -320,6 +391,8 @@ const DEFAULT_SPECIAL_WORKS: SpecialWorkItem[] = [
       "신호방법 통일 및 공동작업 시 하부 출입통제에 관한 사항",
       "그 밖에 안전·보건관리에 필요한 사항",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     code: "제38호",
@@ -335,6 +408,8 @@ const DEFAULT_SPECIAL_WORKS: SpecialWorkItem[] = [
       "가스 등 농도 측정 및 환기에 관한 사항",
       "보호구 착용 및 비상시 대피 요령에 관한 사항",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     code: "제2호",
@@ -350,6 +425,8 @@ const DEFAULT_SPECIAL_WORKS: SpecialWorkItem[] = [
       "안전기 및 보호구(차광보안경·용접장갑·방진마스크) 취급에 관한 사항",
       "화재 예방 및 소화기구 취급에 관한 사항",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     code: "제34호",
@@ -365,6 +442,8 @@ const DEFAULT_SPECIAL_WORKS: SpecialWorkItem[] = [
       "작업의 시작 전과 작업 중의 환기에 관한 사항 (급·배기 환기팬 연속 가동)",
       "감시인 배치 및 출입인원 점검에 관한 사항",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     code: "제33호",
@@ -379,6 +458,8 @@ const DEFAULT_SPECIAL_WORKS: SpecialWorkItem[] = [
       "신호방법 및 협착 방지 안전거리 확보에 관한 사항",
       "보호구 착용 및 근골격계 질환 예방에 관한 사항",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     code: "제5호",
@@ -393,6 +474,8 @@ const DEFAULT_SPECIAL_WORKS: SpecialWorkItem[] = [
       "지반 상태 확인 및 이동 시 전도 예방에 관한 사항",
       "유도자 배치 및 가공전선 접촉 예방에 관한 사항",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     code: "제19호",
@@ -408,6 +491,8 @@ const DEFAULT_SPECIAL_WORKS: SpecialWorkItem[] = [
       "보호구의 종류 및 사용에 관한 사항",
       "그 밖에 안전·보건관리에 필요한 사항",
     ],
+    fileUrl: "",
+    fileName: "",
   },
   {
     code: "제20호",
@@ -423,6 +508,8 @@ const DEFAULT_SPECIAL_WORKS: SpecialWorkItem[] = [
       "붕괴·낙하 재해 예방 및 작업지휘자 배치에 관한 사항",
       "그 밖에 안전·보건관리에 필요한 사항",
     ],
+    fileUrl: "",
+    fileName: "",
   },
 ];
 
@@ -430,6 +517,157 @@ function getTodayYmd() {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+async function uploadMaterialToStorage(
+  file: File,
+  folder: string
+): Promise<{ url: string; originalName: string }> {
+  const rawExt = file.name.includes(".") ? file.name.split(".").pop() || "pdf" : "pdf";
+  const safeExt = rawExt.replace(/[^a-zA-Z0-9]/g, "") || "pdf";
+  const safePath = `${folder}/${Date.now()}_${Math.random()
+    .toString(36)
+    .slice(2, 8)}.${safeExt}`;
+
+  const { error } = await supabase.storage
+    .from(STORAGE_BUCKET)
+    .upload(safePath, file, {
+      upsert: true,
+      contentType: file.type || undefined,
+    });
+
+  if (error) {
+    throw new Error(
+      `${error.message}\n(Supabase SQL Editor에서 safety-edu-files Storage 버킷 생성 SQL을 먼저 실행해 주세요.)`
+    );
+  }
+
+  const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(safePath);
+  return {
+    url: data.publicUrl,
+    originalName: file.name,
+  };
+}
+
+async function triggerOriginalFileDownload(url: string, originalName: string) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("fetch failed");
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = originalName || "교육자료.pdf";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(blobUrl);
+  } catch {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = originalName || "교육자료.pdf";
+    a.target = "_blank";
+    a.rel = "noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+}
+
+/** PDF URL(또는 이미지 URL)을 인쇄용 고해상도 페이지 이미지 배열로 변환 */
+async function renderMaterialFileToPrintPages(
+  file: AttachedMaterialFile
+): Promise<{ pages: string[]; unsupportedReason?: string }> {
+  const cleanUrl = (file.url || "").split("?")[0].toLowerCase();
+  const cleanName = (file.name || "").toLowerCase();
+
+  if (
+    cleanUrl.endsWith(".png") ||
+    cleanUrl.endsWith(".jpg") ||
+    cleanUrl.endsWith(".jpeg") ||
+    cleanUrl.endsWith(".webp") ||
+    cleanName.endsWith(".png") ||
+    cleanName.endsWith(".jpg") ||
+    cleanName.endsWith(".jpeg") ||
+    cleanName.endsWith(".webp")
+  ) {
+    return { pages: [file.url] };
+  }
+
+  if (!cleanUrl.endsWith(".pdf") && !cleanName.endsWith(".pdf")) {
+    return {
+      pages: [],
+      unsupportedReason: `'${file.name}' 파일은 PDF가 아니므로 [교육자료 다운로드] 후 별도 출력해 주세요.`,
+    };
+  }
+
+  // 브라우저에 pdfjsLib 동적 로드 (별도 npm 패키지 설치 불필요)
+  const w = window as unknown as {
+    pdfjsLib?: {
+      GlobalWorkerOptions: { workerSrc: string };
+      getDocument: (src: string) => {
+        promise: Promise<{
+          numPages: number;
+          getPage: (n: number) => Promise<{
+            getViewport: (opts: { scale: number }) => { width: number; height: number };
+            render: (opts: {
+              canvasContext: CanvasRenderingContext2D;
+              viewport: { width: number; height: number };
+            }) => { promise: Promise<void> };
+          }>;
+        }>;
+      };
+    };
+  };
+
+  if (!w.pdfjsLib) {
+    await new Promise<void>((resolve, reject) => {
+      const existing = document.querySelector('script[data-pdfjs="true"]');
+      if (existing) {
+        existing.addEventListener("load", () => resolve());
+        existing.addEventListener("error", () =>
+          reject(new Error("PDF 뷰어 스크립트 로드 실패"))
+        );
+        return;
+      }
+      const script = document.createElement("script");
+      script.src =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+      script.async = true;
+      script.setAttribute("data-pdfjs", "true");
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error("PDF 뷰어 스크립트 로드 실패"));
+      document.head.appendChild(script);
+    });
+  }
+
+  if (!w.pdfjsLib) {
+    return {
+      pages: [],
+      unsupportedReason: "PDF 변환기를 불러오지 못했습니다. 다운로드 후 인쇄해 주세요.",
+    };
+  }
+
+  w.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  const pdfDoc = await w.pdfjsLib.getDocument(file.url).promise;
+  const maxPages = Math.min(pdfDoc.numPages, 40);
+  const renderedPages: string[] = [];
+
+  for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
+    const page = await pdfDoc.getPage(pageNo);
+    const viewport = page.getViewport({ scale: 1.55 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) continue;
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    renderedPages.push(canvas.toDataURL("image/jpeg", 0.86));
+  }
+
+  return { pages: renderedPages };
 }
 
 async function resizeImageToDataUrl(
@@ -627,7 +865,7 @@ function SignaturePadBox({
   );
 }
 
-/** A4 교육일지 양식 렌더링 공용 컴포넌트 (작성 미리보기 및 저장 일지 출력 공용) */
+/** A4 교육일지 양식 렌더링 공용 컴포넌트 (교육방법 · 사용교재 · 인원현황 · 2단 고정 서명 격자 포함) */
 function EduA4Document({
   legalBasis,
   hideApprovalBox,
@@ -637,6 +875,8 @@ function EduA4Document({
   eduTitle,
   eduPlace,
   instructorDisplay,
+  eduMethods,
+  materialNames,
   attendees,
   specialHeader,
   docSubject,
@@ -652,6 +892,8 @@ function EduA4Document({
   eduTitle: string;
   eduPlace: string;
   instructorDisplay: string;
+  eduMethods: string[];
+  materialNames: string;
   attendees: AttendeeItem[];
   specialHeader?: { code: string; workDesc: string; appliedTrades: string } | null;
   docSubject: string;
@@ -660,6 +902,11 @@ function EduA4Document({
   photo2Url: string;
 }) {
   const attachedPhotoCount = (photo1Url ? 1 : 0) + (photo2Url ? 1 : 0);
+  const signedCount = attendees.filter((a) => !!a.signDataUrl).length;
+
+  // 2단 고정 격자 서명란 계산 (기본 10칸 = 좌 5 + 우 5, 10명 초과 시 2의 배수로 자동 확장)
+  const totalSlots = Math.max(10, Math.ceil(attendees.length / 2) * 2);
+  const halfSlots = totalSlots / 2;
 
   return (
     <div
@@ -669,7 +916,7 @@ function EduA4Document({
         border: "1px solid #cbd5e1",
         borderRadius: 12,
         boxShadow: "0 8px 24px rgba(15, 23, 42, 0.08)",
-        padding: "26px 28px",
+        padding: "24px 26px",
         color: "#0f172a",
       }}
     >
@@ -680,16 +927,16 @@ function EduA4Document({
           justifyContent: "space-between",
           alignItems: "flex-end",
           gap: 12,
-          marginBottom: 14,
+          marginBottom: 12,
           borderBottom: "2px solid #0f172a",
-          paddingBottom: 10,
+          paddingBottom: 9,
         }}
       >
         <div>
-          <h1 style={{ margin: "0 0 4px 0", fontSize: 23, letterSpacing: "0.04em" }}>
+          <h1 style={{ margin: "0 0 4px 0", fontSize: 22, letterSpacing: "0.04em" }}>
             안전보건교육 실시 일지
           </h1>
-          <div style={{ fontSize: 12, color: "#334155" }}>{legalBasis}</div>
+          <div style={{ fontSize: 11.5, color: "#334155" }}>{legalBasis}</div>
         </div>
 
         {!hideApprovalBox && (
@@ -743,9 +990,9 @@ function EduA4Document({
                 </th>
               </tr>
               <tr>
-                <td style={{ border: "1px solid #334155", height: 42, width: 60 }} />
-                <td style={{ border: "1px solid #334155", height: 42, width: 60 }} />
-                <td style={{ border: "1px solid #334155", height: 42, width: 60 }} />
+                <td style={{ border: "1px solid #334155", height: 40, width: 60 }} />
+                <td style={{ border: "1px solid #334155", height: 40, width: 60 }} />
+                <td style={{ border: "1px solid #334155", height: 40, width: 60 }} />
               </tr>
             </tbody>
           </table>
@@ -757,8 +1004,8 @@ function EduA4Document({
         style={{
           width: "100%",
           borderCollapse: "collapse",
-          fontSize: 12.5,
-          marginBottom: 12,
+          fontSize: 12,
+          marginBottom: 10,
         }}
       >
         <tbody>
@@ -767,28 +1014,28 @@ function EduA4Document({
               style={{
                 border: "1px solid #475569",
                 background: "#f1f5f9",
-                padding: "7px 10px",
-                width: "18%",
+                padding: "6px 9px",
+                width: "16%",
                 textAlign: "left",
               }}
             >
               협력업체명
             </th>
-            <td style={{ border: "1px solid #475569", padding: "7px 10px", width: "32%" }}>
+            <td style={{ border: "1px solid #475569", padding: "6px 9px", width: "34%" }}>
               <b>{partnerName}</b>
             </td>
             <th
               style={{
                 border: "1px solid #475569",
                 background: "#f1f5f9",
-                padding: "7px 10px",
-                width: "18%",
+                padding: "6px 9px",
+                width: "16%",
                 textAlign: "left",
               }}
             >
               교육 일자
             </th>
-            <td style={{ border: "1px solid #475569", padding: "7px 10px", width: "32%" }}>
+            <td style={{ border: "1px solid #475569", padding: "6px 9px", width: "34%" }}>
               {eduDate} {eduDuration ? `(${eduDuration})` : ""}
             </td>
           </tr>
@@ -797,26 +1044,26 @@ function EduA4Document({
               style={{
                 border: "1px solid #475569",
                 background: "#f1f5f9",
-                padding: "7px 10px",
+                padding: "6px 9px",
                 textAlign: "left",
               }}
             >
               교육 구분
             </th>
-            <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+            <td style={{ border: "1px solid #475569", padding: "6px 9px" }}>
               <b>{eduTitle}</b>
             </td>
             <th
               style={{
                 border: "1px solid #475569",
                 background: "#f1f5f9",
-                padding: "7px 10px",
+                padding: "6px 9px",
                 textAlign: "left",
               }}
             >
               교육 장소
             </th>
-            <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+            <td style={{ border: "1px solid #475569", padding: "6px 9px" }}>
               {eduPlace.trim() || " "}
             </td>
           </tr>
@@ -825,28 +1072,60 @@ function EduA4Document({
               style={{
                 border: "1px solid #475569",
                 background: "#f1f5f9",
-                padding: "7px 10px",
+                padding: "6px 9px",
                 textAlign: "left",
               }}
             >
               교육 강사
             </th>
-            <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+            <td style={{ border: "1px solid #475569", padding: "6px 9px" }}>
               {instructorDisplay || " "}
             </td>
             <th
               style={{
                 border: "1px solid #475569",
                 background: "#f1f5f9",
-                padding: "7px 10px",
+                padding: "6px 9px",
                 textAlign: "left",
               }}
             >
-              참석 인원
+              인원 현황
             </th>
-            <td style={{ border: "1px solid #475569", padding: "7px 10px" }}>
-              총 <b>{attendees.length}</b>명 (서명 완료{" "}
-              {attendees.filter((a) => !!a.signDataUrl).length}명)
+            <td style={{ border: "1px solid #475569", padding: "6px 9px" }}>
+              대상 <b>{attendees.length}</b>명 / 참석 <b>{attendees.length}</b>명 (서명{" "}
+              <b>{signedCount}</b>명)
+            </td>
+          </tr>
+          <tr>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "6px 9px",
+                textAlign: "left",
+              }}
+            >
+              교육 방법
+            </th>
+            <td style={{ border: "1px solid #475569", padding: "6px 9px" }}>
+              {EDU_METHODS_OPTIONS.map((m) => (
+                <span key={m} style={{ marginRight: 8, whiteSpace: "nowrap" }}>
+                  {eduMethods.includes(m) ? "☑" : "☐"} {m}
+                </span>
+              ))}
+            </td>
+            <th
+              style={{
+                border: "1px solid #475569",
+                background: "#f1f5f9",
+                padding: "6px 9px",
+                textAlign: "left",
+              }}
+            >
+              사용 교재
+            </th>
+            <td style={{ border: "1px solid #475569", padding: "6px 9px" }}>
+              {materialNames.trim() || "현장 안전보건 교육자료"}
             </td>
           </tr>
           {specialHeader && (
@@ -855,18 +1134,18 @@ function EduA4Document({
                 style={{
                   border: "1px solid #475569",
                   background: "#f1f5f9",
-                  padding: "7px 10px",
+                  padding: "6px 9px",
                   textAlign: "left",
                 }}
               >
                 특별교육 항목
               </th>
-              <td colSpan={3} style={{ border: "1px solid #475569", padding: "7px 10px" }}>
+              <td colSpan={3} style={{ border: "1px solid #475569", padding: "6px 9px" }}>
                 <b>
                   [{specialHeader.code}] {specialHeader.workDesc}
                 </b>
                 {specialHeader.appliedTrades && (
-                  <div style={{ fontSize: 11.5, color: "#475569", marginTop: 2 }}>
+                  <div style={{ fontSize: 11, color: "#475569", marginTop: 2 }}>
                     ※ 적용 공종: {specialHeader.appliedTrades}
                   </div>
                 )}
@@ -878,14 +1157,14 @@ function EduA4Document({
               style={{
                 border: "1px solid #475569",
                 background: "#f1f5f9",
-                padding: "7px 10px",
+                padding: "6px 9px",
                 textAlign: "left",
               }}
             >
               교육 주제
             </th>
-            <td colSpan={3} style={{ border: "1px solid #475569", padding: "7px 10px" }}>
-              <b style={{ fontSize: 13 }}>{docSubject}</b>
+            <td colSpan={3} style={{ border: "1px solid #475569", padding: "6px 9px" }}>
+              <b style={{ fontSize: 12.5 }}>{docSubject}</b>
             </td>
           </tr>
         </tbody>
@@ -896,8 +1175,8 @@ function EduA4Document({
         style={{
           width: "100%",
           borderCollapse: "collapse",
-          fontSize: 12.5,
-          marginBottom: 12,
+          fontSize: 12,
+          marginBottom: 10,
         }}
       >
         <thead>
@@ -906,9 +1185,9 @@ function EduA4Document({
               style={{
                 border: "1px solid #475569",
                 background: "#f1f5f9",
-                padding: "7px 10px",
+                padding: "6px 9px",
                 textAlign: "center",
-                fontSize: 13,
+                fontSize: 12.5,
               }}
             >
               주요 교육 내용 및 안전보건 수칙
@@ -920,21 +1199,21 @@ function EduA4Document({
             <td
               style={{
                 border: "1px solid #475569",
-                padding: "11px 12px",
-                lineHeight: 1.65,
+                padding: "9px 11px",
+                lineHeight: 1.58,
               }}
             >
               {eduSections.map((sec, sIdx) => (
                 <div
                   key={`${sec.heading}-${sIdx}`}
-                  style={{ marginBottom: sIdx < eduSections.length - 1 ? 10 : 0 }}
+                  style={{ marginBottom: sIdx < eduSections.length - 1 ? 8 : 0 }}
                 >
                   <b>{sec.heading}</b>
                   {sec.subHeading && (
-                    <div style={{ fontWeight: 700, marginTop: 3 }}>{sec.subHeading}</div>
+                    <div style={{ fontWeight: 700, marginTop: 2 }}>{sec.subHeading}</div>
                   )}
                   {sec.bullets.length > 0 && (
-                    <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
+                    <ul style={{ margin: "3px 0 0 18px", padding: 0 }}>
                       {sec.bullets.map((line, bIdx) => (
                         <li key={`${bIdx}-${line.slice(0, 12)}`}>{line}</li>
                       ))}
@@ -952,8 +1231,8 @@ function EduA4Document({
         style={{
           width: "100%",
           borderCollapse: "collapse",
-          fontSize: 12.5,
-          marginBottom: 10,
+          fontSize: 12,
+          marginBottom: 8,
         }}
       >
         <thead>
@@ -963,7 +1242,7 @@ function EduA4Document({
               style={{
                 border: "1px solid #475569",
                 background: "#f1f5f9",
-                padding: "6px 10px",
+                padding: "5px 9px",
                 textAlign: "center",
               }}
             >
@@ -979,8 +1258,8 @@ function EduA4Document({
                 style={{
                   border: "1px solid #475569",
                   width: "50%",
-                  height: 175,
-                  padding: 6,
+                  height: 158,
+                  padding: 5,
                   textAlign: "center",
                   verticalAlign: "middle",
                 }}
@@ -991,7 +1270,7 @@ function EduA4Document({
                     alt={`교육 실시 사진 #${idx + 1}`}
                     style={{
                       width: "100%",
-                      height: 162,
+                      height: 146,
                       objectFit: "cover",
                       borderRadius: 4,
                     }}
@@ -999,7 +1278,7 @@ function EduA4Document({
                 ) : (
                   <div
                     style={{
-                      height: 158,
+                      height: 142,
                       border: "1px dashed #94a3b8",
                       borderRadius: 6,
                       display: "flex",
@@ -1007,11 +1286,11 @@ function EduA4Document({
                       alignItems: "center",
                       justifyContent: "center",
                       color: "#64748b",
-                      fontSize: 12,
+                      fontSize: 11.5,
                     }}
                   >
                     <b>교육 실시 사진 #{idx + 1} 부착란</b>
-                    <span style={{ fontSize: 11, marginTop: 2 }}>
+                    <span style={{ fontSize: 10.5, marginTop: 2 }}>
                       (첨부된 교육 사진이 없습니다)
                     </span>
                   </div>
@@ -1025,80 +1304,116 @@ function EduA4Document({
       <div
         style={{
           textAlign: "center",
-          fontSize: 12,
+          fontSize: 11.5,
           color: "#334155",
-          margin: "8px 0 12px",
+          margin: "6px 0 8px",
           fontWeight: 600,
         }}
       >
         산업안전보건법 제29조에 의거 위와 같이 안전보건교육을 성실히 실시하였음을 확인합니다.
       </div>
 
-      {/* 교육 참석자 명단 및 서명부 (번호 · 성명 · 본인 서명) */}
+      {/* 2단 고정 격자 교육 참석자 서명부 (번호 · 성명 · 본인 서명) */}
       <table
         style={{
           width: "100%",
           borderCollapse: "collapse",
-          fontSize: 12.5,
+          fontSize: 11.5,
           textAlign: "center",
         }}
       >
         <thead>
           <tr style={{ background: "#f1f5f9" }}>
-            <th style={{ border: "1px solid #475569", padding: "6px 8px", width: 64 }}>
+            <th style={{ border: "1px solid #475569", padding: "5px 4px", width: 38 }}>
               번호
             </th>
-            <th style={{ border: "1px solid #475569", padding: "6px 8px", width: "42%" }}>
+            <th style={{ border: "1px solid #475569", padding: "5px 6px", width: "21%" }}>
               성명
             </th>
-            <th style={{ border: "1px solid #475569", padding: "6px 8px" }}>
+            <th
+              style={{
+                border: "1px solid #475569",
+                borderRight: "2px solid #334155",
+                padding: "5px 6px",
+                width: "22%",
+              }}
+            >
+              본인 서명
+            </th>
+            <th style={{ border: "1px solid #475569", padding: "5px 4px", width: 38 }}>
+              번호
+            </th>
+            <th style={{ border: "1px solid #475569", padding: "5px 6px", width: "21%" }}>
+              성명
+            </th>
+            <th style={{ border: "1px solid #475569", padding: "5px 6px" }}>
               본인 서명
             </th>
           </tr>
         </thead>
         <tbody>
-          {attendees.length === 0 ? (
-            <tr>
-              <td
-                colSpan={3}
-                style={{
-                  border: "1px solid #475569",
-                  padding: 16,
-                  color: "#64748b",
-                }}
-              >
-                등록된 교육 참석 근로자가 없습니다.
-              </td>
-            </tr>
-          ) : (
-            attendees.map((att, idx) => (
-              <tr key={att.id}>
-                <td style={{ border: "1px solid #475569", padding: "6px 8px" }}>
-                  {idx + 1}
+          {Array.from({ length: halfSlots }, (_, rowIdx) => {
+            const leftIdx = rowIdx;
+            const rightIdx = rowIdx + halfSlots;
+            const leftAtt = attendees[leftIdx];
+            const rightAtt = attendees[rightIdx];
+
+            return (
+              <tr key={rowIdx}>
+                {/* 좌측 칸 */}
+                <td style={{ border: "1px solid #475569", padding: "4px", height: 32 }}>
+                  {leftIdx + 1}
                 </td>
-                <td style={{ border: "1px solid #475569", padding: "6px 8px" }}>
-                  <b>{att.name}</b>
+                <td style={{ border: "1px solid #475569", padding: "4px 6px" }}>
+                  <b>{leftAtt ? leftAtt.name : ""}</b>
                 </td>
                 <td
                   style={{
                     border: "1px solid #475569",
-                    padding: "3px 8px",
-                    height: 38,
+                    borderRight: "2px solid #334155",
+                    padding: "2px 4px",
                   }}
                 >
-                  {att.signDataUrl ? (
-                    <img
-                      src={att.signDataUrl}
-                      alt={`${att.name} 서명`}
-                      style={{ maxHeight: 32, maxWidth: 110, objectFit: "contain" }}
-                    />
+                  {leftAtt ? (
+                    leftAtt.signDataUrl ? (
+                      <img
+                        src={leftAtt.signDataUrl}
+                        alt={`${leftAtt.name} 서명`}
+                        style={{ maxHeight: 26, maxWidth: 85, objectFit: "contain" }}
+                      />
+                    ) : (
+                      <span style={{ color: "#94a3b8", fontSize: 10.5 }}>(미서명)</span>
+                    )
                   ) : (
-                    <span style={{ color: "#94a3b8", fontSize: 11.5 }}>(미서명)</span>
+                    ""
+                  )}
+                </td>
+
+                {/* 우측 칸 */}
+                <td style={{ border: "1px solid #475569", padding: "4px" }}>
+                  {rightIdx + 1}
+                </td>
+                <td style={{ border: "1px solid #475569", padding: "4px 6px" }}>
+                  <b>{rightAtt ? rightAtt.name : ""}</b>
+                </td>
+                <td style={{ border: "1px solid #475569", padding: "2px 4px" }}>
+                  {rightAtt ? (
+                    rightAtt.signDataUrl ? (
+                      <img
+                        src={rightAtt.signDataUrl}
+                        alt={`${rightAtt.name} 서명`}
+                        style={{ maxHeight: 26, maxWidth: 85, objectFit: "contain" }}
+                      />
+                    ) : (
+                      <span style={{ color: "#94a3b8", fontSize: 10.5 }}>(미서명)</span>
+                    )
+                  ) : (
+                    ""
                   )}
                 </td>
               </tr>
-            ))
-          )}
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -1120,7 +1435,7 @@ export default function SafetyLegalEducationPage() {
   const [largeFont, setLargeFont] = useState(false);
   const [noticeMsg, setNoticeMsg] = useState("");
 
-  // ==================== [교육 내용 마스터 상태 (관리자 편집·저장 가능)] ====================
+  // ==================== [교육 내용 및 교육자료 파일 마스터 상태] ====================
   const [baseContentsMap, setBaseContentsMap] = useState<Record<EduTypeKey, string[]>>({
     신규: [...EDU_TYPE_META["신규"].baseContents],
     정기: [...EDU_TYPE_META["정기"].baseContents],
@@ -1129,6 +1444,17 @@ export default function SafetyLegalEducationPage() {
     MSDS: [...EDU_TYPE_META["MSDS"].baseContents],
     월별: [...EDU_TYPE_META["월별"].baseContents],
   });
+  const [baseMaterialMap, setBaseMaterialMap] = useState<
+    Record<EduTypeKey, { url: string; name: string }>
+  >({
+    신규: { url: "", name: "" },
+    정기: { url: "", name: "" },
+    특별: { url: "", name: "" },
+    관리감독자: { url: "", name: "" },
+    MSDS: { url: "", name: "" },
+    월별: { url: "", name: "" },
+  });
+
   const [specialWorks, setSpecialWorks] = useState<SpecialWorkItem[]>(
     DEFAULT_SPECIAL_WORKS
   );
@@ -1136,7 +1462,17 @@ export default function SafetyLegalEducationPage() {
     DEFAULT_MONTHLY_TOPICS
   );
 
-  // 교육 내용 관리 탭 전용 편집 상태
+  // MSDS 교육용 제품종류·제품명·PDF 매칭 상태
+  const [msdsItems, setMsdsItems] = useState<MsdsProductItem[]>([]);
+  const [activeMsdsCategory, setActiveMsdsCategory] = useState<string>("");
+  const [selectedMsdsIds, setSelectedMsdsIds] = useState<string[]>([]);
+  const [newMsdsCategory, setNewMsdsCategory] = useState<string>("");
+  const [newMsdsProductName, setNewMsdsProductName] = useState<string>("");
+  const [newMsdsFile, setNewMsdsFile] = useState<File | null>(null);
+  const [savingMsdsItem, setSavingMsdsItem] = useState<boolean>(false);
+  const [uploadingMsdsRowId, setUploadingMsdsRowId] = useState<string | null>(null);
+
+  // 관리자 대시보드 편집 상태
   const [manageEduType, setManageEduType] = useState<EduTypeKey>("신규");
   const [manageSpecialCode, setManageSpecialCode] = useState<string>("제14호");
   const [manageMonth, setManageMonth] = useState<number>(
@@ -1146,6 +1482,7 @@ export default function SafetyLegalEducationPage() {
   const [editingBulletIdx, setEditingBulletIdx] = useState<number | null>(null);
   const [editingBulletVal, setEditingBulletVal] = useState<string>("");
   const [savingTemplate, setSavingTemplate] = useState<boolean>(false);
+  const [uploadingTemplateFile, setUploadingTemplateFile] = useState<boolean>(false);
 
   // 새 특별교육 작업 추가 입력 상태
   const [showAddSpecialForm, setShowAddSpecialForm] = useState<boolean>(false);
@@ -1165,6 +1502,13 @@ export default function SafetyLegalEducationPage() {
     null
   );
 
+  // 저장 일지 모달 전용 인쇄 체크박스 및 렌더링 페이지
+  const [modalPrintLog, setModalPrintLog] = useState<boolean>(true);
+  const [modalPrintMaterial, setModalPrintMaterial] = useState<boolean>(false);
+  const [modalMaterialPages, setModalMaterialPages] = useState<string[]>([]);
+  const [modalMaterialWarn, setModalMaterialWarn] = useState<string>("");
+  const [renderingModalPdf, setRenderingModalPdf] = useState<boolean>(false);
+
   // ==================== [일지 작성 화면 상태] ====================
   const [selectedEduType, setSelectedEduType] = useState<EduTypeKey | null>(null);
   const [partnerSelect, setPartnerSelect] = useState<string>("다인스틸");
@@ -1176,20 +1520,21 @@ export default function SafetyLegalEducationPage() {
   const [eduPlace, setEduPlace] = useState<string>("");
   const [instructorName, setInstructorName] = useState<string>("");
   const [instructorRole, setInstructorRole] = useState<string>("");
+  const [eduMethods, setEduMethods] = useState<string[]>(["강의식", "TBM 토의"]);
+  const [customMaterialText, setCustomMaterialText] = useState<string>("");
   const [hideApprovalBox, setHideApprovalBox] = useState<boolean>(false);
+
+  // 작성 화면 인쇄 체크박스 (일지 / 교육자료) 및 변환된 PDF 페이지
+  const [printIncludeLog, setPrintIncludeLog] = useState<boolean>(true);
+  const [printIncludeMaterial, setPrintIncludeMaterial] = useState<boolean>(false);
+  const [writeMaterialPages, setWriteMaterialPages] = useState<string[]>([]);
+  const [writeMaterialWarn, setWriteMaterialWarn] = useState<string>("");
+  const [renderingWritePdf, setRenderingWritePdf] = useState<boolean>(false);
 
   // 특별교육 대상 작업 선택
   const [specialSearch, setSpecialSearch] = useState<string>("");
   const [onlyMajorSpecial, setOnlyMajorSpecial] = useState<boolean>(false);
   const [selectedSpecialCode, setSelectedSpecialCode] = useState<string>("제14호");
-
-// MSDS 교육용 제품 마스터 (제품종류 -> 제품명) 및 복수 선택 상태
-  const [msdsItems, setMsdsItems] = useState<MsdsProductItem[]>([]);
-  const [activeMsdsCategory, setActiveMsdsCategory] = useState<string>("");
-  const [selectedMsdsIds, setSelectedMsdsIds] = useState<string[]>([]);
-  const [newMsdsCategory, setNewMsdsCategory] = useState<string>("");
-  const [newMsdsProductName, setNewMsdsProductName] = useState<string>("");
-  const [savingMsdsItem, setSavingMsdsItem] = useState<boolean>(false);
 
   // 월별 안전보건교육 대상 월
   const [selectedMonth, setSelectedMonth] = useState<number>(
@@ -1257,7 +1602,7 @@ export default function SafetyLegalEducationPage() {
     if (!configured) return;
     setLoadingLogs(true);
 
-const [msdsRes, tplRes, logRes] = await Promise.all([
+    const [msdsRes, tplRes, logRes] = await Promise.all([
       supabase
         .from("safety_edu_msds_items")
         .select("*")
@@ -1319,6 +1664,15 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
         MSDS: [...EDU_TYPE_META["MSDS"].baseContents],
         월별: [...EDU_TYPE_META["월별"].baseContents],
       };
+      const nextBaseMat: Record<EduTypeKey, { url: string; name: string }> = {
+        신규: { url: "", name: "" },
+        정기: { url: "", name: "" },
+        특별: { url: "", name: "" },
+        관리감독자: { url: "", name: "" },
+        MSDS: { url: "", name: "" },
+        월별: { url: "", name: "" },
+      };
+
       const specialFromDb: SpecialWorkItem[] = [];
       const monthlyMap = new Map<number, MonthlyTopicItem>();
       DEFAULT_MONTHLY_TOPICS.forEach((m) => monthlyMap.set(m.month, { ...m }));
@@ -1326,6 +1680,8 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
       for (const row of tplRes.data) {
         const eType = row.edu_type as EduTypeKey;
         const arr = Array.isArray(row.items) ? (row.items as string[]) : [];
+        const fUrl = (row.file_url as string) || "";
+        const fName = (row.file_name as string) || "";
 
         if (eType === "특별" && row.sub_key !== "default") {
           specialFromDb.push({
@@ -1336,6 +1692,8 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
             workDesc: row.sub_title || row.sub_key,
             appliedTrades: row.applied_trades || "",
             legalContents: arr,
+            fileUrl: fUrl,
+            fileName: fName,
           });
         } else if (eType === "월별" && row.sub_key !== "default") {
           const mNum = Number(row.sub_key);
@@ -1344,14 +1702,19 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
               month: mNum,
               theme: row.sub_title || `${mNum}월 중점 안전보건교육`,
               points: arr,
+              fileUrl: fUrl,
+              fileName: fName,
             });
           }
         } else if (nextBase[eType]) {
           nextBase[eType] = arr;
+          nextBaseMat[eType] = { url: fUrl, name: fName };
         }
       }
 
       setBaseContentsMap(nextBase);
+      setBaseMaterialMap(nextBaseMat);
+
       if (specialFromDb.length > 0) {
         setSpecialWorks(specialFromDb);
         if (!specialFromDb.some((s) => s.code === selectedSpecialCode)) {
@@ -1378,6 +1741,176 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
       loadTemplatesAndLogs();
     }
   }, [canManage]);
+
+  // 현재 일지 작성 화면에서 연결된 교육자료 파일 목록 계산
+  const activeEduType: EduTypeKey = selectedEduType || "신규";
+  const selectedSpecialItem =
+    specialWorks.find((item) => item.code === selectedSpecialCode) ||
+    specialWorks[0];
+  const currentMonthlyInfo =
+    monthlyTopics.find((m) => m.month === selectedMonth) || monthlyTopics[0];
+  const msdsCategories = Array.from(new Set(msdsItems.map((m) => m.category)));
+  const selectedMsdsItems = msdsItems.filter((m) =>
+    selectedMsdsIds.includes(m.id)
+  );
+
+  const activeMaterialFiles: AttachedMaterialFile[] = (() => {
+    if (!selectedEduType) return [];
+    if (selectedEduType === "MSDS") {
+      const list: AttachedMaterialFile[] = [];
+      for (const item of selectedMsdsItems) {
+        if (item.file_url) {
+          list.push({
+            name: item.file_name || `${item.product_name}_MSDS.pdf`,
+            url: item.file_url,
+            label: `[${item.category}] ${item.product_name}`,
+          });
+        }
+      }
+      if (baseMaterialMap["MSDS"]?.url) {
+        list.push({
+          name: baseMaterialMap["MSDS"].name || "MSDS_공통교육자료.pdf",
+          url: baseMaterialMap["MSDS"].url,
+          label: "MSDS 공통 교육자료",
+        });
+      }
+      return list;
+    }
+    if (selectedEduType === "특별") {
+      const list: AttachedMaterialFile[] = [];
+      if (selectedSpecialItem?.fileUrl) {
+        list.push({
+          name:
+            selectedSpecialItem.fileName ||
+            `특별교육_${selectedSpecialItem.code}.pdf`,
+          url: selectedSpecialItem.fileUrl,
+          label: `${selectedSpecialItem.code} 교육자료`,
+        });
+      }
+      if (baseMaterialMap["특별"]?.url) {
+        list.push({
+          name: baseMaterialMap["특별"].name || "특별교육_공통자료.pdf",
+          url: baseMaterialMap["특별"].url,
+          label: "특별교육 공통자료",
+        });
+      }
+      return list;
+    }
+    if (selectedEduType === "월별") {
+      const list: AttachedMaterialFile[] = [];
+      if (currentMonthlyInfo?.fileUrl) {
+        list.push({
+          name: currentMonthlyInfo.fileName || `${selectedMonth}월_안전교육자료.pdf`,
+          url: currentMonthlyInfo.fileUrl,
+          label: `${selectedMonth}월 교육자료`,
+        });
+      }
+      if (baseMaterialMap["월별"]?.url) {
+        list.push({
+          name: baseMaterialMap["월별"].name || "월별_공통교육자료.pdf",
+          url: baseMaterialMap["월별"].url,
+          label: "월별 공통자료",
+        });
+      }
+      return list;
+    }
+    const baseMat = baseMaterialMap[selectedEduType];
+    if (baseMat?.url) {
+      return [
+        {
+          name: baseMat.name || `${EDU_TYPE_META[selectedEduType].title}_교안.pdf`,
+          url: baseMat.url,
+          label: `${EDU_TYPE_META[selectedEduType].title} 교안`,
+        },
+      ];
+    }
+    return [];
+  })();
+
+  const activeMaterialUrlsKey = activeMaterialFiles.map((f) => f.url).join("|");
+
+  // [일지 작성]에서 '교육자료' 인쇄 체크박스 선택 시 첨부 PDF를 페이지 이미지로 미리 변환
+  useEffect(() => {
+    let cancelled = false;
+
+    async function convertWriteMaterials() {
+      if (!printIncludeMaterial || activeMaterialFiles.length === 0) {
+        setWriteMaterialPages([]);
+        setWriteMaterialWarn("");
+        setRenderingWritePdf(false);
+        return;
+      }
+
+      setRenderingWritePdf(true);
+      setWriteMaterialWarn("");
+      const allPages: string[] = [];
+      const warns: string[] = [];
+
+      for (const f of activeMaterialFiles) {
+        try {
+          const res = await renderMaterialFileToPrintPages(f);
+          allPages.push(...res.pages);
+          if (res.unsupportedReason) warns.push(res.unsupportedReason);
+        } catch {
+          warns.push(`'${f.name}' 변환 중 오류가 발생했습니다. 다운로드 후 인쇄해 주세요.`);
+        }
+      }
+
+      if (!cancelled) {
+        setWriteMaterialPages(allPages);
+        setWriteMaterialWarn(warns.join(" / "));
+        setRenderingWritePdf(false);
+      }
+    }
+
+    convertWriteMaterials();
+    return () => {
+      cancelled = true;
+    };
+  }, [printIncludeMaterial, activeMaterialUrlsKey]);
+
+  // [저장된 교육일지 모달]에서 '교육자료' 인쇄 체크박스 선택 시 PDF 변환
+  useEffect(() => {
+    let cancelled = false;
+
+    async function convertModalMaterials() {
+      const files = Array.isArray(viewingSavedLog?.material_files)
+        ? viewingSavedLog!.material_files
+        : [];
+      if (!viewingSavedLog || !modalPrintMaterial || files.length === 0) {
+        setModalMaterialPages([]);
+        setModalMaterialWarn("");
+        setRenderingModalPdf(false);
+        return;
+      }
+
+      setRenderingModalPdf(true);
+      setModalMaterialWarn("");
+      const allPages: string[] = [];
+      const warns: string[] = [];
+
+      for (const f of files) {
+        try {
+          const res = await renderMaterialFileToPrintPages(f);
+          allPages.push(...res.pages);
+          if (res.unsupportedReason) warns.push(res.unsupportedReason);
+        } catch {
+          warns.push(`'${f.name}' 변환 오류`);
+        }
+      }
+
+      if (!cancelled) {
+        setModalMaterialPages(allPages);
+        setModalMaterialWarn(warns.join(" / "));
+        setRenderingModalPdf(false);
+      }
+    }
+
+    convertModalMaterials();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewingSavedLog, modalPrintMaterial]);
 
   async function handleLogin() {
     setLoginErr("");
@@ -1440,6 +1973,9 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
     setNoticeMsg("");
     setSelectedEduType(typeKey);
     setEduDuration(EDU_TYPE_META[typeKey].defaultDuration);
+    setCustomMaterialText("");
+    setPrintIncludeLog(true);
+    setPrintIncludeMaterial(false);
     const m = Number((eduDate || "").split("-")[1]);
     if (m >= 1 && m <= 12) {
       setSelectedMonth(m);
@@ -1483,7 +2019,7 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
     setAttendees((prev) => prev.filter((a) => a.id !== id));
   }
 
-  // ==================== [교육 내용 관리 저장/추가/삭제 로직] ====================
+  // ==================== [관리자 대시보드: 교육 내용 + 교안 파일 업로드/삭제] ====================
   async function persistTemplateRow(params: {
     template_key: string;
     edu_type: EduTypeKey;
@@ -1494,6 +2030,8 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
     is_major?: boolean;
     sort_order?: number;
     items: string[];
+    file_url?: string;
+    file_name?: string;
   }) {
     setSavingTemplate(true);
     const { error } = await supabase.from("safety_edu_templates").upsert(
@@ -1507,6 +2045,8 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
         is_major: params.is_major ?? true,
         sort_order: params.sort_order ?? 0,
         items: params.items,
+        file_url: params.file_url ?? "",
+        file_name: params.file_name ?? "",
         updated_at: new Date().toISOString(),
       },
       { onConflict: "template_key" }
@@ -1515,14 +2055,155 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
 
     if (error) {
       alert(
-        "교육 내용 저장 실패: " +
+        "저장 실패: " +
           error.message +
-          "\n(Supabase SQL Editor에서 safety_edu_templates 테이블 생성 SQL을 실행했는지 확인해 주세요.)"
+          "\n(Supabase SQL Editor에서 1단계 SQL을 먼저 실행해 주세요.)"
       );
       return false;
     }
-    setNoticeMsg("교육 내용이 저장되어 일지 작성 양식에 즉시 반영되었습니다.");
+    setNoticeMsg("변경사항이 저장되어 일지 작성 양식에 즉시 반영되었습니다.");
     return true;
+  }
+
+  function getManagedMaterial(): { url: string; name: string } {
+    if (manageEduType === "특별") {
+      const found = specialWorks.find((s) => s.code === manageSpecialCode);
+      return { url: found?.fileUrl || "", name: found?.fileName || "" };
+    }
+    if (manageEduType === "월별") {
+      const found = monthlyTopics.find((m) => m.month === manageMonth);
+      return { url: found?.fileUrl || "", name: found?.fileName || "" };
+    }
+    return baseMaterialMap[manageEduType] || { url: "", name: "" };
+  }
+
+  async function handleUploadManagedMaterialFile(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    try {
+      setUploadingTemplateFile(true);
+      const uploaded = await uploadMaterialToStorage(file, "templates");
+
+      if (manageEduType === "특별") {
+        const idx = specialWorks.findIndex((s) => s.code === manageSpecialCode);
+        if (idx === -1) return;
+        const target = {
+          ...specialWorks[idx],
+          fileUrl: uploaded.url,
+          fileName: uploaded.originalName,
+        };
+        setSpecialWorks((prev) => prev.map((s, i) => (i === idx ? target : s)));
+        await persistTemplateRow({
+          template_key: `특별::${target.code}`,
+          edu_type: "특별",
+          sub_key: target.code,
+          sub_title: target.workDesc,
+          applied_trades: target.appliedTrades,
+          short_tag: target.shortTag,
+          is_major: target.isMajor,
+          sort_order: idx + 1,
+          items: target.legalContents,
+          file_url: uploaded.url,
+          file_name: uploaded.originalName,
+        });
+      } else if (manageEduType === "월별") {
+        const idx = monthlyTopics.findIndex((m) => m.month === manageMonth);
+        if (idx === -1) return;
+        const target = {
+          ...monthlyTopics[idx],
+          fileUrl: uploaded.url,
+          fileName: uploaded.originalName,
+        };
+        setMonthlyTopics((prev) => prev.map((m, i) => (i === idx ? target : m)));
+        await persistTemplateRow({
+          template_key: `월별::${target.month}`,
+          edu_type: "월별",
+          sub_key: String(target.month),
+          sub_title: target.theme,
+          sort_order: target.month,
+          items: target.points,
+          file_url: uploaded.url,
+          file_name: uploaded.originalName,
+        });
+      } else {
+        setBaseMaterialMap((prev) => ({
+          ...prev,
+          [manageEduType]: { url: uploaded.url, name: uploaded.originalName },
+        }));
+        await persistTemplateRow({
+          template_key: `${manageEduType}::default`,
+          edu_type: manageEduType,
+          sub_key: "default",
+          sub_title: EDU_TYPE_META[manageEduType].title,
+          items: baseContentsMap[manageEduType] || [],
+          file_url: uploaded.url,
+          file_name: uploaded.originalName,
+        });
+      }
+      setNoticeMsg(`교육자료 '${uploaded.originalName}' 파일이 업로드되었습니다.`);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "파일 업로드 실패");
+    } finally {
+      setUploadingTemplateFile(false);
+    }
+  }
+
+  async function handleRemoveManagedMaterialFile() {
+    if (!window.confirm("첨부된 교육자료 파일을 삭제하시겠습니까?")) return;
+
+    if (manageEduType === "특별") {
+      const idx = specialWorks.findIndex((s) => s.code === manageSpecialCode);
+      if (idx === -1) return;
+      const target = { ...specialWorks[idx], fileUrl: "", fileName: "" };
+      setSpecialWorks((prev) => prev.map((s, i) => (i === idx ? target : s)));
+      await persistTemplateRow({
+        template_key: `특별::${target.code}`,
+        edu_type: "특별",
+        sub_key: target.code,
+        sub_title: target.workDesc,
+        applied_trades: target.appliedTrades,
+        short_tag: target.shortTag,
+        is_major: target.isMajor,
+        sort_order: idx + 1,
+        items: target.legalContents,
+        file_url: "",
+        file_name: "",
+      });
+    } else if (manageEduType === "월별") {
+      const idx = monthlyTopics.findIndex((m) => m.month === manageMonth);
+      if (idx === -1) return;
+      const target = { ...monthlyTopics[idx], fileUrl: "", fileName: "" };
+      setMonthlyTopics((prev) => prev.map((m, i) => (i === idx ? target : m)));
+      await persistTemplateRow({
+        template_key: `월별::${target.month}`,
+        edu_type: "월별",
+        sub_key: String(target.month),
+        sub_title: target.theme,
+        sort_order: target.month,
+        items: target.points,
+        file_url: "",
+        file_name: "",
+      });
+    } else {
+      setBaseMaterialMap((prev) => ({
+        ...prev,
+        [manageEduType]: { url: "", name: "" },
+      }));
+      await persistTemplateRow({
+        template_key: `${manageEduType}::default`,
+        edu_type: manageEduType,
+        sub_key: "default",
+        sub_title: EDU_TYPE_META[manageEduType].title,
+        items: baseContentsMap[manageEduType] || [],
+        file_url: "",
+        file_name: "",
+      });
+    }
+    setNoticeMsg("첨부된 교육자료 파일이 삭제되었습니다.");
   }
 
   function getManagedBullets(): string[] {
@@ -1538,6 +2219,7 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
   }
 
   async function saveManagedBullets(nextBullets: string[]) {
+    const currentMat = getManagedMaterial();
     if (manageEduType === "특별") {
       const idx = specialWorks.findIndex((s) => s.code === manageSpecialCode);
       if (idx === -1) return;
@@ -1554,6 +2236,8 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
         is_major: target.isMajor,
         sort_order: idx + 1,
         items: nextBullets,
+        file_url: currentMat.url,
+        file_name: currentMat.name,
       });
     } else if (manageEduType === "월별") {
       const idx = monthlyTopics.findIndex((m) => m.month === manageMonth);
@@ -1568,6 +2252,8 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
         sub_title: target.theme,
         sort_order: target.month,
         items: nextBullets,
+        file_url: currentMat.url,
+        file_name: currentMat.name,
       });
     } else {
       setBaseContentsMap((prev) => ({
@@ -1580,6 +2266,8 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
         sub_key: "default",
         sub_title: EDU_TYPE_META[manageEduType].title,
         items: nextBullets,
+        file_url: currentMat.url,
+        file_name: currentMat.name,
       });
     }
   }
@@ -1628,6 +2316,121 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
     await saveManagedBullets(copy);
   }
 
+  // ==================== [MSDS 제품종류·제품명·PDF 1:1 관리] ====================
+  async function handleAddMsdsItem() {
+    const cat = newMsdsCategory.trim();
+    const prodName = newMsdsProductName.trim();
+    if (!cat) {
+      alert("제품종류(예: 용접봉, 윤활유, 스프레이)를 입력해 주세요.");
+      return;
+    }
+    if (!prodName) {
+      alert("제품명(예: CR-13)을 입력해 주세요.");
+      return;
+    }
+    if (
+      msdsItems.some((m) => m.category === cat && m.product_name === prodName)
+    ) {
+      alert(`[${cat}]에 이미 등록된 제품명입니다.`);
+      return;
+    }
+
+    setSavingMsdsItem(true);
+    let fileUrl = "";
+    let fileName = "";
+
+    try {
+      if (newMsdsFile) {
+        const uploaded = await uploadMaterialToStorage(newMsdsFile, "msds");
+        fileUrl = uploaded.url;
+        fileName = uploaded.originalName;
+      }
+
+      const { error } = await supabase.from("safety_edu_msds_items").insert({
+        category: cat,
+        product_name: prodName,
+        file_url: fileUrl,
+        file_name: fileName,
+        sort_order: msdsItems.length + 1,
+      });
+
+      if (error) {
+        alert("MSDS 제품 등록 실패: " + error.message);
+        setSavingMsdsItem(false);
+        return;
+      }
+
+      setNewMsdsProductName("");
+      setNewMsdsFile(null);
+      setActiveMsdsCategory(cat);
+      setNoticeMsg(
+        `[${cat}] ${prodName}${
+          fileName ? ` (PDF: ${fileName})` : ""
+        } 제품이 등록되었습니다.`
+      );
+      await loadTemplatesAndLogs();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "MSDS 파일 업로드 실패");
+    } finally {
+      setSavingMsdsItem(false);
+    }
+  }
+
+  async function handleReplaceMsdsPdf(
+    item: MsdsProductItem,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    try {
+      setUploadingMsdsRowId(item.id);
+      const uploaded = await uploadMaterialToStorage(file, "msds");
+      const { error } = await supabase
+        .from("safety_edu_msds_items")
+        .update({
+          file_url: uploaded.url,
+          file_name: uploaded.originalName,
+        })
+        .eq("id", item.id);
+
+      if (error) {
+        alert("MSDS PDF 저장 실패: " + error.message);
+        return;
+      }
+      setNoticeMsg(
+        `[${item.category}] ${item.product_name}의 MSDS PDF(${uploaded.originalName})가 연결되었습니다.`
+      );
+      await loadTemplatesAndLogs();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "MSDS PDF 업로드 실패");
+    } finally {
+      setUploadingMsdsRowId(null);
+    }
+  }
+
+  async function handleDeleteMsdsItem(item: MsdsProductItem) {
+    if (
+      !window.confirm(
+        `[${item.category} - ${item.product_name}] 제품을 삭제하시겠습니까?`
+      )
+    ) {
+      return;
+    }
+    const { error } = await supabase
+      .from("safety_edu_msds_items")
+      .delete()
+      .eq("id", item.id);
+    if (error) {
+      alert("삭제 실패: " + error.message);
+      return;
+    }
+    setSelectedMsdsIds((prev) => prev.filter((id) => id !== item.id));
+    setNoticeMsg(`[${item.category}] ${item.product_name} 제품이 삭제되었습니다.`);
+    await loadTemplatesAndLogs();
+  }
+
   async function handleAddSpecialWork() {
     const code = newSpecCode.trim();
     const workDesc = newSpecWorkDesc.trim();
@@ -1654,6 +2457,8 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
         "기계·기구 및 방호장치 사전 점검에 관한 사항",
         "개인보호구 착용 및 비상시 대피 요령에 관한 사항",
       ],
+      fileUrl: "",
+      fileName: "",
     };
     const nextList = [...specialWorks, newItem];
     setSpecialWorks(nextList);
@@ -1674,66 +2479,9 @@ const [msdsRes, tplRes, logRes] = await Promise.all([
       is_major: true,
       sort_order: nextList.length,
       items: newItem.legalContents,
+      file_url: "",
+      file_name: "",
     });
-  }
-
-async function handleAddMsdsItem() {
-    const cat = newMsdsCategory.trim();
-    const prodName = newMsdsProductName.trim();
-    if (!cat) {
-      alert("제품종류(예: 용접봉, 윤활유, 스프레이)를 입력해 주세요.");
-      return;
-    }
-    if (!prodName) {
-      alert("제품명(예: CR-13)을 입력해 주세요.");
-      return;
-    }
-    if (
-      msdsItems.some((m) => m.category === cat && m.product_name === prodName)
-    ) {
-      alert(`[${cat}]에 이미 등록된 제품명입니다.`);
-      return;
-    }
-    setSavingMsdsItem(true);
-    const { error } = await supabase.from("safety_edu_msds_items").insert({
-      category: cat,
-      product_name: prodName,
-      sort_order: msdsItems.length + 1,
-    });
-    setSavingMsdsItem(false);
-    if (error) {
-      alert(
-        "MSDS 제품 등록 실패: " +
-          error.message +
-          "\n(Supabase SQL Editor에서 safety_edu_msds_items 테이블 생성 SQL을 실행했는지 확인해 주세요.)"
-      );
-      return;
-    }
-    setNewMsdsProductName("");
-    setActiveMsdsCategory(cat);
-    setNoticeMsg(`[${cat}] ${prodName} 제품이 MSDS 교육 대상 목록에 추가되었습니다.`);
-    await loadTemplatesAndLogs();
-  }
-
-  async function handleDeleteMsdsItem(item: MsdsProductItem) {
-    if (
-      !window.confirm(
-        `[${item.category} - ${item.product_name}] 제품을 삭제하시겠습니까?`
-      )
-    ) {
-      return;
-    }
-    const { error } = await supabase
-      .from("safety_edu_msds_items")
-      .delete()
-      .eq("id", item.id);
-    if (error) {
-      alert("삭제 실패: " + error.message);
-      return;
-    }
-    setSelectedMsdsIds((prev) => prev.filter((id) => id !== item.id));
-    setNoticeMsg(`[${item.category}] ${item.product_name} 제품이 삭제되었습니다.`);
-    await loadTemplatesAndLogs();
   }
 
   async function handleDeleteSpecialWork(code: string) {
@@ -1769,6 +2517,8 @@ async function handleAddMsdsItem() {
       sub_title: nextTheme,
       sort_order: target.month,
       items: target.points,
+      file_url: target.fileUrl,
+      file_name: target.fileName,
     });
   }
 
@@ -1788,8 +2538,11 @@ async function handleAddMsdsItem() {
     } else if (manageEduType === "월별") {
       const def = DEFAULT_MONTHLY_TOPICS.find((m) => m.month === manageMonth);
       if (def) {
+        const currentMat = getManagedMaterial();
         const nextList = monthlyTopics.map((m) =>
-          m.month === manageMonth ? { ...def } : m
+          m.month === manageMonth
+            ? { ...def, fileUrl: currentMat.url, fileName: currentMat.name }
+            : m
         );
         setMonthlyTopics(nextList);
         await persistTemplateRow({
@@ -1799,6 +2552,8 @@ async function handleAddMsdsItem() {
           sub_title: def.theme,
           sort_order: def.month,
           items: def.points,
+          file_url: currentMat.url,
+          file_name: currentMat.name,
         });
       }
     } else {
@@ -1813,6 +2568,8 @@ async function handleAddMsdsItem() {
     subCode: string;
     docSubject: string;
     legalBasis: string;
+    materialNames: string;
+    materialFiles: AttachedMaterialFile[];
     eduSections: EduContentSection[];
   }) {
     if (savingEduLog) return;
@@ -1837,6 +2594,9 @@ async function handleAddMsdsItem() {
       sub_code: params.subCode,
       doc_subject: params.docSubject,
       legal_basis: params.legalBasis,
+      edu_methods: eduMethods,
+      material_names: params.materialNames,
+      material_files: params.materialFiles,
       edu_sections: params.eduSections,
       hide_approval: hideApprovalBox,
       photo1_url: photo1Url,
@@ -1849,7 +2609,7 @@ async function handleAddMsdsItem() {
       alert(
         "교육일지 저장 실패: " +
           error.message +
-          "\n(Supabase SQL Editor에서 safety_edu_logs 테이블 생성 SQL을 실행했는지 확인해 주세요.)"
+          "\n(Supabase SQL Editor에서 1단계 SQL을 실행했는지 확인해 주세요.)"
       );
       return;
     }
@@ -1881,6 +2641,27 @@ async function handleAddMsdsItem() {
     }
     setNoticeMsg("선택한 교육 실시 일지가 삭제되었습니다.");
     await loadTemplatesAndLogs();
+  }
+
+  function executePrintWithChecks(
+    includeLog: boolean,
+    includeMaterial: boolean,
+    hasFiles: boolean,
+    isRendering: boolean
+  ) {
+    if (!includeLog && !includeMaterial) {
+      alert("인쇄할 항목(교육일지 또는 교육자료)을 최소 1개 이상 체크해 주세요.");
+      return;
+    }
+    if (includeMaterial && !hasFiles) {
+      alert("첨부된 교육자료(PDF)가 없습니다. 교육일지만 체크 후 인쇄해 주세요.");
+      return;
+    }
+    if (includeMaterial && isRendering) {
+      alert("교육자료 PDF 페이지를 인쇄용으로 변환 중입니다. 1~2초 후 다시 눌러 주세요.");
+      return;
+    }
+    window.print();
   }
 
   if (!configured) {
@@ -1971,15 +2752,12 @@ async function handleAddMsdsItem() {
   const baseFontScale = largeFont ? 1.12 : 1;
 
   // 현재 일지 작성용 파생 데이터 계산
-  const activeEduType: EduTypeKey = selectedEduType || "신규";
   const resolvedCompanyName =
     partnerSelect === "직접입력"
       ? customPartnerName.trim() || "협력업체명 미입력"
       : partnerSelect;
 
   const currentMeta = EDU_TYPE_META[activeEduType];
-  const currentMonthlyInfo =
-    monthlyTopics.find((m) => m.month === selectedMonth) || monthlyTopics[0];
 
   const filteredSpecialList = specialWorks.filter((item) => {
     if (onlyMajorSpecial && !item.isMajor) return false;
@@ -1993,14 +2771,6 @@ async function handleAddMsdsItem() {
     );
   });
 
-  const selectedSpecialItem =
-    specialWorks.find((item) => item.code === selectedSpecialCode) ||
-    specialWorks[0];
-
-const msdsCategories = Array.from(new Set(msdsItems.map((m) => m.category)));
-  const selectedMsdsItems = msdsItems.filter((m) =>
-    selectedMsdsIds.includes(m.id)
-  );
   const groupedSelectedMsdsSummary = (() => {
     if (selectedMsdsItems.length === 0) return "";
     const byCat = new Map<string, string[]>();
@@ -2013,6 +2783,18 @@ const msdsCategories = Array.from(new Set(msdsItems.map((m) => m.category)));
       .map(([cat, names]) => `${cat}(${names.join(", ")})`)
       .join(", ");
   })();
+
+  const autoMaterialNames = (() => {
+    if (activeMaterialFiles.length > 0) {
+      return activeMaterialFiles.map((f) => f.name).join(", ");
+    }
+    if (activeEduType === "MSDS" && groupedSelectedMsdsSummary) {
+      return `${groupedSelectedMsdsSummary} MSDS`;
+    }
+    return `${currentMeta.title} 교안`;
+  })();
+
+  const resolvedMaterialNames = customMaterialText.trim() || autoMaterialNames;
 
   const generatedDocSubject =
     activeEduType === "특별"
@@ -2080,7 +2862,7 @@ const msdsCategories = Array.from(new Set(msdsItems.map((m) => m.category)));
       });
     }
 
-if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
+    if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
       sections.push({
         heading: "[교육 대상 유해·위험물질(MSDS) 목록]",
         bullets: [
@@ -2100,7 +2882,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
     return sections;
   })();
 
-  // 교육 실시 현황 필터링 및 협력업체×교육종류 매트릭스 계산
+  // 교육 실시 현황 필터링
   const filteredStatusLogs = savedEduLogs.filter((lg) => {
     if (statusFilterPartner && lg.partner_name !== statusFilterPartner) return false;
     if (statusFilterType && lg.edu_type !== statusFilterType) return false;
@@ -2119,6 +2901,12 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
 
   const signingAttendee =
     attendees.find((a) => a.id === signingAttendeeId) || null;
+  const managedMaterial = getManagedMaterial();
+  const modalMaterialFiles: AttachedMaterialFile[] = Array.isArray(
+    viewingSavedLog?.material_files
+  )
+    ? viewingSavedLog!.material_files
+    : [];
 
   return (
     <div
@@ -2170,12 +2958,28 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
             padding: 0 !important;
             margin: 0 !important;
           }
+          .print-material-container {
+            display: block !important;
+          }
+          .print-material-page {
+            page-break-before: always;
+            break-before: page;
+            text-align: center;
+          }
+          .print-material-page.first-no-break {
+            page-break-before: auto;
+            break-before: auto;
+          }
+          .print-material-page img {
+            width: 100%;
+            max-height: 272mm;
+            object-fit: contain;
+          }
         }
       `}</style>
 
       {/* ==================== 메인 화면 영역 ==================== */}
       <div className="main-edu-view">
-{/* 상단 네비게이션 바 */}
         <header
           className="no-print"
           style={{
@@ -2307,7 +3111,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
           </div>
         )}
 
-        {/* ==================== 탭 1: 교육일지 작성 ==================== */}
+        {/* ==================== 첫 화면: 6종 교육 카드 + 하단 2개 대시보드 카드 ==================== */}
         {activeTab === "write" && !selectedEduType && (
           <main className="shell" style={{ maxWidth: 940, paddingTop: 28, paddingBottom: 48 }}>
             <div className="card" style={{ padding: 26 }}>
@@ -2316,7 +3120,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                   교육 구분 선택 (법정 5종 + 월별 안전교육)
                 </h1>
                 <p className="muted" style={{ margin: 0, fontSize: 14 }}>
-                  실시하실 교육 종류를 선택하면 해당 법정·월별 교육내용이 자동으로 채워진 교육일지 작성 화면으로 이동합니다.
+                  실시하실 교육 종류를 선택하면 법정·월별 교육내용과 교육자료(PDF)가 연동된 일지 작성 화면으로 이동합니다.
                 </p>
               </div>
 
@@ -2400,7 +3204,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                         {meta.cardDesc}
                       </div>
 
-<div
+                      <div
                         style={{
                           fontSize: 12.5,
                           fontWeight: 700,
@@ -2462,7 +3266,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                   교육 실시 현황
                 </div>
                 <div style={{ fontSize: 13.5, color: "#dbeafe", lineHeight: 1.45 }}>
-                  업체·교육종류별 실시 여부 조회 및 일지 A4 인쇄·PDF 저장 (누적{" "}
+                  업체·교육종류별 실시 여부 조회 및 일지·교육자료 A4 인쇄·PDF 저장 (누적{" "}
                   <b>{savedEduLogs.length}건</b>)
                 </div>
               </button>
@@ -2504,16 +3308,17 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                   관리자 대시보드
                 </div>
                 <div style={{ fontSize: 13.5, color: "#ccfbf1", lineHeight: 1.45 }}>
-                  법정 5종 및 월별 안전교육 내용 항목 추가·수정·삭제 관리
+                  교육 종류별 내용 관리, 교안 PDF 업로드 및 MSDS 제품별 PDF 매칭 관리
                 </div>
               </button>
             </div>
           </main>
         )}
 
+        {/* ==================== 탭 1-2: 선택된 교육일지 작성 및 출력 ==================== */}
         {activeTab === "write" && selectedEduType && (
           <>
-            {/* 작성 서브 액션 바 */}
+            {/* 상단 액션 바: 교육자료 다운로드 + 일지 저장 + [☑ 교육일지 / ☑ 교육자료] A4 인쇄·PDF 저장 */}
             <div
               className="no-print"
               style={{
@@ -2524,7 +3329,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                 justifyContent: "space-between",
                 alignItems: "center",
                 flexWrap: "wrap",
-                gap: 8,
+                gap: 10,
               }}
             >
               <button
@@ -2536,7 +3341,72 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                 ← 교육 구분 다시 선택 (6종)
               </button>
 
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                }}
+              >
+                {/* 교육자료 다운로드 버튼(들) */}
+                {activeMaterialFiles.length === 0 ? (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled
+                    style={{
+                      fontSize: 12.5,
+                      color: "#94a3b8",
+                      cursor: "not-allowed",
+                    }}
+                    title="관리자 대시보드에서 교육자료를 등록하면 활성화됩니다"
+                  >
+                    📥 등록된 교육자료 없음
+                  </button>
+                ) : activeMaterialFiles.length === 1 ? (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{
+                      background: "#eff6ff",
+                      color: "#1d4ed8",
+                      borderColor: "#93c5fd",
+                      fontWeight: 700,
+                      fontSize: 13,
+                    }}
+                    onClick={() =>
+                      triggerOriginalFileDownload(
+                        activeMaterialFiles[0].url,
+                        activeMaterialFiles[0].name
+                      )
+                    }
+                  >
+                    📥 교육자료 다운로드 ({activeMaterialFiles[0].name})
+                  </button>
+                ) : (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {activeMaterialFiles.map((f, idx) => (
+                      <button
+                        key={`${f.url}-${idx}`}
+                        type="button"
+                        className="btn secondary"
+                        style={{
+                          background: "#eff6ff",
+                          color: "#1d4ed8",
+                          borderColor: "#93c5fd",
+                          fontWeight: 700,
+                          fontSize: 12.5,
+                        }}
+                        onClick={() => triggerOriginalFileDownload(f.url, f.name)}
+                      >
+                        📥 {f.label || f.name} 다운로드
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* 교육일지 저장 버튼 */}
                 <button
                   type="button"
                   className="btn"
@@ -2559,6 +3429,8 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                           : "",
                       docSubject: generatedDocSubject,
                       legalBasis: currentMeta.legalBasis,
+                      materialNames: resolvedMaterialNames,
+                      materialFiles: activeMaterialFiles,
                       eduSections: builtEduSections,
                     })
                   }
@@ -2567,21 +3439,119 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                     ? "저장 중..."
                     : "💾 교육일지 저장 (실시 현황 등록)"}
                 </button>
-                <button
-                  type="button"
-                  className="btn"
+
+                {/* 인쇄 대상 체크박스 (교육일지 + 교육자료) + A4 인쇄 / PDF 저장 버튼 */}
+                <div
                   style={{
-                    background: "#0284c7",
-                    borderColor: "#0284c7",
-                    fontWeight: 700,
-                    fontSize: 13.5,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 10,
+                    background: "#ffffff",
+                    border: "1.5px solid #0284c7",
+                    borderRadius: 10,
+                    padding: "4px 6px 4px 12px",
                   }}
-                  onClick={() => window.print()}
                 >
-                  🖨️ A4 인쇄 / PDF 저장
-                </button>
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: "#0f172a",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={printIncludeLog}
+                      onChange={(e) => setPrintIncludeLog(e.target.checked)}
+                    />
+                    교육일지
+                  </label>
+
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color:
+                        activeMaterialFiles.length > 0 ? "#1d4ed8" : "#94a3b8",
+                      cursor:
+                        activeMaterialFiles.length > 0 ? "pointer" : "not-allowed",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={printIncludeMaterial}
+                      disabled={activeMaterialFiles.length === 0}
+                      onChange={(e) => setPrintIncludeMaterial(e.target.checked)}
+                    />
+                    교육자료
+                    {printIncludeMaterial &&
+                      (renderingWritePdf ? (
+                        <span style={{ fontSize: 11, color: "#d97706" }}>
+                          (변환중...)
+                        </span>
+                      ) : writeMaterialPages.length > 0 ? (
+                        <span style={{ fontSize: 11, color: "#15803d" }}>
+                          ({writeMaterialPages.length}p)
+                        </span>
+                      ) : null)}
+                  </label>
+
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      background: "#0284c7",
+                      borderColor: "#0284c7",
+                      fontWeight: 700,
+                      fontSize: 13.5,
+                      padding: "7px 13px",
+                    }}
+                    onClick={() =>
+                      executePrintWithChecks(
+                        printIncludeLog,
+                        printIncludeMaterial,
+                        activeMaterialFiles.length > 0,
+                        renderingWritePdf
+                      )
+                    }
+                  >
+                    🖨️ A4 인쇄 / PDF 저장
+                  </button>
+                </div>
               </div>
             </div>
+
+            {writeMaterialWarn && (
+              <div
+                className="no-print"
+                style={{
+                  maxWidth: 1520,
+                  margin: "8px auto 0",
+                  padding: "0 16px",
+                }}
+              >
+                <div
+                  style={{
+                    background: "#fffbeb",
+                    border: "1px solid #fcd34d",
+                    color: "#92400e",
+                    borderRadius: 8,
+                    padding: "8px 12px",
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                  }}
+                >
+                  ⚠️ {writeMaterialWarn}
+                </div>
+              </div>
+            )}
 
             {/* 좌측 입력 + 우측 A4 미리보기 */}
             <div
@@ -2695,6 +3665,59 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                         onChange={(e) => setInstructorRole(e.target.value)}
                       />
                     </div>
+                  </div>
+
+                  {/* 교육 방법 체크박스 */}
+                  <div className="field" style={{ marginTop: 10 }}>
+                    <label>교육 방법 (일지 자동 표기)</label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                      {EDU_METHODS_OPTIONS.map((method) => {
+                        const checked = eduMethods.includes(method);
+                        return (
+                          <label
+                            key={method}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 5,
+                              padding: "5px 10px",
+                              borderRadius: 8,
+                              border: checked
+                                ? "1.5px solid #2563eb"
+                                : "1px solid #cbd5e1",
+                              background: checked ? "#eff6ff" : "#f8fafc",
+                              fontSize: 13,
+                              fontWeight: checked ? 700 : 500,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setEduMethods((prev) =>
+                                  prev.includes(method)
+                                    ? prev.filter((x) => x !== method)
+                                    : [...prev, method]
+                                )
+                              }
+                            />
+                            <span>{method}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 사용 교재명 표기 (첨부 파일명 자동 연동 + 수정 가능) */}
+                  <div className="field" style={{ marginTop: 10 }}>
+                    <label>사용 교재 / 교육자료명 (첨부파일 자동 연동)</label>
+                    <input
+                      className="input"
+                      placeholder={autoMaterialNames}
+                      value={customMaterialText}
+                      onChange={(e) => setCustomMaterialText(e.target.value)}
+                    />
                   </div>
 
                   <div
@@ -2886,7 +3909,8 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                     </div>
                   )}
 
-{activeEduType === "MSDS" && (
+                  {/* MSDS 교육: 제품종류 클릭 -> 제품명 복수 체크 + PDF 연동 */}
+                  {activeEduType === "MSDS" && (
                     <div
                       style={{
                         marginTop: 12,
@@ -2919,7 +3943,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                         )}
                       </div>
                       <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
-                        1) 제품종류를 클릭한 뒤 2) 해당 제품명을 복수 체크하세요. (관리자 대시보드에서 추가·삭제 가능)
+                        1) 제품종류를 클릭한 뒤 2) 교육한 제품명을 복수 체크하면 해당 MSDS PDF 다운로드 및 인쇄가 자동 연결됩니다.
                       </div>
 
                       {msdsCategories.length === 0 ? (
@@ -2934,11 +3958,10 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                             textAlign: "center",
                           }}
                         >
-                          등록된 MSDS 제품이 없습니다. [관리자 대시보드 → MSDS 교육]에서 제품종류와 제품명을 등록해 주세요.
+                          등록된 MSDS 제품이 없습니다. [관리자 대시보드 → MSDS 교육]에서 제품과 PDF를 등록해 주세요.
                         </div>
                       ) : (
                         <>
-                          {/* 1단계: 제품종류 탭 버튼 */}
                           <div
                             style={{
                               display: "flex",
@@ -2985,7 +4008,6 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                             })}
                           </div>
 
-                          {/* 2단계: 선택된 제품종류의 제품명 복수 체크 목록 */}
                           <div
                             style={{
                               background: "#ffffff",
@@ -3039,13 +4061,26 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                                         }
                                       />
                                       <span>{item.product_name}</span>
+                                      {item.file_url && (
+                                        <span
+                                          style={{
+                                            fontSize: 10.5,
+                                            padding: "1px 5px",
+                                            borderRadius: 4,
+                                            background: "#dcfce7",
+                                            color: "#15803d",
+                                            fontWeight: 700,
+                                          }}
+                                        >
+                                          PDF
+                                        </span>
+                                      )}
                                     </label>
                                   );
                                 })}
                             </div>
                           </div>
 
-                          {/* 선택된 전체 제품 요약 칩 */}
                           {selectedMsdsItems.length > 0 && (
                             <div
                               style={{
@@ -3376,31 +4411,56 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                 </div>
               </div>
 
-              {/* 우측 실시간 A4 미리보기 */}
-              <EduA4Document
-                legalBasis={currentMeta.legalBasis}
-                hideApprovalBox={hideApprovalBox}
-                partnerName={resolvedCompanyName}
-                eduDate={eduDate}
-                eduDuration={eduDuration}
-                eduTitle={currentMeta.title}
-                eduPlace={eduPlace}
-                instructorDisplay={instructorDisplay}
-                attendees={attendees}
-                specialHeader={
-                  activeEduType === "특별"
-                    ? {
-                        code: selectedSpecialItem.code,
-                        workDesc: selectedSpecialItem.workDesc,
-                        appliedTrades: selectedSpecialItem.appliedTrades,
-                      }
-                    : null
-                }
-                docSubject={generatedDocSubject}
-                eduSections={builtEduSections}
-                photo1Url={photo1Url}
-                photo2Url={photo2Url}
-              />
+              {/* 우측 실시간 A4 미리보기 (+ 인쇄 시 체크된 항목만 출력) */}
+              <div>
+                <div className={printIncludeLog ? "" : "no-print"}>
+                  <EduA4Document
+                    legalBasis={currentMeta.legalBasis}
+                    hideApprovalBox={hideApprovalBox}
+                    partnerName={resolvedCompanyName}
+                    eduDate={eduDate}
+                    eduDuration={eduDuration}
+                    eduTitle={currentMeta.title}
+                    eduPlace={eduPlace}
+                    instructorDisplay={instructorDisplay}
+                    eduMethods={eduMethods}
+                    materialNames={resolvedMaterialNames}
+                    attendees={attendees}
+                    specialHeader={
+                      activeEduType === "특별"
+                        ? {
+                            code: selectedSpecialItem.code,
+                            workDesc: selectedSpecialItem.workDesc,
+                            appliedTrades: selectedSpecialItem.appliedTrades,
+                          }
+                        : null
+                    }
+                    docSubject={generatedDocSubject}
+                    eduSections={builtEduSections}
+                    photo1Url={photo1Url}
+                    photo2Url={photo2Url}
+                  />
+                </div>
+
+                {/* '교육자료' 인쇄 체크 시 A4 인쇄에 함께 출력되는 교육자료 페이지 */}
+                {printIncludeMaterial && writeMaterialPages.length > 0 && (
+                  <div
+                    className="print-material-container"
+                    style={{ display: "none" }}
+                  >
+                    {writeMaterialPages.map((pageImg, pIdx) => (
+                      <div
+                        key={pIdx}
+                        className={`print-material-page ${
+                          !printIncludeLog && pIdx === 0 ? "first-no-break" : ""
+                        }`}
+                      >
+                        <img src={pageImg} alt={`교육자료 페이지 ${pIdx + 1}`} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -3408,7 +4468,6 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
         {/* ==================== 탭 2: 교육 실시 현황 (종류별 실시 여부 + 일지 인쇄/PDF) ==================== */}
         {activeTab === "status" && (
           <main className="shell" style={{ maxWidth: 1320, paddingTop: 22, paddingBottom: 48 }}>
-            {/* 1. 협력업체 × 교육종류별 실시 현황 매트릭스 */}
             <div className="card section">
               <div
                 style={{
@@ -3426,7 +4485,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                     저장된 교육일지를 기준으로 업체별 6종 교육 실시 여부와 누적 건수를 확인할 수 있습니다.
                   </div>
                 </div>
-<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button
                     type="button"
                     className="btn secondary"
@@ -3539,7 +4598,6 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
               </div>
             </div>
 
-            {/* 2. 제출된 교육일지 목록 및 A4 인쇄/PDF 출력 */}
             <div className="card section">
               <div
                 style={{
@@ -3554,11 +4612,10 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                 <div>
                   <h2 style={{ margin: 0 }}>🗂️ 저장된 교육일지 목록 및 출력</h2>
                   <div className="muted" style={{ fontSize: 12.5 }}>
-                    우측 [일지 보기 / A4 인쇄] 버튼을 누르면 서명·사진이 포함된 원본 일지를 출력하거나 PDF로 저장할 수 있습니다.
+                    우측 [일지 보기 / A4 인쇄] 버튼을 누르면 서명·사진이 포함된 원본 일지와 첨부 교육자료를 함께 출력하거나 PDF로 저장할 수 있습니다.
                   </div>
                 </div>
 
-                {/* 검색 필터 */}
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                   <select
                     className="input"
@@ -3629,7 +4686,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                 <div className="empty">교육 실시 현황을 불러오는 중...</div>
               ) : filteredStatusLogs.length === 0 ? (
                 <div className="empty">
-                  저장된 교육일지가 없습니다. [교육일지 작성] 탭에서 작성 후 &lsquo;교육일지 저장&rsquo;을 눌러 주세요.
+                  저장된 교육일지가 없습니다. [교육일지 작성] 화면에서 작성 후 &lsquo;교육일지 저장&rsquo;을 눌러 주세요.
                 </div>
               ) : (
                 <div className="tablewrap">
@@ -3696,7 +4753,11 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                                     background: "#0284c7",
                                     borderColor: "#0284c7",
                                   }}
-                                  onClick={() => setViewingSavedLog(lg)}
+                                  onClick={() => {
+                                    setModalPrintLog(true);
+                                    setModalPrintMaterial(false);
+                                    setViewingSavedLog(lg);
+                                  }}
                                 >
                                   📄 일지 보기 / A4 인쇄
                                 </button>
@@ -3725,9 +4786,9 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
           </main>
         )}
 
-        {/* ==================== 탭 3: 교육 내용 관리 (관리자 추가·수정·삭제) ==================== */}
+        {/* ==================== 탭 3: 관리자 대시보드 (교육 내용 + 교안 파일 + MSDS PDF 관리) ==================== */}
         {activeTab === "manage" && (
-          <main className="shell" style={{ maxWidth: 1020, paddingTop: 22, paddingBottom: 48 }}>
+          <main className="shell" style={{ maxWidth: 1040, paddingTop: 22, paddingBottom: 48 }}>
             <div className="card">
               <div
                 style={{
@@ -3741,13 +4802,13 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
               >
                 <div>
                   <h1 style={{ margin: "0 0 4px 0", fontSize: 20 }}>
-                    ⚙️ 교육 종류별 교육 내용 관리 (관리자 전용)
+                    ⚙️ 관리자 대시보드 — 교육 내용 및 교육자료(PDF) 관리
                   </h1>
                   <div className="muted" style={{ fontSize: 13 }}>
-                    교육 종류별로 일지에 자동 입력되는 교육 항목을 추가·수정·삭제할 수 있습니다.
+                    각 교육 구분별로 일지 내용 항목과 교육자료(PDF/PPT)를 등록·수정·삭제할 수 있습니다.
                   </div>
                 </div>
-<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <button
                     type="button"
                     className="btn secondary"
@@ -3877,7 +4938,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                   >
                     {specialWorks.map((s) => (
                       <option key={s.code} value={s.code}>
-                        [{s.code}] {s.workDesc}
+                        [{s.code}] {s.workDesc} {s.fileName ? `(📎 ${s.fileName})` : ""}
                       </option>
                     ))}
                   </select>
@@ -3933,12 +4994,221 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                 </div>
               )}
 
-{/* MSDS 교육일 때: 제품종류(용접봉·윤활유·스프레이 등) 및 제품명(CR-13 등) 등록·삭제 */}
+              {/* 월별교육일 때: 1월~12월 선택 및 테마 제목 편집 */}
+              {manageEduType === "월별" && (
+                <div
+                  style={{
+                    background: "#f0fdf4",
+                    border: "1px solid #86efac",
+                    borderRadius: 10,
+                    padding: 14,
+                    marginBottom: 16,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      marginBottom: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <b style={{ fontSize: 14 }}>편집할 월 선택:</b>
+                    <select
+                      className="input"
+                      style={{
+                        width: 145,
+                        background: "#fff",
+                        padding: "5px 8px",
+                        fontWeight: 700,
+                      }}
+                      value={manageMonth}
+                      onChange={(e) => {
+                        setManageMonth(Number(e.target.value));
+                        setEditingBulletIdx(null);
+                      }}
+                    >
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
+                        const mObj = monthlyTopics.find((t) => t.month === m);
+                        return (
+                          <option key={m} value={m}>
+                            {m}월 교육 {mObj?.fileName ? "(📎)" : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  <div className="field" style={{ margin: 0 }}>
+                    <label>{manageMonth}월 중점 테마 제목 (포커스 해제 시 자동 저장)</label>
+                    <input
+                      className="input"
+                      style={{ background: "#fff", fontWeight: 700 }}
+                      value={
+                        monthlyTopics.find((m) => m.month === manageMonth)?.theme || ""
+                      }
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMonthlyTopics((prev) =>
+                          prev.map((m) =>
+                            m.month === manageMonth ? { ...m, theme: val } : m
+                          )
+                        );
+                      }}
+                      onBlur={(e) => handleSaveMonthlyThemeTitle(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* ==================== [교육자료(교안) 파일 업로드 · 교체 · 삭제 카드 (6종 전체 지원)] ==================== */}
+              <div
+                style={{
+                  background: "#f8fafc",
+                  border: "1.5px solid #cbd5e1",
+                  borderRadius: 10,
+                  padding: 14,
+                  marginBottom: 16,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    marginBottom: 8,
+                  }}
+                >
+                  <div>
+                    <b style={{ fontSize: 14, color: "#0f172a" }}>
+                      📎{" "}
+                      {manageEduType === "특별"
+                        ? `[${manageSpecialCode}] 특별교육 교안 파일`
+                        : manageEduType === "월별"
+                        ? `[${manageMonth}월] 안전교육 교안 파일`
+                        : manageEduType === "MSDS"
+                        ? "MSDS 공통 교육자료 파일 (선택 · 개별 제품 PDF는 아래에서 등록)"
+                        : `${EDU_TYPE_META[manageEduType].title} 교안 파일`}
+                    </b>
+                    <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                      PDF 파일을 업로드하면 일지 작성 화면에서 바로 다운로드하거나 일지와 함께 A4로 한 번에 인쇄할 수 있습니다.
+                    </div>
+                  </div>
+                </div>
+
+                {managedMaterial.url ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 8,
+                      padding: "9px 12px",
+                      borderRadius: 8,
+                      background: "#eff6ff",
+                      border: "1px solid #93c5fd",
+                    }}
+                  >
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "#1e3a8a" }}>
+                      📄 {managedMaterial.name || "등록된 교육자료"}
+                    </div>
+
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{ padding: "4px 10px", fontSize: 12 }}
+                        onClick={() =>
+                          triggerOriginalFileDownload(
+                            managedMaterial.url,
+                            managedMaterial.name
+                          )
+                        }
+                      >
+                        📥 다운로드 확인
+                      </button>
+
+                      <label
+                        className="btn secondary"
+                        style={{
+                          padding: "4px 10px",
+                          fontSize: 12,
+                          cursor: "pointer",
+                          margin: 0,
+                        }}
+                      >
+                        {uploadingTemplateFile ? "업로드 중..." : "🔄 파일 교체"}
+                        <input
+                          type="file"
+                          accept=".pdf,.ppt,.pptx,.doc,.docx,.hwp,image/*"
+                          style={{ display: "none" }}
+                          disabled={uploadingTemplateFile}
+                          onChange={handleUploadManagedMaterialFile}
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{
+                          padding: "4px 10px",
+                          fontSize: 12,
+                          color: "#dc2626",
+                        }}
+                        onClick={handleRemoveManagedMaterialFile}
+                      >
+                        삭제
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <label
+                      className="btn"
+                      style={{
+                        background: "#1d4ed8",
+                        borderColor: "#1d4ed8",
+                        fontSize: 12.5,
+                        padding: "7px 14px",
+                        cursor: "pointer",
+                        margin: 0,
+                      }}
+                    >
+                      {uploadingTemplateFile
+                        ? "업로드 중..."
+                        : "📤 교육자료 파일 업로드 (PDF 권장)"}
+                      <input
+                        type="file"
+                        accept=".pdf,.ppt,.pptx,.doc,.docx,.hwp,image/*"
+                        style={{ display: "none" }}
+                        disabled={uploadingTemplateFile}
+                        onChange={handleUploadManagedMaterialFile}
+                      />
+                    </label>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      현재 등록된 교안 파일이 없습니다. (최대 50MB)
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* ==================== [MSDS 전용: 제품종류 + 제품명 + 1:1 MSDS PDF 등록/관리] ==================== */}
               {manageEduType === "MSDS" && (
                 <div
                   style={{
                     background: "#eff6ff",
-                    border: "1px solid #93c5fd",
+                    border: "1.5px solid #93c5fd",
                     borderRadius: 10,
                     padding: 14,
                     marginBottom: 16,
@@ -3946,14 +5216,13 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                 >
                   <div style={{ marginBottom: 8 }}>
                     <b style={{ fontSize: 14.5, color: "#1e3a8a" }}>
-                      🧪 교육 대상 MSDS 제품 관리 (제품종류 · 제품명)
+                      🧪 제품종류 · 제품명별 1:1 MSDS PDF 등록 관리 ({msdsItems.length}종)
                     </b>
                     <div style={{ fontSize: 12.5, color: "#475569", marginTop: 2 }}>
-                      제품종류(예: 용접봉, 윤활유, 스프레이)와 제품명(예: CR-13)을 등록하면 MSDS 교육일지 작성 시 종류별로 묶여 표시됩니다.
+                      제품종류(예: 용접봉, 윤활유, 스프레이)와 제품명(예: CR-13)을 등록하면서 해당 제품의 MSDS PDF 파일을 함께 첨부하세요.
                     </div>
                   </div>
 
-                  {/* 기존 등록된 제품종류 빠른 선택 칩 */}
                   {msdsCategories.length > 0 && (
                     <div
                       style={{
@@ -3993,19 +5262,20 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                     </div>
                   )}
 
-                  {/* 제품종류 + 제품명 입력 폼 */}
+                  {/* 제품종류 + 제품명 + MSDS PDF 첨부 입력 폼 */}
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns: "1fr 1.2fr auto",
+                      gridTemplateColumns: "1fr 1fr 1.2fr auto",
                       gap: 8,
                       marginBottom: 12,
+                      alignItems: "center",
                     }}
                   >
                     <input
                       className="input"
                       style={{ background: "#fff" }}
-                      placeholder="제품종류 (예: 용접봉, 윤활유, 스프레이)"
+                      placeholder="제품종류 (예: 용접봉)"
                       value={newMsdsCategory}
                       onChange={(e) => setNewMsdsCategory(e.target.value)}
                     />
@@ -4015,13 +5285,38 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                       placeholder="제품명 (예: CR-13)"
                       value={newMsdsProductName}
                       onChange={(e) => setNewMsdsProductName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleAddMsdsItem();
-                        }
-                      }}
                     />
+                    <label
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 6,
+                        background: "#fff",
+                        border: "1px dashed #60a5fa",
+                        borderRadius: 8,
+                        padding: "7px 10px",
+                        fontSize: 12,
+                        color: newMsdsFile ? "#15803d" : "#475569",
+                        fontWeight: newMsdsFile ? 700 : 500,
+                        cursor: "pointer",
+                        overflow: "hidden",
+                        whiteSpace: "nowrap",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      <span>
+                        {newMsdsFile
+                          ? `📄 ${newMsdsFile.name}`
+                          : "📎 MSDS PDF 첨부"}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".pdf,image/*"
+                        style={{ display: "none" }}
+                        onChange={(e) => setNewMsdsFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
                     <button
                       type="button"
                       className="btn"
@@ -4029,16 +5324,17 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                         background: "#1d4ed8",
                         borderColor: "#1d4ed8",
                         padding: "0 16px",
+                        height: 38,
                         whiteSpace: "nowrap",
                       }}
                       disabled={savingMsdsItem}
                       onClick={handleAddMsdsItem}
                     >
-                      {savingMsdsItem ? "등록 중..." : "+ 제품 추가"}
+                      {savingMsdsItem ? "등록 중..." : "+ 등록"}
                     </button>
                   </div>
 
-                  {/* 등록된 제품종류별 목록 */}
+                  {/* 등록된 제품종류별 목록 및 각 제품별 PDF 교체/다운로드 */}
                   {msdsCategories.length === 0 ? (
                     <div
                       style={{
@@ -4051,7 +5347,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                         textAlign: "center",
                       }}
                     >
-                      아직 등록된 MSDS 제품이 없습니다. 위에서 제품종류와 제품명을 입력해 추가해 주세요.
+                      아직 등록된 MSDS 제품이 없습니다. 위에서 제품종류·제품명·PDF를 등록해 주세요.
                     </div>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -4066,53 +5362,146 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                               background: "#ffffff",
                               border: "1px solid #bfdbfe",
                               borderRadius: 8,
-                              padding: "9px 12px",
+                              padding: "10px 12px",
                             }}
                           >
                             <div
                               style={{
-                                fontSize: 13,
+                                fontSize: 13.5,
                                 fontWeight: 800,
                                 color: "#1e3a8a",
-                                marginBottom: 6,
+                                marginBottom: 8,
                               }}
                             >
                               📂 {cat} ({groupItems.length}종)
                             </div>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                            <div
+                              style={{
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 6,
+                              }}
+                            >
                               {groupItems.map((item) => (
-                                <span
+                                <div
                                   key={item.id}
                                   style={{
-                                    display: "inline-flex",
+                                    display: "flex",
+                                    justifyContent: "space-between",
                                     alignItems: "center",
-                                    gap: 6,
-                                    padding: "4px 10px",
+                                    flexWrap: "wrap",
+                                    gap: 8,
+                                    padding: "6px 10px",
                                     borderRadius: 7,
                                     background: "#f8fafc",
                                     border: "1px solid #cbd5e1",
                                     fontSize: 12.5,
-                                    fontWeight: 600,
                                   }}
                                 >
-                                  <span>{item.product_name}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteMsdsItem(item)}
+                                  <div
                                     style={{
-                                      background: "#fee2e2",
-                                      border: "1px solid #fca5a5",
-                                      color: "#dc2626",
-                                      borderRadius: 4,
-                                      padding: "1px 6px",
-                                      fontSize: 11,
-                                      fontWeight: 700,
-                                      cursor: "pointer",
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 8,
+                                      flexWrap: "wrap",
                                     }}
                                   >
-                                    삭제
-                                  </button>
-                                </span>
+                                    <b>{item.product_name}</b>
+                                    {item.file_url ? (
+                                      <span
+                                        style={{
+                                          fontSize: 11.5,
+                                          padding: "2px 7px",
+                                          borderRadius: 5,
+                                          background: "#dcfce7",
+                                          color: "#15803d",
+                                          fontWeight: 700,
+                                        }}
+                                      >
+                                        📄 {item.file_name || "MSDS.pdf"}
+                                      </span>
+                                    ) : (
+                                      <span
+                                        style={{
+                                          fontSize: 11.5,
+                                          color: "#94a3b8",
+                                        }}
+                                      >
+                                        (PDF 미첨부)
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 5,
+                                    }}
+                                  >
+                                    {item.file_url && (
+                                      <button
+                                        type="button"
+                                        className="btn secondary"
+                                        style={{
+                                          padding: "3px 8px",
+                                          fontSize: 11.5,
+                                        }}
+                                        onClick={() =>
+                                          triggerOriginalFileDownload(
+                                            item.file_url,
+                                            item.file_name ||
+                                              `${item.product_name}_MSDS.pdf`
+                                          )
+                                        }
+                                      >
+                                        📥 PDF
+                                      </button>
+                                    )}
+
+                                    <label
+                                      className="btn secondary"
+                                      style={{
+                                        padding: "3px 8px",
+                                        fontSize: 11.5,
+                                        cursor: "pointer",
+                                        margin: 0,
+                                      }}
+                                    >
+                                      {uploadingMsdsRowId === item.id
+                                        ? "업로드중..."
+                                        : item.file_url
+                                        ? "PDF 교체"
+                                        : "+ PDF 첨부"}
+                                      <input
+                                        type="file"
+                                        accept=".pdf,image/*"
+                                        style={{ display: "none" }}
+                                        disabled={uploadingMsdsRowId === item.id}
+                                        onChange={(e) =>
+                                          handleReplaceMsdsPdf(item, e)
+                                        }
+                                      />
+                                    </label>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteMsdsItem(item)}
+                                      style={{
+                                        background: "#fee2e2",
+                                        border: "1px solid #fca5a5",
+                                        color: "#dc2626",
+                                        borderRadius: 5,
+                                        padding: "3px 8px",
+                                        fontSize: 11.5,
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      삭제
+                                    </button>
+                                  </div>
+                                </div>
                               ))}
                             </div>
                           </div>
@@ -4120,71 +5509,6 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                       })}
                     </div>
                   )}
-                </div>
-              )}
-
-              {/* 월별교육일 때: 1월~12월 선택 및 테마 제목 편집 */}
-              {manageEduType === "월별" && (
-                <div
-                  style={{
-                    background: "#f0fdf4",
-                    border: "1px solid #86efac",
-                    borderRadius: 10,
-                    padding: 14,
-                    marginBottom: 16,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 10,
-                      marginBottom: 8,
-                      flexWrap: "wrap",
-                    }}
-                  >
-                    <b style={{ fontSize: 14 }}>편집할 월 선택:</b>
-                    <select
-                      className="input"
-                      style={{
-                        width: 115,
-                        background: "#fff",
-                        padding: "5px 8px",
-                        fontWeight: 700,
-                      }}
-                      value={manageMonth}
-                      onChange={(e) => {
-                        setManageMonth(Number(e.target.value));
-                        setEditingBulletIdx(null);
-                      }}
-                    >
-                      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                        <option key={m} value={m}>
-                          {m}월 교육
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="field" style={{ margin: 0 }}>
-                    <label>{manageMonth}월 중점 테마 제목 (포커스 해제 시 자동 저장)</label>
-                    <input
-                      className="input"
-                      style={{ background: "#fff", fontWeight: 700 }}
-                      value={
-                        monthlyTopics.find((m) => m.month === manageMonth)?.theme || ""
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setMonthlyTopics((prev) =>
-                          prev.map((m) =>
-                            m.month === manageMonth ? { ...m, theme: val } : m
-                          )
-                        );
-                      }}
-                      onBlur={(e) => handleSaveMonthlyThemeTitle(e.target.value)}
-                    />
-                  </div>
                 </div>
               )}
 
@@ -4199,7 +5523,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
               >
                 <input
                   className="input"
-                  placeholder={`[${EDU_TYPE_META[manageEduType].title}]에 추가할 교육 내용 항목을 입력하세요`}
+                  placeholder={`[${EDU_TYPE_META[manageEduType].title}] 일지 본문에 추가할 교육 내용 항목을 입력하세요`}
                   value={newBulletText}
                   onChange={(e) => setNewBulletText(e.target.value)}
                   onKeyDown={(e) => {
@@ -4355,7 +5679,7 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
         )}
       </div>
 
-      {/* ==================== 저장된 교육일지 A4 보기 & 인쇄/PDF 모달 ==================== */}
+      {/* ==================== 저장된 교육일지 A4 보기 & [☑ 교육일지 / ☑ 교육자료] 인쇄 모달 ==================== */}
       {viewingSavedLog && (
         <div
           className="saved-log-modal-backdrop"
@@ -4398,19 +5722,117 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
                   인쇄 대화상자에서 대상을 &lsquo;PDF로 저장&rsquo;으로 선택하면 PDF 파일로 저장됩니다.
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn"
+
+              <div
+                style={{
+                  display: "flex",
+                  gap: 8,
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                }}
+              >
+                {modalMaterialFiles.map((f, idx) => (
+                  <button
+                    key={`${f.url}-${idx}`}
+                    type="button"
+                    className="btn secondary"
+                    style={{
+                      background: "#eff6ff",
+                      color: "#1d4ed8",
+                      borderColor: "#93c5fd",
+                      fontWeight: 700,
+                      fontSize: 12,
+                    }}
+                    onClick={() => triggerOriginalFileDownload(f.url, f.name)}
+                  >
+                    📥 {f.name}
+                  </button>
+                ))}
+
+                <div
                   style={{
-                    background: "#0284c7",
-                    borderColor: "#0284c7",
-                    fontWeight: 700,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    background: "#ffffff",
+                    border: "1.5px solid #0284c7",
+                    borderRadius: 9,
+                    padding: "4px 6px 4px 10px",
                   }}
-                  onClick={() => window.print()}
                 >
-                  🖨️ A4 인쇄 / PDF 저장
-                </button>
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={modalPrintLog}
+                      onChange={(e) => setModalPrintLog(e.target.checked)}
+                    />
+                    교육일지
+                  </label>
+
+                  <label
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color:
+                        modalMaterialFiles.length > 0 ? "#1d4ed8" : "#94a3b8",
+                      cursor:
+                        modalMaterialFiles.length > 0 ? "pointer" : "not-allowed",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={modalPrintMaterial}
+                      disabled={modalMaterialFiles.length === 0}
+                      onChange={(e) => setModalPrintMaterial(e.target.checked)}
+                    />
+                    교육자료
+                    {modalPrintMaterial &&
+                      (renderingModalPdf ? (
+                        <span style={{ fontSize: 11, color: "#d97706" }}>
+                          (변환중...)
+                        </span>
+                      ) : modalMaterialPages.length > 0 ? (
+                        <span style={{ fontSize: 11, color: "#15803d" }}>
+                          ({modalMaterialPages.length}p)
+                        </span>
+                      ) : null)}
+                  </label>
+
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      background: "#0284c7",
+                      borderColor: "#0284c7",
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      padding: "6px 11px",
+                    }}
+                    onClick={() =>
+                      executePrintWithChecks(
+                        modalPrintLog,
+                        modalPrintMaterial,
+                        modalMaterialFiles.length > 0,
+                        renderingModalPdf
+                      )
+                    }
+                  >
+                    🖨️ A4 인쇄 / PDF 저장
+                  </button>
+                </div>
+
                 <button
                   type="button"
                   className="btn secondary"
@@ -4421,53 +5843,94 @@ if (activeEduType === "MSDS" && selectedMsdsItems.length > 0) {
               </div>
             </div>
 
-            <EduA4Document
-              legalBasis={
-                viewingSavedLog.legal_basis ||
-                EDU_TYPE_META[viewingSavedLog.edu_type]?.legalBasis ||
-                ""
-              }
-              hideApprovalBox={Boolean(viewingSavedLog.hide_approval)}
-              partnerName={viewingSavedLog.partner_name}
-              eduDate={viewingSavedLog.edu_date}
-              eduDuration={viewingSavedLog.edu_duration || ""}
-              eduTitle={
-                EDU_TYPE_META[viewingSavedLog.edu_type]?.title ||
-                viewingSavedLog.edu_type
-              }
-              eduPlace={viewingSavedLog.edu_place || ""}
-              instructorDisplay={
-                viewingSavedLog.instructor_name
-                  ? `${viewingSavedLog.instructor_name}${
-                      viewingSavedLog.instructor_role
-                        ? ` (${viewingSavedLog.instructor_role})`
-                        : ""
-                    }`
-                  : viewingSavedLog.instructor_role || ""
-              }
-              attendees={
-                Array.isArray(viewingSavedLog.attendees)
-                  ? viewingSavedLog.attendees
-                  : []
-              }
-              specialHeader={
-                viewingSavedLog.edu_type === "특별" && viewingSavedLog.sub_code
-                  ? {
-                      code: viewingSavedLog.sub_code,
-                      workDesc: viewingSavedLog.doc_subject,
-                      appliedTrades: "",
-                    }
-                  : null
-              }
-              docSubject={viewingSavedLog.doc_subject}
-              eduSections={
-                Array.isArray(viewingSavedLog.edu_sections)
-                  ? viewingSavedLog.edu_sections
-                  : []
-              }
-              photo1Url={viewingSavedLog.photo1_url || ""}
-              photo2Url={viewingSavedLog.photo2_url || ""}
-            />
+            {modalMaterialWarn && (
+              <div
+                className="no-print"
+                style={{
+                  background: "#fffbeb",
+                  border: "1px solid #fcd34d",
+                  color: "#92400e",
+                  borderRadius: 8,
+                  padding: "7px 11px",
+                  fontSize: 12,
+                  marginBottom: 10,
+                }}
+              >
+                ⚠️ {modalMaterialWarn}
+              </div>
+            )}
+
+            <div className={modalPrintLog ? "" : "no-print"}>
+              <EduA4Document
+                legalBasis={
+                  viewingSavedLog.legal_basis ||
+                  EDU_TYPE_META[viewingSavedLog.edu_type]?.legalBasis ||
+                  ""
+                }
+                hideApprovalBox={Boolean(viewingSavedLog.hide_approval)}
+                partnerName={viewingSavedLog.partner_name}
+                eduDate={viewingSavedLog.edu_date}
+                eduDuration={viewingSavedLog.edu_duration || ""}
+                eduTitle={
+                  EDU_TYPE_META[viewingSavedLog.edu_type]?.title ||
+                  viewingSavedLog.edu_type
+                }
+                eduPlace={viewingSavedLog.edu_place || ""}
+                instructorDisplay={
+                  viewingSavedLog.instructor_name
+                    ? `${viewingSavedLog.instructor_name}${
+                        viewingSavedLog.instructor_role
+                          ? ` (${viewingSavedLog.instructor_role})`
+                          : ""
+                      }`
+                    : viewingSavedLog.instructor_role || ""
+                }
+                eduMethods={
+                  Array.isArray(viewingSavedLog.edu_methods) &&
+                  viewingSavedLog.edu_methods.length > 0
+                    ? viewingSavedLog.edu_methods
+                    : ["강의식", "TBM 토의"]
+                }
+                materialNames={viewingSavedLog.material_names || ""}
+                attendees={
+                  Array.isArray(viewingSavedLog.attendees)
+                    ? viewingSavedLog.attendees
+                    : []
+                }
+                specialHeader={
+                  viewingSavedLog.edu_type === "특별" && viewingSavedLog.sub_code
+                    ? {
+                        code: viewingSavedLog.sub_code,
+                        workDesc: viewingSavedLog.doc_subject,
+                        appliedTrades: "",
+                      }
+                    : null
+                }
+                docSubject={viewingSavedLog.doc_subject}
+                eduSections={
+                  Array.isArray(viewingSavedLog.edu_sections)
+                    ? viewingSavedLog.edu_sections
+                    : []
+                }
+                photo1Url={viewingSavedLog.photo1_url || ""}
+                photo2Url={viewingSavedLog.photo2_url || ""}
+              />
+            </div>
+
+            {modalPrintMaterial && modalMaterialPages.length > 0 && (
+              <div className="print-material-container" style={{ display: "none" }}>
+                {modalMaterialPages.map((pageImg, pIdx) => (
+                  <div
+                    key={pIdx}
+                    className={`print-material-page ${
+                      !modalPrintLog && pIdx === 0 ? "first-no-break" : ""
+                    }`}
+                  >
+                    <img src={pageImg} alt={`교육자료 페이지 ${pIdx + 1}`} />
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
