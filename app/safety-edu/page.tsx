@@ -1418,23 +1418,19 @@ function EduA4Document({
                 <td style={{ border: "1px solid #475569", padding: "4px 6px" }}>
                   <b>{leftAtt ? leftAtt.name : ""}</b>
                 </td>
-                <td
+<td
                   style={{
                     border: "1px solid #475569",
                     borderRight: "2px solid #334155",
                     padding: "2px 4px",
                   }}
                 >
-                  {leftAtt ? (
-                    leftAtt.signDataUrl ? (
-                      <img
-                        src={leftAtt.signDataUrl}
-                        alt={`${leftAtt.name} 서명`}
-                        style={{ maxHeight: 26, maxWidth: 85, objectFit: "contain" }}
-                      />
-                    ) : (
-                      <span style={{ color: "#94a3b8", fontSize: 10.5 }}>(미서명)</span>
-                    )
+                  {leftAtt && leftAtt.signDataUrl ? (
+                    <img
+                      src={leftAtt.signDataUrl}
+                      alt={`${leftAtt.name} 서명`}
+                      style={{ maxHeight: 26, maxWidth: 85, objectFit: "contain" }}
+                    />
                   ) : (
                     ""
                   )}
@@ -1448,16 +1444,12 @@ function EduA4Document({
                   <b>{rightAtt ? rightAtt.name : ""}</b>
                 </td>
                 <td style={{ border: "1px solid #475569", padding: "2px 4px" }}>
-                  {rightAtt ? (
-                    rightAtt.signDataUrl ? (
-                      <img
-                        src={rightAtt.signDataUrl}
-                        alt={`${rightAtt.name} 서명`}
-                        style={{ maxHeight: 26, maxWidth: 85, objectFit: "contain" }}
-                      />
-                    ) : (
-                      <span style={{ color: "#94a3b8", fontSize: 10.5 }}>(미서명)</span>
-                    )
+                  {rightAtt && rightAtt.signDataUrl ? (
+                    <img
+                      src={rightAtt.signDataUrl}
+                      alt={`${rightAtt.name} 서명`}
+                      style={{ maxHeight: 26, maxWidth: 85, objectFit: "contain" }}
+                    />
                   ) : (
                     ""
                   )}
@@ -2019,64 +2011,106 @@ const [eduMethods, setEduMethods] = useState<string[]>(["강의식"]);
     setLoginPw("");
   }
 
-  async function handleLogout() {
+async function handleLogout() {
     await supabase.auth.signOut();
     setCanManage(false);
     setAdminLabel("");
   }
 
-const payload = {
-      partner_name: params.resolvedCompanyName.trim(),
-      edu_date: eduDate,
-      edu_duration: eduDuration.trim(),
-      edu_place: eduPlace.trim(),
-      instructor_name: instructorName.trim(),
-      instructor_role: instructorRole.trim(),
-      edu_type: params.eduType,
-      sub_code: params.subCode,
-      doc_subject: params.docSubject,
-      legal_basis: params.legalBasis,
-      edu_methods: eduMethods,
-      material_names: params.materialNames,
-      material_files: params.materialFiles,
-      edu_sections: params.eduSections,
-      hide_approval: hideApprovalBox,
-      photo1_url: photo1Url,
-      photo2_url: photo2Url,
-      attendees,
-    };
+  function enterEducationEditor(typeKey: EduTypeKey) {
+    setNoticeMsg("");
+    setEditingLogId(null);
+    setSelectedEduType(typeKey);
+    setEduStartTime("08:00");
+    setEduEndTime("09:00");
+    setCustomMaterialText("");
+    setPrintIncludeLog(true);
+    setPrintIncludeMaterial(false);
+    const m = Number((eduDate || "").split("-")[1]);
+    if (m >= 1 && m <= 12) {
+      setSelectedMonth(m);
+    }
+  }
 
-    if (editingLogId) {
-      setSavingEduLog(true);
-      const { error } = await supabase
-        .from("safety_edu_logs")
-        .update(payload)
-        .eq("id", editingLogId);
-      setSavingEduLog(false);
+  function startEditSavedLog(logRow: SafetyEduLogRow, returnTab: ActiveTabKey) {
+    setNoticeMsg("");
+    setEditingLogId(logRow.id);
+    setEditReturnTab(returnTab);
+    setViewingSavedLog(null);
 
-      if (error) {
-        alert("교육일지 수정 저장 실패: " + error.message);
-        return;
-      }
+    const eType = (
+      EDU_CARDS_ORDER.includes(logRow.edu_type) ? logRow.edu_type : "신규"
+    ) as EduTypeKey;
+    setSelectedEduType(eType);
 
-      const returnTarget = editReturnTab;
-      setEditingLogId(null);
-      setActiveTab(returnTarget);
-      setSelectedEduType(null);
-      setNoticeMsg(
-        `[${params.resolvedCompanyName}] ${EDU_TYPE_META[params.eduType].title} 일지가 수정되었습니다.`
-      );
-      await loadTemplatesAndLogs();
-      return;
+    if (
+      DEFAULT_PARTNERS.includes(
+        logRow.partner_name as (typeof DEFAULT_PARTNERS)[number]
+      )
+    ) {
+      setPartnerSelect(logRow.partner_name);
+      setCustomPartnerName("");
+    } else {
+      setPartnerSelect("직접입력");
+      setCustomPartnerName(logRow.partner_name || "");
     }
 
-    setSavingEduLog(true);
-    const { data: insertedLog, error } = await supabase
-      .from("safety_edu_logs")
-      .insert(payload)
-      .select("*")
-      .single();
-    setSavingEduLog(false);
+    setEduDate(logRow.edu_date || getTodayYmd());
+
+    const timeMatch = (logRow.edu_duration || "").match(
+      /(\d{2}:\d{2})\s*~\s*(\d{2}:\d{2})/
+    );
+    if (timeMatch) {
+      setEduStartTime(timeMatch[1]);
+      setEduEndTime(timeMatch[2]);
+    } else {
+      setEduStartTime("08:00");
+      setEduEndTime("09:00");
+    }
+
+    setEduPlace(logRow.edu_place || "");
+    setInstructorName(logRow.instructor_name || "");
+    setInstructorRole(logRow.instructor_role || "");
+    setEduMethods(
+      Array.isArray(logRow.edu_methods) && logRow.edu_methods.length > 0
+        ? logRow.edu_methods
+        : ["강의식"]
+    );
+    setCustomMaterialText(logRow.material_names || "");
+    setHideApprovalBox(Boolean(logRow.hide_approval));
+
+    if (eType === "특별" && logRow.sub_code) {
+      setSelectedSpecialCode(logRow.sub_code);
+    }
+    if (eType === "월별") {
+      const parsedM = parseInt(
+        (logRow.sub_code || "").replace(/[^0-9]/g, ""),
+        10
+      );
+      if (parsedM >= 1 && parsedM <= 12) {
+        setSelectedMonth(parsedM);
+      } else {
+        const dateM = Number((logRow.edu_date || "").split("-")[1]);
+        if (dateM >= 1 && dateM <= 12) setSelectedMonth(dateM);
+      }
+    }
+
+    const extraSec = Array.isArray(logRow.edu_sections)
+      ? logRow.edu_sections.find(
+          (s) => s.heading === "[추가 전달사항 / 특이사항]"
+        )
+      : undefined;
+    setExtraEduNote(extraSec?.bullets?.[0] || "");
+
+    setPhoto1Url(logRow.photo1_url || "");
+    setPhoto2Url(logRow.photo2_url || "");
+    setAttendees(Array.isArray(logRow.attendees) ? logRow.attendees : []);
+    setNewAttName("");
+    setNewAttSignUrl("");
+    setPrintIncludeLog(true);
+    setPrintIncludeMaterial(false);
+    setActiveTab("write");
+  }
 
   async function handlePhotoUpload(
     slot: 1 | 2,
@@ -2691,7 +2725,7 @@ function addAttendee() {
     materialFiles: AttachedMaterialFile[];
     eduSections: EduContentSection[];
   }) {
-    if (savingEduLog) return;
+if (savingEduLog) return;
     if (!params.resolvedCompanyName.trim()) {
       alert("협력업체명을 입력해 주세요.");
       return;
@@ -2701,29 +2735,55 @@ function addAttendee() {
       return;
     }
 
-setSavingEduLog(true);
+    const payload = {
+      partner_name: params.resolvedCompanyName.trim(),
+      edu_date: eduDate,
+      edu_duration: eduDuration.trim(),
+      edu_place: eduPlace.trim(),
+      instructor_name: instructorName.trim(),
+      instructor_role: instructorRole.trim(),
+      edu_type: params.eduType,
+      sub_code: params.subCode,
+      doc_subject: params.docSubject,
+      legal_basis: params.legalBasis,
+      edu_methods: eduMethods,
+      material_names: params.materialNames,
+      material_files: params.materialFiles,
+      edu_sections: params.eduSections,
+      hide_approval: hideApprovalBox,
+      photo1_url: photo1Url,
+      photo2_url: photo2Url,
+      attendees,
+    };
+
+    if (editingLogId) {
+      setSavingEduLog(true);
+      const { error } = await supabase
+        .from("safety_edu_logs")
+        .update(payload)
+        .eq("id", editingLogId);
+      setSavingEduLog(false);
+
+      if (error) {
+        alert("교육일지 수정 저장 실패: " + error.message);
+        return;
+      }
+
+      const returnTarget = editReturnTab;
+      setEditingLogId(null);
+      setActiveTab(returnTarget);
+      setSelectedEduType(null);
+      setNoticeMsg(
+        `[${params.resolvedCompanyName}] ${EDU_TYPE_META[params.eduType].title} 일지가 수정되었습니다.`
+      );
+      await loadTemplatesAndLogs();
+      return;
+    }
+
+    setSavingEduLog(true);
     const { data: insertedLog, error } = await supabase
       .from("safety_edu_logs")
-      .insert({
-        partner_name: params.resolvedCompanyName.trim(),
-        edu_date: eduDate,
-        edu_duration: eduDuration.trim(),
-        edu_place: eduPlace.trim(),
-        instructor_name: instructorName.trim(),
-        instructor_role: instructorRole.trim(),
-        edu_type: params.eduType,
-        sub_code: params.subCode,
-        doc_subject: params.docSubject,
-        legal_basis: params.legalBasis,
-        edu_methods: eduMethods,
-        material_names: params.materialNames,
-        material_files: params.materialFiles,
-        edu_sections: params.eduSections,
-        hide_approval: hideApprovalBox,
-        photo1_url: photo1Url,
-        photo2_url: photo2Url,
-        attendees,
-      })
+      .insert(payload)
       .select("*")
       .single();
     setSavingEduLog(false);
@@ -4557,7 +4617,7 @@ setSavingEduLog(true);
                             <b>
                               {idx + 1}. {att.name}
                             </b>
-                            {att.signDataUrl ? (
+{att.signDataUrl && (
                               <img
                                 src={att.signDataUrl}
                                 alt={`${att.name} 서명`}
@@ -4571,19 +4631,6 @@ setSavingEduLog(true);
                                   padding: "1px 4px",
                                 }}
                               />
-                            ) : (
-                              <span
-                                style={{
-                                  fontSize: 11.5,
-                                  padding: "2px 7px",
-                                  borderRadius: 999,
-                                  background: "#fef3c7",
-                                  color: "#92400e",
-                                  fontWeight: 700,
-                                }}
-                              >
-                                미서명
-                              </span>
                             )}
                           </div>
 
