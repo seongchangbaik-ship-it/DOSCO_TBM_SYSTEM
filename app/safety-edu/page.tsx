@@ -543,6 +543,9 @@ function formatEduDuration(start: string, end: string): string {
   }
   let diff = eh * 60 + em - (sh * 60 + sm);
   if (diff < 0) diff += 24 * 60;
+  if (diff > 240) {
+    diff -= 60; // 4시간 초과 시 점심시간 1시간 자동 제외
+  }
   const hours = Math.floor(diff / 60);
   const mins = diff % 60;
   let durLabel = "";
@@ -3677,7 +3680,7 @@ function addAttendee() {
                   )}
 
 <div className="field" style={{ marginTop: 8 }}>
-                    <label>교육 시간 (30분 단위 선택 · 자동 계산)</label>
+<label>교육 시간 (30분 단위 · 4시간 초과 시 점심 1시간 자동 제외)</label>
                     <div
                       style={{
                         display: "flex",
