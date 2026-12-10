@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ClipboardList, FileText, Truck, Smartphone } from "lucide-react";
+import {
+  ClipboardList,
+  FileText,
+  Truck,
+  Smartphone,
+  GraduationCap,
+} from "lucide-react";
 import { supabase, configured } from "@/lib/supabase";
 
 export default function Home() {
@@ -221,6 +227,57 @@ export default function Home() {
               }}
             >
               지게차 사용 이동
+            </Link>
+          </div>
+
+          <div
+            className="card"
+            style={{ padding: 22, display: "flex", flexDirection: "column" }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <GraduationCap size={28} />
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  padding: "3px 8px",
+                  borderRadius: 999,
+                  background: "#fef3c7",
+                  color: "#b45309",
+                  border: "1px solid #fcd34d",
+                }}
+              >
+                관리자 전용 (구축중)
+              </span>
+            </div>
+            <h2 style={{ marginTop: 12, marginBottom: 6, fontSize: 19 }}>
+              안전보건 법정교육
+            </h2>
+            <p
+              className="muted"
+              style={{ marginBottom: 20, fontSize: 13.5, lineHeight: 1.5 }}
+            >
+              법정 5종(신규·정기·특별·관리감독자·MSDS) 교육일지 자동 생성, 현장 사진 및 서명·A4 출력
+            </p>
+            <Link
+              className="btn"
+              href="/safety-edu"
+              style={{
+                display: "block",
+                textAlign: "center",
+                textDecoration: "none",
+                padding: "12px 14px",
+                fontSize: 14.5,
+                marginTop: "auto",
+              }}
+            >
+              안전보건 법정교육 이동
             </Link>
           </div>
         </div>
