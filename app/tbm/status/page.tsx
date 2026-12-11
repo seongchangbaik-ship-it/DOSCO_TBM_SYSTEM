@@ -1,6 +1,7 @@
 ﻿"use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import QRCode from "qrcode";
 import { supabase, configured } from "@/lib/supabase";
 
 type RegularMergedItem = {
@@ -93,12 +94,86 @@ export default function TbmStatusPage() {
   const [onlyUnfinished, setOnlyUnfinished] = useState<boolean>(false);
   const [missingCopyMsg, setMissingCopyMsg] = useState<string>("");
 
-  // 상세 모달 상태
+// 상세 모달 상태
   const [selectedRegular, setSelectedRegular] = useState<RegularMergedItem | null>(null);
   const [selectedSpot, setSelectedSpot] = useState<SpotLogItem | null>(null);
   const [detailPhotoUrl, setDetailPhotoUrl] = useState("");
   const [detailPhotoUrls, setDetailPhotoUrls] = useState<string[]>([]);
   const [copyMsg, setCopyMsg] = useState("");
+
+  // 정기 TBM QR · 카톡 공유 팝업 상태
+  const [shareModal, setShareModal] = useState<{
+    companyName: string;
+    teamName: string;
+    leaderName: string;
+    dateTimeText: string;
+    hazardText: string;
+    shareUrl: string;
+    qrDataUrl: string;
+  } | null>(null);
+  const [shareCopyMsg, setShareCopyMsg] = useState("");
+
+  async function openRegularSharePopup(item: RegularMergedItem) {
+    const shareUrl = `${window.location.origin}/tbm?w=${encodeURIComponent(
+      item.weekId
+    )}&c=${encodeURIComponent(item.companyId)}&t=${encodeURIComponent(item.teamId)}`;
+
+    let qrDataUrl = "";
+    try {
+      qrDataUrl = await QRCode.toDataURL(shareUrl, { width: 220, margin: 2 });
+    } catch {
+      qrDataUrl = "";
+    }
+
+    const tbmIso =
+      item.leaderSubmission?.submitted_at || item.workers[0]?.acknowledged_at;
+
+    setShareCopyMsg("");
+    setShareModal({
+      companyName: item.companyName,
+      teamName: item.teamName,
+      leaderName: item.leaderSubmission?.leader_name || "조장",
+      dateTimeText: `${item.weekLabel} (${formatTbmDateTime(tbmIso)})`,
+      hazardText: item.leaderSubmission?.daily_hazard || "공정별 중점 안전수칙 준수",
+      shareUrl,
+      qrDataUrl,
+    });
+  }
+
+  async function copyRegularShareUrl() {
+    if (!shareModal) return;
+    try {
+      await navigator.clipboard.writeText(shareModal.shareUrl);
+      setShareCopyMsg("서명 링크가 복사되었습니다! 단톡방에 붙여넣기 하세요.");
+    } catch {
+      window.prompt("아래 링크를 복사해 단톡방에 공유해 주세요:", shareModal.shareUrl);
+    }
+  }
+
+  async function shareRegularToKakaoOrMobile() {
+    if (!shareModal) return;
+    const text = `[DOSCO 현장 TBM 서명 요청]\n• 업체/조: ${shareModal.companyName} / ${shareModal.teamName}\n• 일시: ${shareModal.dateTimeText}\n• 금일 위험요인: ${shareModal.hazardText}\n\n아래 링크를 눌러 공정 안전수칙 체크 및 본인 서명을 완료해 주세요.\n${shareModal.shareUrl}`;
+
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: `${shareModal.companyName} ${shareModal.teamName} TBM 서명`,
+          text,
+          url: shareModal.shareUrl,
+        });
+        return;
+      } catch {
+        // 공유 창 취소 시 클립보드 복사로 대체
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareCopyMsg("카카오톡 공유용 안내 문구와 링크가 복사되었습니다! 카톡방에 붙여넣기 하세요.");
+    } catch {
+      window.prompt("아래 문구를 복사해 카카오톡에 붙여넣어 주세요:", text);
+    }
+  }
 
   // 수시 TBM 상세창 내 즉시 추가 서명 상태
   const [addSignName, setAddSignName] = useState("");
@@ -861,10 +936,29 @@ export default function TbmStatusPage() {
                               {item.workers.length}명 서명완료
                             </span>
                           </td>
-                          <td>
-                            <button className="btn secondary" onClick={() => openRegularModal(item)}>
-                              상세 / 일지출력
-                            </button>
+<td>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "nowrap" }}>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                onClick={() => openRegularModal(item)}
+                              >
+                                상세 / 일지출력
+                              </button>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{
+                                  background: "#fee500",
+                                  borderColor: "#eab308",
+                                  color: "#191919",
+                                  fontWeight: 700,
+                                }}
+                                onClick={() => openRegularSharePopup(item)}
+                              >
+                                📲 QR·카톡공유
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1299,7 +1393,7 @@ export default function TbmStatusPage() {
           }}
         >
           <div className="card print-modal-card" style={{ maxWidth: 820, margin: "0 auto", background: "#fff" }}>
-            <div
+<div
               className="no-print"
               style={{
                 display: "flex",
@@ -1308,26 +1402,99 @@ export default function TbmStatusPage() {
                 marginBottom: 14,
                 paddingBottom: 10,
                 borderBottom: "1px solid #ddd",
+                flexWrap: "wrap",
+                gap: 8,
               }}
             >
-              <button className="btn" onClick={() => window.print()}>
-                A4 인쇄 / PDF 저장
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button className="btn" onClick={() => window.print()}>
+                  A4 인쇄 / PDF 저장
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    background: "#fee500",
+                    borderColor: "#eab308",
+                    color: "#191919",
+                    fontWeight: 700,
+                  }}
+                  onClick={() => openRegularSharePopup(selectedRegular)}
+                >
+                  📲 QR·카톡공유
+                </button>
+              </div>
               <button className="btn secondary" onClick={() => setSelectedRegular(null)}>
                 닫기
               </button>
             </div>
 
 <div className="tbm-sheet-scroll">
+              <style>{`
+                .tbm-approval-box {
+                  width: 180px !important;
+                  min-width: 180px !important;
+                  max-width: 180px !important;
+                  table-layout: fixed !important;
+                  border-collapse: collapse !important;
+                  margin: 0 !important;
+                  flex-shrink: 0 !important;
+                }
+                .tbm-approval-box th,
+                .tbm-approval-box td {
+                  border: 1px solid #475569 !important;
+                  text-align: center !important;
+                  vertical-align: middle !important;
+                  padding: 3px 2px !important;
+                  font-size: 10.5px !important;
+                  line-height: 1.2 !important;
+                }
+                .tbm-approval-box .app-label {
+                  width: 24px !important;
+                  background: #f1f5f9 !important;
+                }
+                .tbm-approval-box .app-col {
+                  width: 52px !important;
+                  background: #f1f5f9 !important;
+                }
+                .tbm-approval-box .app-sign {
+                  width: 52px !important;
+                  height: 36px !important;
+                  background: #ffffff !important;
+                }
+                @media screen and (max-width: 640px) {
+                  .tbm-approval-box {
+                    width: 124px !important;
+                    min-width: 124px !important;
+                    max-width: 124px !important;
+                  }
+                  .tbm-approval-box th,
+                  .tbm-approval-box td {
+                    font-size: 8px !important;
+                    padding: 2px 1px !important;
+                  }
+                  .tbm-approval-box .app-label {
+                    width: 16px !important;
+                  }
+                  .tbm-approval-box .app-col,
+                  .tbm-approval-box .app-sign {
+                    width: 36px !important;
+                  }
+                  .tbm-approval-box .app-sign {
+                    height: 24px !important;
+                  }
+                }
+              `}</style>
+
               {/* 상단 제목 + 우측 결재란 */}
               <div
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
-                  alignItems: "flex-start",
-                  gap: 10,
-                  marginBottom: 8,
-                  paddingBottom: 6,
+                  alignItems: "center",
+                  gap: 12,
+                  marginBottom: 10,
+                  paddingBottom: 8,
                   borderBottom: "2px solid #1e293b",
                 }}
               >
@@ -1336,54 +1503,36 @@ export default function TbmStatusPage() {
                     className="tbm-sheet-title"
                     style={{
                       margin: 0,
-                      fontSize: 19,
+                      fontSize: 20,
                       fontWeight: 900,
-                      letterSpacing: 1,
+                      letterSpacing: 1.5,
                       color: "#0f172a",
                       wordBreak: "keep-all",
                     }}
                   >
                     현 장 위 험 예 지 (T B M) 일 지
                   </h2>
-                  <div style={{ fontSize: 11.5, color: "#475569", marginTop: 3, wordBreak: "keep-all" }}>
+                  <div style={{ fontSize: 11.5, color: "#475569", marginTop: 4, wordBreak: "keep-all" }}>
                     작업 전 유해·위험요인 파악 및 공정별 중점 안전수칙 준수 확인
                   </div>
                 </div>
 
-                <table
-                  style={{
-                    width: "auto",
-                    tableLayout: "fixed",
-                    borderCollapse: "collapse",
-                    fontSize: 10.5,
-                    textAlign: "center",
-                    flexShrink: 0,
-                  }}
-                >
+                <table className="tbm-approval-box">
                   <tbody>
-                    <tr style={{ background: "#f1f5f9" }}>
-                      <th
-                        rowSpan={2}
-                        style={{ border: "1px solid #475569", padding: "3px 4px", width: 22 }}
-                      >
+                    <tr>
+                      <th rowSpan={2} className="app-label">
                         결
                         <br />
                         재
                       </th>
-                      <th style={{ border: "1px solid #475569", padding: "3px 6px", width: 48 }}>
-                        담당
-                      </th>
-                      <th style={{ border: "1px solid #475569", padding: "3px 6px", width: 48 }}>
-                        검토
-                      </th>
-                      <th style={{ border: "1px solid #475569", padding: "3px 6px", width: 48 }}>
-                        확인
-                      </th>
+                      <th className="app-col">담당</th>
+                      <th className="app-col">검토</th>
+                      <th className="app-col">확인</th>
                     </tr>
                     <tr>
-                      <td style={{ border: "1px solid #475569", height: 34, width: 48 }} />
-                      <td style={{ border: "1px solid #475569", height: 34, width: 48 }} />
-                      <td style={{ border: "1px solid #475569", height: 34, width: 48 }} />
+                      <td className="app-sign" />
+                      <td className="app-sign" />
+                      <td className="app-sign" />
                     </tr>
                   </tbody>
                 </table>
@@ -1570,8 +1719,150 @@ export default function TbmStatusPage() {
                     </tbody>
                   </table>
                 );
-              })()}
+})()}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= 정기 TBM QR 코드 · 카톡 공유 팝업 ================= */}
+      {shareModal && (
+        <div
+          className="no-print"
+          onClick={() => setShareModal(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.75)",
+            zIndex: 1100,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 14,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 460,
+              maxHeight: "90vh",
+              overflowY: "auto",
+              background: "#ffffff",
+              borderRadius: 16,
+              padding: 20,
+              textAlign: "center",
+            }}
+          >
+            <span className="pill ok" style={{ fontSize: 12, marginBottom: 6 }}>
+              작업자 안전수칙 체크 · 서명 공유
+            </span>
+            <h2 style={{ margin: "6px 0 4px", fontSize: 18 }}>
+              {shareModal.companyName} · {shareModal.teamName}
+            </h2>
+            <div className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
+              {shareModal.dateTimeText} · 조장 {shareModal.leaderName}
+            </div>
+
+            {shareModal.qrDataUrl && (
+              <div
+                style={{
+                  display: "inline-block",
+                  padding: 10,
+                  borderRadius: 12,
+                  border: "2px solid #cbd5e1",
+                  background: "#ffffff",
+                  marginBottom: 10,
+                }}
+              >
+                <img
+                  src={shareModal.qrDataUrl}
+                  alt="TBM 작업자 서명 QR코드"
+                  style={{ width: 190, height: 190, display: "block" }}
+                />
+              </div>
+            )}
+
+            <p style={{ fontSize: 12.5, color: "#334155", margin: "0 0 12px 0", lineHeight: 1.5 }}>
+              현장 작업자들이 위 <b>QR코드를 스캔</b>하거나 아래 <b>카톡·링크</b>로 접속하면 공정 안전수칙 체크 및 본인 서명을 바로 완료할 수 있습니다.
+            </p>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  width: "100%",
+                  padding: "12px",
+                  background: "#fee500",
+                  borderColor: "#eab308",
+                  color: "#191919",
+                  fontWeight: 800,
+                }}
+                onClick={shareRegularToKakaoOrMobile}
+              >
+                💬 카카오톡 / 문자로 서명 링크 뿌리기
+              </button>
+
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  width: "100%",
+                  padding: "11px",
+                  background: "#1d4ed8",
+                  borderColor: "#1d4ed8",
+                  fontWeight: 700,
+                }}
+                onClick={copyRegularShareUrl}
+              >
+                📋 서명 페이지 URL 복사
+              </button>
+
+              <Link
+                href={shareModal.shareUrl}
+                className="btn secondary"
+                style={{
+                  width: "100%",
+                  padding: "11px",
+                  textAlign: "center",
+                  textDecoration: "none",
+                  fontWeight: 700,
+                  background: "#f0fdf4",
+                  borderColor: "#86efac",
+                  color: "#15803d",
+                }}
+              >
+                ✍️ 이 기기에서 바로 작업자 서명받기
+              </Link>
+            </div>
+
+            {shareCopyMsg && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  background: "#f0fdf4",
+                  border: "1px solid #86efac",
+                  color: "#15803d",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              >
+                {shareCopyMsg}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn secondary"
+              style={{ width: "100%", marginTop: 12 }}
+              onClick={() => setShareModal(null)}
+            >
+              닫기
+            </button>
           </div>
         </div>
       )}

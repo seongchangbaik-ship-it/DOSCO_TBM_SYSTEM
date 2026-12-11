@@ -913,15 +913,71 @@ export default function Admin() {
 
     return (
       <div>
-{/* 상단 제목 + 우측 결재란 */}
+<style>{`
+          .admin-approval-box {
+            width: 180px !important;
+            min-width: 180px !important;
+            max-width: 180px !important;
+            table-layout: fixed !important;
+            border-collapse: collapse !important;
+            margin: 0 !important;
+            flex-shrink: 0 !important;
+          }
+          .admin-approval-box th,
+          .admin-approval-box td {
+            border: 1px solid #475569 !important;
+            text-align: center !important;
+            vertical-align: middle !important;
+            padding: 3px 2px !important;
+            font-size: 10.5px !important;
+            line-height: 1.2 !important;
+          }
+          .admin-approval-box .app-label {
+            width: 24px !important;
+            background: #f1f5f9 !important;
+          }
+          .admin-approval-box .app-col {
+            width: 52px !important;
+            background: #f1f5f9 !important;
+          }
+          .admin-approval-box .app-sign {
+            width: 52px !important;
+            height: 36px !important;
+            background: #ffffff !important;
+          }
+          @media screen and (max-width: 640px) {
+            .admin-approval-box {
+              width: 124px !important;
+              min-width: 124px !important;
+              max-width: 124px !important;
+            }
+            .admin-approval-box th,
+            .admin-approval-box td {
+              font-size: 8px !important;
+              padding: 2px 1px !important;
+            }
+            .admin-approval-box .app-label {
+              width: 16px !important;
+            }
+            .admin-approval-box .app-col,
+            .admin-approval-box .app-sign {
+              width: 36px !important;
+            }
+            .admin-approval-box .app-sign {
+              height: 24px !important;
+            }
+          }
+        `}</style>
+
+        {/* 상단 제목 + 우측 결재란 */}
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
-            alignItems: "flex-start",
-            gap: 10,
-            marginBottom: 8,
-            paddingBottom: 6,
+            alignItems: "center",
+            gap: 12,
+            marginBottom: 10,
+            paddingBottom: 8,
             borderBottom: "2px solid #1e293b",
           }}
         >
@@ -930,54 +986,36 @@ export default function Admin() {
               className="admin-sheet-title"
               style={{
                 margin: 0,
-                fontSize: 19,
+                fontSize: 20,
                 fontWeight: 900,
-                letterSpacing: 1,
+                letterSpacing: 1.5,
                 color: "#0f172a",
                 wordBreak: "keep-all",
               }}
             >
               현 장 위 험 예 지 (T B M) 일 지
             </h2>
-            <div style={{ fontSize: 11.5, color: "#475569", marginTop: 3, wordBreak: "keep-all" }}>
+            <div style={{ fontSize: 11.5, color: "#475569", marginTop: 4, wordBreak: "keep-all" }}>
               작업 전 유해·위험요인 파악 및 공정별 중점 안전수칙 준수 확인
             </div>
           </div>
 
-          <table
-            style={{
-              width: "auto",
-              tableLayout: "fixed",
-              borderCollapse: "collapse",
-              fontSize: 10.5,
-              textAlign: "center",
-              flexShrink: 0,
-            }}
-          >
+          <table className="admin-approval-box">
             <tbody>
-              <tr style={{ background: "#f1f5f9" }}>
-                <th
-                  rowSpan={2}
-                  style={{ border: "1px solid #475569", padding: "3px 4px", width: 22 }}
-                >
+              <tr>
+                <th rowSpan={2} className="app-label">
                   결
                   <br />
                   재
                 </th>
-                <th style={{ border: "1px solid #475569", padding: "3px 6px", width: 48 }}>
-                  담당
-                </th>
-                <th style={{ border: "1px solid #475569", padding: "3px 6px", width: 48 }}>
-                  검토
-                </th>
-                <th style={{ border: "1px solid #475569", padding: "3px 6px", width: 48 }}>
-                  확인
-                </th>
+                <th className="app-col">담당</th>
+                <th className="app-col">검토</th>
+                <th className="app-col">확인</th>
               </tr>
               <tr>
-                <td style={{ border: "1px solid #475569", height: 34, width: 48 }} />
-                <td style={{ border: "1px solid #475569", height: 34, width: 48 }} />
-                <td style={{ border: "1px solid #475569", height: 34, width: 48 }} />
+                <td className="app-sign" />
+                <td className="app-sign" />
+                <td className="app-sign" />
               </tr>
             </tbody>
           </table>
