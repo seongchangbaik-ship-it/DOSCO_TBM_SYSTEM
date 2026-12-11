@@ -1819,8 +1819,9 @@ const [eduMethods, setEduMethods] = useState<string[]>(["강의식"]);
   const [printIncludeLog, setPrintIncludeLog] = useState<boolean>(true);
   const [printIncludeMaterial, setPrintIncludeMaterial] = useState<boolean>(false);
   const [writeMaterialPages, setWriteMaterialPages] = useState<string[]>([]);
-  const [writeMaterialWarn, setWriteMaterialWarn] = useState<string>("");
+const [writeMaterialWarn, setWriteMaterialWarn] = useState<string>("");
   const [renderingWritePdf, setRenderingWritePdf] = useState<boolean>(false);
+  const [mobileWritePane, setMobileWritePane] = useState<"form" | "preview">("form");
 
   // 특별교육 대상 작업 선택
   const [specialSearch, setSpecialSearch] = useState<string>("");
@@ -3408,6 +3409,12 @@ const resolvedCompanyName =
             padding: 0 !important;
             margin: 0 !important;
           }
+.mobile-pane-switcher {
+            display: none !important;
+          }
+          .mobile-pane-hidden {
+            display: block !important;
+          }
           .edu-workspace {
             display: block !important;
             max-width: 100% !important;
@@ -3419,20 +3426,9 @@ const resolvedCompanyName =
             border: none !important;
             width: 100% !important;
             max-width: 100% !important;
+            min-width: 0 !important;
             padding: 0 !important;
             margin: 0 !important;
-          }
-.a4-sign-sheet {
-            page-break-before: always !important;
-            break-before: page !important;
-            margin-top: 0 !important;
-          }
-          .a4-sign-sheet thead {
-            display: table-header-group;
-          }
-          .a4-sign-sheet tr {
-            page-break-inside: avoid;
-            break-inside: avoid;
           }
           .print-material-container {
             display: block !important;
@@ -3450,6 +3446,41 @@ const resolvedCompanyName =
             width: 100%;
             max-height: 272mm;
             object-fit: contain;
+          }
+        }
+        .mobile-pane-switcher {
+          display: none;
+        }
+        @media (max-width: 1023px) {
+          .mobile-pane-switcher {
+            display: grid !important;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            padding: 12px 12px 0;
+          }
+          .mobile-pane-hidden {
+            display: none !important;
+          }
+          .edu-workspace {
+            display: block !important;
+            max-width: 100% !important;
+            padding: 12px 12px 40px !important;
+          }
+          .edu-workspace input,
+          .edu-workspace select,
+          .edu-workspace textarea {
+            max-width: 100% !important;
+            min-width: 0 !important;
+            box-sizing: border-box !important;
+          }
+          .mobile-a4-scroll {
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            border-radius: 12px;
+          }
+          .mobile-a4-scroll .a4-sheet {
+            min-width: 720px;
           }
         }
       `}</style>
@@ -4052,6 +4083,48 @@ onClick={() => {
               </div>
             )}
 
+{/* 모바일 전용 전환 탭 (1024px 미만에서만 표시) */}
+            <div className="no-print mobile-pane-switcher">
+              <button
+                type="button"
+                onClick={() => setMobileWritePane("form")}
+                style={{
+                  padding: "11px 10px",
+                  borderRadius: 10,
+                  border:
+                    mobileWritePane === "form"
+                      ? "2px solid #1d4ed8"
+                      : "1px solid #cbd5e1",
+                  background: mobileWritePane === "form" ? "#1d4ed8" : "#ffffff",
+                  color: mobileWritePane === "form" ? "#ffffff" : "#334155",
+                  fontWeight: 800,
+                  fontSize: 13.5,
+                  cursor: "pointer",
+                }}
+              >
+                ✏️ 교육내용 입력
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileWritePane("preview")}
+                style={{
+                  padding: "11px 10px",
+                  borderRadius: 10,
+                  border:
+                    mobileWritePane === "preview"
+                      ? "2px solid #0f766e"
+                      : "1px solid #cbd5e1",
+                  background: mobileWritePane === "preview" ? "#0f766e" : "#ffffff",
+                  color: mobileWritePane === "preview" ? "#ffffff" : "#334155",
+                  fontWeight: 800,
+                  fontSize: 13.5,
+                  cursor: "pointer",
+                }}
+              >
+                📄 일지 미리보기 (A4)
+              </button>
+            </div>
+
             {/* 좌측 입력 + 우측 A4 미리보기 */}
             <div
               className="edu-workspace"
@@ -4065,8 +4138,13 @@ onClick={() => {
                 alignItems: "start",
               }}
             >
-{/* 좌측 입력 패널 */}
-              <div className="no-print" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {/* 좌측 입력 패널 */}
+              <div
+                className={`no-print ${
+                  mobileWritePane === "preview" ? "mobile-pane-hidden" : ""
+                }`}
+                style={{ display: "flex", flexDirection: "column", gap: 14 }}
+              >
                 {activeEduType === "월별" && (
                   <div
                     className="card"
@@ -4806,10 +4884,9 @@ onClick={() => {
                             </div>
                           )}
 
-                          <input
+<input
                             type="file"
                             accept="image/*"
-                            capture="environment"
                             onChange={(e) => handlePhotoUpload(slot, e)}
                             style={{ width: "100%", fontSize: 12 }}
                           />
@@ -4978,8 +5055,12 @@ onClick={() => {
                 </div>
               </div>
 
-              {/* 우측 실시간 A4 미리보기 (+ 인쇄 시 체크된 항목만 출력) */}
-              <div>
+{/* 우측 실시간 A4 미리보기 (+ 인쇄 시 체크된 항목만 출력) */}
+              <div
+                className={`mobile-a4-scroll ${
+                  mobileWritePane === "form" ? "mobile-pane-hidden" : ""
+                }`}
+              >
                 <div className={printIncludeLog ? "" : "no-print"}>
                   <EduA4Document
                     legalBasis={currentMeta.legalBasis}
