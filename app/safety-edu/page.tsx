@@ -7462,24 +7462,44 @@ specialHeader={
                 <div style={{ fontSize: 13, fontWeight: 700, color: "#14532d" }}>
                   📘 MSDS 공통 교육자료: {baseMaterialMap["MSDS"].name || "MSDS_공통교육자료.pdf"}
                 </div>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{
-                    padding: "6px 12px",
-                    fontSize: 12.5,
-                    background: "#15803d",
-                    borderColor: "#15803d",
-                  }}
-                  onClick={() =>
-                    triggerOriginalFileDownload(
-                      baseMaterialMap["MSDS"].url,
-                      baseMaterialMap["MSDS"].name || "MSDS_공통교육자료.pdf"
-                    )
-                  }
-                >
-                  📥 공통자료 다운로드
-                </button>
+<div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <a
+                    href={baseMaterialMap["MSDS"].url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn secondary"
+                    style={{
+                      padding: "6px 11px",
+                      fontSize: 12.5,
+                      background: "#ffffff",
+                      color: "#15803d",
+                      borderColor: "#86efac",
+                      fontWeight: 700,
+                      textDecoration: "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    👁️ 미리보기 / 인쇄
+                  </a>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      padding: "6px 12px",
+                      fontSize: 12.5,
+                      background: "#15803d",
+                      borderColor: "#15803d",
+                    }}
+                    onClick={() =>
+                      triggerOriginalFileDownload(
+                        baseMaterialMap["MSDS"].url,
+                        baseMaterialMap["MSDS"].name || "MSDS_공통교육자료.pdf"
+                      )
+                    }
+                  >
+                    📥 공통자료 다운로드
+                  </button>
+                </div>
               </div>
             )}
 
@@ -7620,26 +7640,46 @@ specialHeader={
                         </div>
                       </div>
 
-                      {item.file_url ? (
-                        <button
-                          type="button"
-                          className="btn"
-                          style={{
-                            padding: "7px 13px",
-                            fontSize: 12.5,
-                            background: "#1d4ed8",
-                            borderColor: "#1d4ed8",
-                            whiteSpace: "nowrap",
-                          }}
-                          onClick={() =>
-                            triggerOriginalFileDownload(
-                              item.file_url,
-                              item.file_name || `${item.product_name}_MSDS.pdf`
-                            )
-                          }
-                        >
-                          📥 PDF 다운로드
-                        </button>
+{item.file_url ? (
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <a
+                            href={item.file_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn secondary"
+                            style={{
+                              padding: "7px 11px",
+                              fontSize: 12.5,
+                              background: "#ffffff",
+                              color: "#1e40af",
+                              borderColor: "#93c5fd",
+                              fontWeight: 700,
+                              textDecoration: "none",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            👁️ 미리보기 / 인쇄
+                          </a>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{
+                              padding: "7px 13px",
+                              fontSize: 12.5,
+                              background: "#1d4ed8",
+                              borderColor: "#1d4ed8",
+                              whiteSpace: "nowrap",
+                            }}
+                            onClick={() =>
+                              triggerOriginalFileDownload(
+                                item.file_url,
+                                item.file_name || `${item.product_name}_MSDS.pdf`
+                              )
+                            }
+                          >
+                            📥 PDF 다운로드
+                          </button>
+                        </div>
                       ) : (
                         <span
                           style={{
