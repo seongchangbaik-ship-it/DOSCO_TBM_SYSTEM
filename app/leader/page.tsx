@@ -34,14 +34,24 @@ const QUICK_HAZARD_CHIPS = [
   "용접·그라인더 화기작업 불티 비산방지 및 소화기 비치",
 ];
 
+const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", "2품질"];
+
+function formatTeamLabel(name: string): string {
+  if (!name) return "";
+  if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간)");
+  if (SHIFT_TEAMS.includes(name)) return `${name} (주간)`;
+  return name;
+}
+
 function getProcessByTeamName(teamName: string): string {
-  if (["P5", "P9", "P10", "C1", "P1", "P7", "P8"].includes(teamName)) return "조관";
-  if (["SL2", "SL5"].includes(teamName)) return "슬리터";
-  if (["SCP1", "SCP2"].includes(teamName)) return "도장";
-  if (["1출하", "2출하"].includes(teamName)) return "출하";
-  if (["1공무", "2공무"].includes(teamName)) return "공무";
-  if (["1공장 전기파트", "2공장 전기파트", "전기파트"].includes(teamName)) return "전기";
-  if (["1품질", "2품질", "품질파트"].includes(teamName)) return "품질";
+  const baseName = teamName.replace(/\s*\((주간|야간)\)/g, "").trim();
+  if (["P5", "P9", "P10", "C1", "P1", "P7", "P8"].includes(baseName)) return "조관";
+  if (["SL2", "SL5"].includes(baseName)) return "슬리터";
+  if (["SCP1", "SCP2"].includes(baseName)) return "도장";
+  if (["1출하", "2출하"].includes(baseName)) return "출하";
+  if (["1공무", "2공무"].includes(baseName)) return "공무";
+  if (["1공장 전기파트", "2공장 전기파트", "전기파트"].includes(baseName)) return "전기";
+  if (["1품질", "2품질", "품질파트"].includes(baseName)) return "품질";
   return "전사공통";
 }
 
@@ -342,16 +352,18 @@ const [c, t, w, r] = await Promise.all([
           }
         }
         if (active) setExistingPhotos(loadedExisting);
-      } else {
+} else {
+        const pickedTeam = teams.find((item) => item.id === team);
+        const isNight = Boolean(pickedTeam?.name?.includes("야간"));
         setExistingSubmissionId(null);
         setExistingPhotos([]);
         setLeader("");
         setHealthStatus("이상없음");
         setDailyHazard("");
         setEduDate(todayYmd);
-        setStartHour("08");
+        setStartHour(isNight ? "20" : "08");
         setStartMinute("00");
-        setEndHour("08");
+        setEndHour(isNight ? "20" : "08");
         setEndMinute("15");
       }
 
@@ -363,13 +375,27 @@ const [c, t, w, r] = await Promise.all([
     };
   }, [company, team, initialWeekId, weeks]);
 
-  const filtered = teams.filter((t) => t.company_id === company);
+const filtered = teams.filter((t) => t.company_id === company);
   const selectedCompanyName = companies.find((c) => c.id === company)?.name || "";
   const teamOrder: Record<string, string[]> = {
     동아스틸: ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
-    다인스틸: ["P5", "P9", "P10"],
-    나로스틸: ["C1", "P1", "P7", "P8"],
-    세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
+    다인스틸: ["P5", "P5(야간)", "P9", "P9(야간)", "P10"],
+    나로스틸: ["C1", "P1", "P7", "P7(야간)", "P8"],
+    세현스틸: [
+      "SL2",
+      "SL5",
+      "SCP1",
+      "SCP1(야간)",
+      "SCP2",
+      "1공무",
+      "1공무(야간)",
+      "2공무",
+      "2공무(야간)",
+      "1품질",
+      "1품질(야간)",
+      "2품질",
+      "2품질(야간)",
+    ],
     에스로지스: ["1출하", "2출하"],
   };
   const orderedTeams = [...filtered].sort((a, b) => {
@@ -651,8 +677,9 @@ const [c, t, w, r] = await Promise.all([
     hazardText: string;
     isEdited: boolean;
   }) {
-    const cName = companies.find((c) => c.id === params.companyId)?.name || "";
-    const tName = teams.find((t) => t.id === params.teamId)?.name || "";
+const cName = companies.find((c) => c.id === params.companyId)?.name || "";
+    const rawTName = teams.find((t) => t.id === params.teamId)?.name || "";
+    const tName = formatTeamLabel(rawTName);
     const shareUrl = `${window.location.origin}/tbm?w=${encodeURIComponent(
       params.weekId
     )}&c=${encodeURIComponent(params.companyId)}&t=${encodeURIComponent(params.teamId)}`;
@@ -996,10 +1023,10 @@ const [c, t, w, r] = await Promise.all([
               clearNewPhotos();
             }}
           >
-            <option value="">조 선택</option>
+<option value="">조 선택</option>
             {orderedTeams.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.name}
+                {formatTeamLabel(t.name)}
               </option>
             ))}
           </select>

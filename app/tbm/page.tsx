@@ -22,14 +22,24 @@ type LeaderBriefing = {
   photo_path?: string;
 };
 
+const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", "2품질"];
+
+function formatTeamLabel(name?: string): string {
+  if (!name) return "";
+  if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간)");
+  if (SHIFT_TEAMS.includes(name)) return `${name} (주간)`;
+  return name;
+}
+
 function getProcessByTeamName(teamName: string): string {
-  if (["P5", "P9", "P10", "C1", "P1", "P7", "P8"].includes(teamName)) return "조관";
-  if (["SL2", "SL5"].includes(teamName)) return "슬리터";
-  if (["SCP1", "SCP2"].includes(teamName)) return "도장";
-  if (["1출하", "2출하"].includes(teamName)) return "출하";
-  if (["1공무", "2공무"].includes(teamName)) return "공무";
-  if (["1공장 전기파트", "2공장 전기파트", "전기파트"].includes(teamName)) return "전기";
-  if (["1품질", "2품질", "품질파트"].includes(teamName)) return "품질";
+  const baseName = teamName.replace(/\s*\((주간|야간)\)/g, "").trim();
+  if (["P5", "P9", "P10", "C1", "P1", "P7", "P8"].includes(baseName)) return "조관";
+  if (["SL2", "SL5"].includes(baseName)) return "슬리터";
+  if (["SCP1", "SCP2"].includes(baseName)) return "도장";
+  if (["1출하", "2출하"].includes(baseName)) return "출하";
+  if (["1공무", "2공무"].includes(baseName)) return "공무";
+  if (["1공장 전기파트", "2공장 전기파트", "전기파트"].includes(baseName)) return "전기";
+  if (["1품질", "2품질", "품질파트"].includes(baseName)) return "품질";
   return "전사공통";
 }
 
@@ -210,13 +220,27 @@ function TBMWorkerSignForm() {
     };
   }, [company, team, qrWeekId]);
 
-  const filtered = teams.filter((t) => t.company_id === company);
+const filtered = teams.filter((t) => t.company_id === company);
   const selectedCompanyName = companies.find((c) => c.id === company)?.name;
   const teamOrder: Record<string, string[]> = {
     동아스틸: ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
-    다인스틸: ["P5", "P9", "P10"],
-    나로스틸: ["C1", "P1", "P7", "P8"],
-    세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
+    다인스틸: ["P5", "P5(야간)", "P9", "P9(야간)", "P10"],
+    나로스틸: ["C1", "P1", "P7", "P7(야간)", "P8"],
+    세현스틸: [
+      "SL2",
+      "SL5",
+      "SCP1",
+      "SCP1(야간)",
+      "SCP2",
+      "1공무",
+      "1공무(야간)",
+      "2공무",
+      "2공무(야간)",
+      "1품질",
+      "1품질(야간)",
+      "2품질",
+      "2품질(야간)",
+    ],
     에스로지스: ["1출하", "2출하"],
   };
   const orderedTeams = [...filtered].sort((a, b) => {
@@ -433,9 +457,10 @@ function TBMWorkerSignForm() {
             background: "#f8fafc",
           }}
         >
-          <div className="row between" style={{ marginBottom: 6 }}>
+<div className="row between" style={{ marginBottom: 6 }}>
             <b style={{ fontSize: 14, color: "#1e3a8a" }}>
-              📋 오늘의 현장 TBM 브리핑 ({selectedCompanyName} · {selectedTeamObj?.name})
+              📋 오늘의 현장 TBM 브리핑 ({selectedCompanyName} ·{" "}
+              {formatTeamLabel(selectedTeamObj?.name)})
             </b>
             {briefing ? (
               <span className="pill ok" style={{ fontSize: 11.5 }}>
@@ -554,10 +579,10 @@ function TBMWorkerSignForm() {
                   setQrApplied(false);
                 }}
               >
-                <option value="">조 선택</option>
+<option value="">조 선택</option>
                 {orderedTeams.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name}
+                    {formatTeamLabel(t.name)}
                   </option>
                 ))}
               </select>

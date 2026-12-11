@@ -668,11 +668,25 @@ async function load() {
     const companyOrder = ["동아스틸", "다인스틸", "나로스틸", "세현스틸", "에스로지스"];
     companiesData.sort((a, b) => companyOrder.indexOf(a.name) - companyOrder.indexOf(b.name));
 
-    const teamOrder: Record<string, string[]> = {
+const teamOrder: Record<string, string[]> = {
       동아스틸: ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
-      다인스틸: ["P5", "P9", "P10"],
-      나로스틸: ["C1", "P1", "P7", "P8"],
-      세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
+      다인스틸: ["P5", "P5(야간)", "P9", "P9(야간)", "P10"],
+      나로스틸: ["C1", "P1", "P7", "P7(야간)", "P8"],
+      세현스틸: [
+        "SL2",
+        "SL5",
+        "SCP1",
+        "SCP1(야간)",
+        "SCP2",
+        "1공무",
+        "1공무(야간)",
+        "2공무",
+        "2공무(야간)",
+        "1품질",
+        "1품질(야간)",
+        "2품질",
+        "2품질(야간)",
+      ],
       에스로지스: ["1출하", "2출하"],
     };
 
@@ -922,6 +936,14 @@ async function load() {
     );
   }
 
+const SHIFT_TEAMS_ADMIN = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", "2품질"];
+  const formatAdminTeamName = (name?: string) => {
+    if (!name) return "-";
+    if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간)");
+    if (SHIFT_TEAMS_ADMIN.includes(name)) return `${name} (주간)`;
+    return name;
+  };
+
   const mergedMap = new Map<string, any>();
   filteredPhotos.forEach((p: any) => {
     const key = `${p.week_id}_${p.company_id}_${p.team_id}`;
@@ -934,7 +956,7 @@ async function load() {
       topic: p.tbm_weeks?.topic || "-",
       content: p.tbm_weeks?.content || "-",
       companyName: p.companies?.name || "-",
-      teamName: p.teams?.name || "-",
+      teamName: formatAdminTeamName(p.teams?.name),
       leaderSubmission: p,
       workers: [],
     });
@@ -953,7 +975,7 @@ async function load() {
         topic: a.tbm_weeks?.topic || "-",
         content: a.tbm_weeks?.content || "-",
         companyName: a.companies?.name || "-",
-        teamName: a.teams?.name || "-",
+        teamName: formatAdminTeamName(a.teams?.name),
         leaderSubmission: null,
         workers: [a],
       });

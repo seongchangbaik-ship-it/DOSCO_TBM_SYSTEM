@@ -220,10 +220,10 @@ const [acksRes, subsRes, spotsRes] = await Promise.all([
         topic: s.tbm_weeks?.topic || "-",
         content: s.tbm_weeks?.content || "-",
         photoPaths: s.tbm_weeks?.photo_paths || [],
-        companyId: s.company_id,
+companyId: s.company_id,
         companyName: s.companies?.name || "-",
         teamId: s.team_id,
-        teamName: s.teams?.name || "-",
+        teamName: formatShiftTeamName(s.teams?.name),
         leaderSubmission: s,
         workers: [],
         latestTime: s.submitted_at,
@@ -250,7 +250,7 @@ const [acksRes, subsRes, spotsRes] = await Promise.all([
           companyId: a.company_id,
           companyName: a.companies?.name || "-",
           teamId: a.team_id,
-          teamName: a.teams?.name || "-",
+          teamName: formatShiftTeamName(a.teams?.name),
           workers: [a],
           latestTime: a.acknowledged_at || "",
         });
@@ -301,12 +301,34 @@ const [acksRes, subsRes, spotsRes] = await Promise.all([
     loadAll();
   }, []);
 
+const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", "2품질"];
+  function formatShiftTeamName(name?: string): string {
+    if (!name) return "-";
+    if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간)");
+    if (SHIFT_TEAMS.includes(name)) return `${name} (주간)`;
+    return name;
+  }
+
   // 협력사 정렬 및 선택 주차별 실시/미실시 현황 계산 (동아스틸 제외)
   const companyOrder = ["다인스틸", "나로스틸", "세현스틸", "에스로지스"];
   const teamOrder: Record<string, string[]> = {
-    다인스틸: ["P5", "P9", "P10"],
-    나로스틸: ["C1", "P1", "P7", "P8"],
-    세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
+    다인스틸: ["P5", "P5(야간)", "P9", "P9(야간)", "P10"],
+    나로스틸: ["C1", "P1", "P7", "P7(야간)", "P8"],
+    세현스틸: [
+      "SL2",
+      "SL5",
+      "SCP1",
+      "SCP1(야간)",
+      "SCP2",
+      "1공무",
+      "1공무(야간)",
+      "2공무",
+      "2공무(야간)",
+      "1품질",
+      "1품질(야간)",
+      "2품질",
+      "2품질(야간)",
+    ],
     에스로지스: ["1출하", "2출하"],
   };
 
@@ -386,17 +408,18 @@ const [acksRes, subsRes, spotsRes] = await Promise.all([
     currentSpotPage * PAGE_SIZE
   );
 
-  async function copyMissingTeamsNotice() {
+async function copyMissingTeamsNotice() {
     const weekTitle = targetWeekObj ? targetWeekObj.week_label : "금주 라인별 정기 TBM";
     const missingByCompany = companyStatusList
       .map((c) => {
         const targets = c.teams.filter((t) => t.status !== "done");
         if (targets.length === 0) return null;
-        const labels = targets.map((t) =>
-          t.status === "partial"
-            ? `${t.name}(${t.hasLeader ? "작업자서명 미완" : "조장일지 미등록"})`
-            : t.name
-        );
+        const labels = targets.map((t) => {
+          const dispName = formatShiftTeamName(t.name);
+          return t.status === "partial"
+            ? `${dispName}(${t.hasLeader ? "작업자서명 미완" : "조장일지 미등록"})`
+            : dispName;
+        });
         return `- ${c.name}: ${labels.join(", ")}`;
       })
       .filter(Boolean);
@@ -815,7 +838,7 @@ const [acksRes, subsRes, spotsRes] = await Promise.all([
                               gap: 4,
                             }}
                           >
-                            <span>{t.name}</span>
+<span>{formatShiftTeamName(t.name)}</span>
                             <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.9 }}>
                               · {subLabel}
                             </span>

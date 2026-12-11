@@ -198,12 +198,33 @@ const [cRes, tRes, wRes] = await Promise.all([
     loadStatus();
   }, []);
 
+const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", "2품질"];
+  const formatTeamLabel = (name: string) => {
+    if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간)");
+    if (SHIFT_TEAMS.includes(name)) return `${name} (주간)`;
+    return name;
+  };
+
   const companyOrder = ["동아스틸", "다인스틸", "나로스틸", "세현스틸", "에스로지스"];
   const teamOrder: Record<string, string[]> = {
     동아스틸: ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
-    다인스틸: ["P5", "P9", "P10"],
-    나로스틸: ["C1", "P1", "P7", "P8"],
-    세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
+    다인스틸: ["P5", "P5(야간)", "P9", "P9(야간)", "P10"],
+    나로스틸: ["C1", "P1", "P7", "P7(야간)", "P8"],
+    세현스틸: [
+      "SL2",
+      "SL5",
+      "SCP1",
+      "SCP1(야간)",
+      "SCP2",
+      "1공무",
+      "1공무(야간)",
+      "2공무",
+      "2공무(야간)",
+      "1품질",
+      "1품질(야간)",
+      "2품질",
+      "2품질(야간)",
+    ],
     에스로지스: ["1출하", "2출하"],
   };
 
@@ -397,8 +418,10 @@ const [cRes, tRes, wRes] = await Promise.all([
                               border: "1px solid #e2e8f0",
                             }}
                           >
-                            <div>
-                              <b style={{ fontSize: 14, color: "#0f172a" }}>{t.name}</b>
+<div>
+                              <b style={{ fontSize: 14, color: "#0f172a" }}>
+                                {formatTeamLabel(t.name)}
+                              </b>
                               <div
                                 style={{
                                   fontSize: 11.5,
