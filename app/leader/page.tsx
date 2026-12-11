@@ -669,9 +669,9 @@ function LeaderForm() {
 
   return (
     <main className="mobile">
-      <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-        <Link href="/tbm-main" className="btn secondary">
-          ← TBM 메뉴
+<div className="row" style={{ gap: 8, marginBottom: 10 }}>
+        <Link href="/tbm/regular" className="btn secondary">
+          ← 라인별 정기 TBM
         </Link>
         <Link href="/tbm/status" className="btn secondary">
           실시 현황

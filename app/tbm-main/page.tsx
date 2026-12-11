@@ -62,8 +62,7 @@ export default function TBMMainPage() {
         </div>
         <nav className="nav">
           <Link href="/">전체 홈</Link>
-          <Link href="/leader">조장 TBM 등록</Link>
-          <Link href="/tbm">작업자 체크·서명</Link>
+          <Link href="/tbm/regular">라인별 정기 TBM</Link>
           <Link href="/tbm/spot">수시 TBM</Link>
           <Link href="/tbm/status">실시 현황</Link>
           <Link href="/admin">관리자</Link>
@@ -75,7 +74,7 @@ export default function TBMMainPage() {
           <div>
             <h1>TBM 통합 관리 시스템</h1>
             <div className="muted">
-              조장이 작업 전 위험예지(TBM)를 등록·공유하면 작업자가 링크로 접속해 공정 안전수칙 체크 및 서명을 완료합니다.
+              조장이 라인별 정기 TBM을 등록·공유하면 작업자가 카톡·QR 링크로 접속해 공정 안전수칙 체크 및 서명을 완료합니다.
             </div>
           </div>
         </div>
@@ -84,23 +83,19 @@ export default function TBMMainPage() {
           <div className="card tbm-main-card">
             <CalendarCheck />
             <h3>라인별 정기 TBM</h3>
-            <p className="muted">조장 TBM 실시 등록 · 카톡/QR 서명 링크 공유 및 라인별 실시 현황</p>
+            <p className="muted">업체·라인별 실시 현황 확인 및 조장 TBM 실시 등록·카톡/QR 공유</p>
             <div className="tbm-card-actions">
-              <Link className="btn" href="/leader">
-                조장 TBM 등록 및 공유
+              <Link className="btn" href="/tbm/regular">
+                라인별 정기 TBM 입장
               </Link>
-              <Link
-                className="btn secondary"
-                href="/tbm"
-                style={{
-                  background: "#eff6ff",
-                  color: "#1e40af",
-                  borderColor: "#bfdbfe",
-                  fontWeight: 700,
-                }}
+              <button
+                type="button"
+                className="btn secondary tbm-card-spacer"
+                aria-hidden="true"
+                tabIndex={-1}
               >
-                작업자 안전수칙 체크·서명
-              </Link>
+                여백
+              </button>
             </div>
           </div>
 
@@ -146,14 +141,19 @@ export default function TBMMainPage() {
           <div className="card tbm-main-card">
             <ClipboardCheck />
             <h3>TBM 실시 현황</h3>
-            <p className="muted">조별 정기·수시 TBM 실시 현황판 조회 및 A4 위험예지일지 출력</p>
+            <p className="muted">정기·수시 TBM 통합 현황 조회 및 A4 위험예지일지 출력</p>
             <div className="tbm-card-actions">
               <Link className="btn secondary" href="/tbm/status">
                 실시 현황 보기
               </Link>
-              <Link className="btn secondary" href="/tbm/regular">
-                조별 바로가기 현황판
-              </Link>
+              <button
+                type="button"
+                className="btn secondary tbm-card-spacer"
+                aria-hidden="true"
+                tabIndex={-1}
+              >
+                여백
+              </button>
             </div>
           </div>
 
@@ -183,7 +183,7 @@ export default function TBMMainPage() {
             조장 등록 → 작업자 링크·QR 서명 운영 안내
           </h2>
           <p className="muted" style={{ marginBottom: 0 }}>
-            조장이 <b>[조장 TBM 등록 및 공유]</b>에서 금일 위험요인과 현장 사진을 제출하면 <b>QR코드와 카카오톡 공유 링크</b>가 즉시 생성됩니다. 작업자는 공유된 링크 또는 라인 게시판 QR로 접속해 <b>공정 안전수칙 체크 및 서명</b>만 진행하면 TBM 일지가 자동 완성됩니다.
+            <b>[라인별 정기 TBM]</b>에서 소속 라인의 <b>[실시하기 (조장용)]</b>을 눌러 위험요인과 현장 사진을 제출하면 <b>QR코드와 카카오톡 공유 링크</b>가 즉시 생성됩니다. 작업자는 공유된 링크로 접속해 <b>공정 안전수칙 체크 및 본인 서명</b>만 완료하면 TBM 일지가 자동 완성됩니다.
           </p>
         </div>
 
