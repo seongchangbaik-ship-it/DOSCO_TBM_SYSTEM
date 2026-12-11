@@ -1756,9 +1756,12 @@ export default function SafetyLegalEducationPage() {
   const [selectedMsdsIds, setSelectedMsdsIds] = useState<string[]>([]);
   const [newMsdsCategory, setNewMsdsCategory] = useState<string>("");
   const [newMsdsProductName, setNewMsdsProductName] = useState<string>("");
-  const [newMsdsFile, setNewMsdsFile] = useState<File | null>(null);
+const [newMsdsFile, setNewMsdsFile] = useState<File | null>(null);
   const [savingMsdsItem, setSavingMsdsItem] = useState<boolean>(false);
   const [uploadingMsdsRowId, setUploadingMsdsRowId] = useState<string | null>(null);
+  const [showMsdsDownloadModal, setShowMsdsDownloadModal] = useState<boolean>(false);
+  const [msdsModalCategory, setMsdsModalCategory] = useState<string>("전체");
+  const [msdsModalSearch, setMsdsModalSearch] = useState<string>("");
 
   // 관리자 대시보드 편집 상태
   const [manageEduType, setManageEduType] = useState<EduTypeKey>("신규");
@@ -3824,7 +3827,7 @@ const resolvedCompanyName =
                         {meta.cardDesc}
                       </div>
 
-                      <div
+<div
                         style={{
                           fontSize: 12.5,
                           fontWeight: 700,
@@ -3837,6 +3840,92 @@ const resolvedCompanyName =
                     </button>
                   );
                 })}
+
+                {/* 6번째 칸: 등록된 MSDS PDF 열람 및 다운로드 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMsdsModalCategory("전체");
+                    setMsdsModalSearch("");
+                    setShowMsdsDownloadModal(true);
+                  }}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    textAlign: "left",
+                    padding: "18px 20px",
+                    borderRadius: 14,
+                    border: "1.5px solid #93c5fd",
+                    background: "#eff6ff",
+                    cursor: "pointer",
+                    transition: "all 0.15s ease",
+                    gap: 10,
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = "#2563eb";
+                    e.currentTarget.style.background = "#dbeafe";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = "#93c5fd";
+                    e.currentTarget.style.background = "#eff6ff";
+                  }}
+                >
+                  <div
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 16.5,
+                        fontWeight: 800,
+                        color: "#1e3a8a",
+                      }}
+                    >
+                      MSDS 자료 다운로드
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        padding: "3px 8px",
+                        borderRadius: 999,
+                        background: "#dbeafe",
+                        color: "#1d4ed8",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      자료실 · {msdsItems.filter((m) => !!m.file_url).length}종
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: 13,
+                      color: "#334155",
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    관리자 대시보드에 등록된 제품종류별 MSDS(물질안전보건자료) PDF 조회 및 다운로드
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: "#1d4ed8",
+                      marginTop: 2,
+                    }}
+                  >
+                    MSDS PDF 다운로드 →
+                  </div>
+                </button>
               </div>
             </div>
 
@@ -7290,9 +7379,284 @@ specialHeader={
                   await loadTemplatesAndLogs();
                 }}
               >
-                🔄 새로고침
+🔄 새로고침
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== MSDS 자료 다운로드 전용 모달 ==================== */}
+      {showMsdsDownloadModal && (
+        <div
+          className="no-print"
+          onClick={() => setShowMsdsDownloadModal(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.72)",
+            zIndex: 1150,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 14,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 660,
+              maxHeight: "88vh",
+              overflowY: "auto",
+              background: "#ffffff",
+              margin: 0,
+              padding: 20,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                borderBottom: "1px solid #e2e8f0",
+                paddingBottom: 10,
+                marginBottom: 12,
+                gap: 8,
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17.5, color: "#0f172a" }}>
+                  📥 MSDS (물질안전보건자료) PDF 다운로드
+                </h3>
+                <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                  제품종류 또는 제품명을 선택해 등록된 MSDS PDF 파일을 바로 내려받을 수 있습니다.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setShowMsdsDownloadModal(false)}
+              >
+                닫기
+              </button>
+            </div>
+
+            {/* MSDS 공통 교육자료가 등록되어 있는 경우 상단 노출 */}
+            {baseMaterialMap["MSDS"]?.url && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  padding: "10px 12px",
+                  borderRadius: 10,
+                  background: "#f0fdf4",
+                  border: "1px solid #86efac",
+                  marginBottom: 12,
+                }}
+              >
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#14532d" }}>
+                  📘 MSDS 공통 교육자료: {baseMaterialMap["MSDS"].name || "MSDS_공통교육자료.pdf"}
+                </div>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    padding: "6px 12px",
+                    fontSize: 12.5,
+                    background: "#15803d",
+                    borderColor: "#15803d",
+                  }}
+                  onClick={() =>
+                    triggerOriginalFileDownload(
+                      baseMaterialMap["MSDS"].url,
+                      baseMaterialMap["MSDS"].name || "MSDS_공통교육자료.pdf"
+                    )
+                  }
+                >
+                  📥 공통자료 다운로드
+                </button>
+              </div>
+            )}
+
+            {/* 검색창 */}
+            <input
+              className="input"
+              style={{ marginBottom: 10, fontSize: 13.5 }}
+              placeholder="🔍 제품종류 또는 제품명 검색 (예: 용접봉, CR-13, 구리스, 스프레이)"
+              value={msdsModalSearch}
+              onChange={(e) => setMsdsModalSearch(e.target.value)}
+            />
+
+            {/* 제품종류 필터 탭 */}
+            {msdsCategories.length > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 6,
+                  marginBottom: 12,
+                }}
+              >
+                {["전체", ...msdsCategories].map((cat) => {
+                  const active = msdsModalCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setMsdsModalCategory(cat)}
+                      style={{
+                        padding: "5px 11px",
+                        borderRadius: 999,
+                        border: active
+                          ? "1.5px solid #1d4ed8"
+                          : "1px solid #cbd5e1",
+                        background: active ? "#1d4ed8" : "#f8fafc",
+                        color: active ? "#ffffff" : "#334155",
+                        fontWeight: 700,
+                        fontSize: 12.5,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* 제품별 MSDS 목록 */}
+            {(() => {
+              const q = msdsModalSearch.trim().toLowerCase();
+              const filteredList = msdsItems.filter((item) => {
+                if (
+                  msdsModalCategory !== "전체" &&
+                  item.category !== msdsModalCategory
+                ) {
+                  return false;
+                }
+                if (!q) return true;
+                return (
+                  item.category.toLowerCase().includes(q) ||
+                  item.product_name.toLowerCase().includes(q) ||
+                  (item.file_name || "").toLowerCase().includes(q)
+                );
+              });
+
+              if (filteredList.length === 0) {
+                return (
+                  <div
+                    style={{
+                      padding: 24,
+                      textAlign: "center",
+                      borderRadius: 10,
+                      border: "1px dashed #cbd5e1",
+                      color: "#64748b",
+                      fontSize: 13,
+                    }}
+                  >
+                    조건에 맞는 MSDS 자료가 없습니다. [관리자 대시보드 → MSDS 교육]에서 제품과 PDF를 등록해 주세요.
+                  </div>
+                );
+              }
+
+              return (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {filteredList.map((item) => (
+                    <div
+                      key={item.id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
+                        padding: "10px 12px",
+                        borderRadius: 10,
+                        border: "1px solid #cbd5e1",
+                        background: "#f8fafc",
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              padding: "2px 8px",
+                              borderRadius: 999,
+                              background: "#dbeafe",
+                              color: "#1e40af",
+                            }}
+                          >
+                            {item.category}
+                          </span>
+                          <b style={{ fontSize: 14, color: "#0f172a" }}>
+                            {item.product_name}
+                          </b>
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 12,
+                            color: item.file_url ? "#475569" : "#94a3b8",
+                            marginTop: 3,
+                            wordBreak: "break-all",
+                          }}
+                        >
+                          {item.file_url
+                            ? `📄 ${item.file_name || `${item.product_name}_MSDS.pdf`}`
+                            : "PDF 파일 미등록"}
+                        </div>
+                      </div>
+
+                      {item.file_url ? (
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{
+                            padding: "7px 13px",
+                            fontSize: 12.5,
+                            background: "#1d4ed8",
+                            borderColor: "#1d4ed8",
+                            whiteSpace: "nowrap",
+                          }}
+                          onClick={() =>
+                            triggerOriginalFileDownload(
+                              item.file_url,
+                              item.file_name || `${item.product_name}_MSDS.pdf`
+                            )
+                          }
+                        >
+                          📥 PDF 다운로드
+                        </button>
+                      ) : (
+                        <span
+                          style={{
+                            fontSize: 12,
+                            color: "#94a3b8",
+                            fontWeight: 600,
+                            padding: "6px 10px",
+                          }}
+                        >
+                          미첨부
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
