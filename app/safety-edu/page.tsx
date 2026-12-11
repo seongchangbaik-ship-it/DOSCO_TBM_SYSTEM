@@ -1386,9 +1386,10 @@ return (
         )}
       </div>
 
-      {/* 8명 이하일 때만 1페이지 하단에 4행(좌 1~4, 우 5~8) 고정 출력 */}
+{/* 8명 이하일 때만 1페이지 하단에 4행(좌 1~4, 우 5~8) 고정 출력 */}
       {!isSeparateSignSheet && (
         <table
+          className="edu-sign-grid-table"
           style={{
             width: "100%",
             borderCollapse: "collapse",
@@ -1606,7 +1607,8 @@ return (
           </tbody>
         </table>
 
-        <table
+<table
+          className="edu-sign-grid-table"
           style={{
             width: "100%",
             borderCollapse: "collapse",
@@ -3378,7 +3380,133 @@ const resolvedCompanyName =
       className={viewingSavedLog ? "has-saved-modal" : ""}
       style={{ fontSize: `${baseFontScale}rem` }}
     >
-      <style>{`
+<style>{`
+        .mobile-pane-switcher {
+          display: none;
+        }
+        @media screen and (max-width: 1023px) {
+          .mobile-pane-switcher {
+            display: grid !important;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            padding: 12px 10px 0;
+          }
+          .mobile-pane-hidden {
+            display: none !important;
+          }
+          .edu-workspace {
+            display: block !important;
+            max-width: 100% !important;
+            padding: 10px 10px 40px !important;
+          }
+          .edu-workspace input,
+          .edu-workspace select,
+          .edu-workspace textarea {
+            max-width: 100% !important;
+            min-width: 0 !important;
+            box-sizing: border-box !important;
+          }
+          .saved-log-modal-backdrop {
+            padding: 6px !important;
+          }
+          .saved-log-modal-box {
+            padding: 8px !important;
+            border-radius: 10px !important;
+            margin: 4px auto !important;
+          }
+          .mobile-a4-scroll {
+            width: 100%;
+            max-width: 100%;
+            overflow-x: hidden;
+            border-radius: 10px;
+          }
+          .a4-sheet {
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            padding: 10px 8px !important;
+            border-radius: 10px !important;
+            box-sizing: border-box !important;
+            overflow-x: hidden !important;
+          }
+          .a4-sheet > div:first-child {
+            gap: 6px !important;
+            margin-bottom: 6px !important;
+            padding-bottom: 5px !important;
+          }
+          .a4-sheet h1 {
+            font-size: 13.5px !important;
+            line-height: 1.25 !important;
+            letter-spacing: 0 !important;
+          }
+          .a4-sheet h2 {
+            font-size: 12.5px !important;
+          }
+          .a4-sheet > div:first-child div {
+            font-size: 8px !important;
+            line-height: 1.25 !important;
+          }
+          .a4-sheet table {
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+            table-layout: fixed !important;
+            font-size: 8.5px !important;
+            line-height: 1.3 !important;
+            margin-bottom: 6px !important;
+            box-sizing: border-box !important;
+          }
+          .a4-sheet th,
+          .a4-sheet td {
+            padding: 3px 3px !important;
+            height: auto !important;
+            overflow-wrap: anywhere !important;
+            word-break: break-word !important;
+            min-width: 0 !important;
+            box-sizing: border-box !important;
+            font-size: 8.5px !important;
+          }
+          .a4-sheet > div:first-child table {
+            width: auto !important;
+            table-layout: auto !important;
+            font-size: 7.5px !important;
+            margin-bottom: 0 !important;
+          }
+          .a4-sheet > div:first-child table th,
+          .a4-sheet > div:first-child table td {
+            width: 34px !important;
+            padding: 2px 1px !important;
+            font-size: 7.5px !important;
+          }
+          .a4-sheet > div:first-child table th:first-child {
+            width: 16px !important;
+          }
+          .a4-sheet > div:first-child table tr:last-child td {
+            height: 26px !important;
+          }
+          .a4-sheet ul {
+            margin: 2px 0 0 12px !important;
+            padding: 0 !important;
+          }
+          .a4-sheet img {
+            max-width: 100% !important;
+            height: auto !important;
+            max-height: 110px !important;
+            object-fit: contain !important;
+          }
+          .a4-sheet .edu-sign-grid-table th:nth-child(1),
+          .a4-sheet .edu-sign-grid-table th:nth-child(4) {
+            width: 24px !important;
+          }
+          .a4-sheet .edu-sign-grid-table td {
+            height: 24px !important;
+            padding: 2px 2px !important;
+          }
+          .a4-sheet .edu-sign-grid-table img {
+            max-height: 18px !important;
+            max-width: 100% !important;
+          }
+        }
         @media print {
           @page {
             size: A4 portrait;
@@ -3389,8 +3517,15 @@ const resolvedCompanyName =
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
-          .no-print {
+          .no-print,
+          .mobile-pane-switcher {
             display: none !important;
+          }
+          .mobile-pane-hidden {
+            display: block !important;
+          }
+          .mobile-a4-scroll {
+            overflow: visible !important;
           }
           .has-saved-modal .main-edu-view {
             display: none !important;
@@ -3409,12 +3544,6 @@ const resolvedCompanyName =
             padding: 0 !important;
             margin: 0 !important;
           }
-.mobile-pane-switcher {
-            display: none !important;
-          }
-          .mobile-pane-hidden {
-            display: block !important;
-          }
           .edu-workspace {
             display: block !important;
             max-width: 100% !important;
@@ -3429,6 +3558,18 @@ const resolvedCompanyName =
             min-width: 0 !important;
             padding: 0 !important;
             margin: 0 !important;
+          }
+          .a4-sign-sheet {
+            page-break-before: always !important;
+            break-before: page !important;
+            margin-top: 0 !important;
+          }
+          .a4-sign-sheet thead {
+            display: table-header-group;
+          }
+          .a4-sign-sheet tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
           }
           .print-material-container {
             display: block !important;
@@ -3448,43 +3589,7 @@ const resolvedCompanyName =
             object-fit: contain;
           }
         }
-        .mobile-pane-switcher {
-          display: none;
-        }
-        @media (max-width: 1023px) {
-          .mobile-pane-switcher {
-            display: grid !important;
-            grid-template-columns: 1fr 1fr;
-            gap: 8px;
-            padding: 12px 12px 0;
-          }
-          .mobile-pane-hidden {
-            display: none !important;
-          }
-          .edu-workspace {
-            display: block !important;
-            max-width: 100% !important;
-            padding: 12px 12px 40px !important;
-          }
-          .edu-workspace input,
-          .edu-workspace select,
-          .edu-workspace textarea {
-            max-width: 100% !important;
-            min-width: 0 !important;
-            box-sizing: border-box !important;
-          }
-          .mobile-a4-scroll {
-            width: 100%;
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-            border-radius: 12px;
-          }
-          .mobile-a4-scroll .a4-sheet {
-            min-width: 720px;
-          }
-        }
       `}</style>
-
       {/* ==================== 메인 화면 영역 ==================== */}
       <div className="main-edu-view">
         <header
