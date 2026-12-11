@@ -114,13 +114,14 @@ export default function RegularTBMPage() {
     )}`;
     const thisWeekBounds = getCurrentWeekBounds(now);
 
-    const [cRes, tRes, wRes] = await Promise.all([
+const [cRes, tRes, wRes] = await Promise.all([
       supabase.from("companies").select("id,name").eq("active", true).order("name"),
       supabase.from("teams").select("id,name,company_id").eq("active", true).order("name"),
       supabase
         .from("tbm_weeks")
         .select("id,week_label,topic,starts_at,ends_at")
         .eq("is_published", true)
+        .gte("starts_at", "2026-12-07")
         .lte("starts_at", todayYmd)
         .order("starts_at", { ascending: false })
         .limit(40),
@@ -302,13 +303,18 @@ export default function RegularTBMPage() {
                 cursor: "pointer",
               }}
             >
-              {weeksList.map((w) => {
+{weeksList.map((w) => {
                 const rangeText = formatWorkWeekRange(w.starts_at, w.ends_at);
                 const isThisWeek = w.id === currentWeekId;
+                const cleanLabel =
+                  w.week_label && !w.week_label.endsWith("일") ? w.week_label : "";
+                const suffix = [cleanLabel, isThisWeek ? "이번 주" : ""]
+                  .filter(Boolean)
+                  .join(" · ");
                 return (
                   <option key={w.id} value={w.id}>
-                    실시일자 : {rangeText} ({w.week_label}
-                    {isThisWeek ? " · 이번 주" : ""})
+                    실시일자 : {rangeText}
+                    {suffix ? ` (${suffix})` : ""}
                   </option>
                 );
               })}

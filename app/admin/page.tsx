@@ -150,7 +150,7 @@ export default function Admin() {
     }
   }, []);
 
-  async function saveSafetyPoint() {
+async function saveSafetyPoint() {
     const trimmed = safetyPointInput.trim();
     if (!trimmed) {
       setSafetyPointMsg("전광판 및 강조 포인트에 표시할 문구를 입력해 주세요.");
@@ -160,9 +160,44 @@ export default function Admin() {
       window.localStorage.setItem(SAFETY_POINT_STORAGE_KEY, trimmed);
       setSafetyPointInput(trimmed);
 
-      if (configured && weeks.length > 0) {
-        await supabase.from("tbm_weeks").update({ topic: trimmed }).eq("id", weeks[0].id);
-        load();
+      if (configured) {
+        const { data: updatedRows, error } = await supabase
+          .from("tbm_weeks")
+          .update({ topic: trimmed })
+          .gte("starts_at", "2026-12-07")
+          .select("id");
+
+        if (error) {
+          setSafetyPointMsg("DB 저장 오류: " + error.message);
+          return;
+        }
+
+        if (!updatedRows || updatedRows.length === 0) {
+          const now = new Date();
+          const day = now.getDay();
+          const diffToMon = day === 0 ? -6 : 1 - day;
+          const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
+          const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+          const startsAt = `${mon.getFullYear()}-${pad2Admin(mon.getMonth() + 1)}-${pad2Admin(
+            mon.getDate()
+          )}`;
+          const endsAt = `${sun.getFullYear()}-${pad2Admin(sun.getMonth() + 1)}-${pad2Admin(
+            sun.getDate()
+          )}`;
+          await supabase.from("tbm_weeks").insert({
+            title: "현장 위험예지(TBM)",
+            topic: trimmed,
+            content: "-",
+            week_label: `${mon.getFullYear()}년 ${mon.getMonth() + 1}월 ${Math.ceil(
+              mon.getDate() / 7
+            )}주차`,
+            starts_at: startsAt,
+            ends_at: endsAt,
+            is_published: true,
+          });
+        }
+
+        await load();
       }
       setSafetyPointMsg(
         "전광판 문구 및 모든 조장·작업자 TBM 화면의 금주 현장 강조 포인트에 반영되었습니다."
@@ -306,10 +341,25 @@ export default function Admin() {
         .order("created_at", { ascending: true }),
     ]);
 
-    setWeeks(w.data || []);
+const loadedWeeks = w.data || [];
+    setWeeks(loadedWeeks);
     setAcks(a.data || []);
     setSpotLogs(s.data || []);
     setProcessRules(r.data || []);
+
+    const todayYmd = getTodayYmdAdmin();
+    const activeWeek = loadedWeeks.find(
+      (item: any) =>
+        item.is_published && item.starts_at >= "2026-12-07" && item.starts_at <= todayYmd
+    );
+    if (activeWeek?.topic) {
+      setSafetyPointInput(activeWeek.topic);
+      try {
+        window.localStorage.setItem(SAFETY_POINT_STORAGE_KEY, activeWeek.topic);
+      } catch {
+        // ignore storage write error
+      }
+    }
 
     const submissionPhotos = await Promise.all(
       (p.data || []).map(async (item) => {

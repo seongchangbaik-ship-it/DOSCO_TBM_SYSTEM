@@ -85,7 +85,9 @@ function TBMWorkerSignForm() {
       return;
     }
 
-    (async () => {
+(async () => {
+      const now = new Date();
+      const todayYmd = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
       const [c, t, w, r] = await Promise.all([
         supabase.from("companies").select("id,name").eq("active", true).order("name"),
         supabase.from("teams").select("id,name,company_id").eq("active", true).order("name"),
@@ -93,6 +95,8 @@ function TBMWorkerSignForm() {
           .from("tbm_weeks")
           .select("id,topic")
           .eq("is_published", true)
+          .gte("starts_at", "2026-12-07")
+          .lte("starts_at", todayYmd)
           .order("starts_at", { ascending: false })
           .limit(1),
         supabase

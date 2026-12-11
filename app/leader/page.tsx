@@ -207,13 +207,15 @@ function LeaderForm() {
     if (!configured) return;
     (async () => {
       const todayYmd = getTodayYmd();
-      const [c, t, w, r] = await Promise.all([
+const [c, t, w, r] = await Promise.all([
         supabase.from("companies").select("id,name").eq("active", true).order("name"),
         supabase.from("teams").select("id,name,company_id").eq("active", true).order("name"),
         supabase
           .from("tbm_weeks")
           .select("id,week_label,topic,starts_at,ends_at")
           .eq("is_published", true)
+          .gte("starts_at", "2026-12-07")
+          .lte("starts_at", todayYmd)
           .order("starts_at", { ascending: false })
           .limit(20),
         supabase
