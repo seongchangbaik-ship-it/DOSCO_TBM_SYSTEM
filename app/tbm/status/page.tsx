@@ -301,12 +301,10 @@ companyId: s.company_id,
     loadAll();
   }, []);
 
-const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", "2품질"];
-  function formatShiftTeamName(name?: string): string {
+function formatShiftTeamName(name?: string): string {
     if (!name) return "-";
-    if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간)");
-    if (SHIFT_TEAMS.includes(name)) return `${name} (주간)`;
-    return name;
+    if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간조)");
+    return `${name} (주간조)`;
   }
 
   // 협력사 정렬 및 선택 주차별 실시/미실시 현황 계산 (동아스틸 제외)

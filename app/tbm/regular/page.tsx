@@ -198,33 +198,23 @@ const [cRes, tRes, wRes] = await Promise.all([
     loadStatus();
   }, []);
 
-const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", "2품질"];
-  const formatTeamLabel = (name: string) => {
-    if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간)");
-    if (SHIFT_TEAMS.includes(name)) return `${name} (주간)`;
-    return name;
-  };
+const NIGHT_SHIFT_LINES = [
+    "P5",
+    "P9",
+    "P7",
+    "SCP1",
+    "1공무",
+    "2공무",
+    "1품질",
+    "2품질",
+  ];
 
   const companyOrder = ["동아스틸", "다인스틸", "나로스틸", "세현스틸", "에스로지스"];
   const teamOrder: Record<string, string[]> = {
     동아스틸: ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
-    다인스틸: ["P5", "P5(야간)", "P9", "P9(야간)", "P10"],
-    나로스틸: ["C1", "P1", "P7", "P7(야간)", "P8"],
-    세현스틸: [
-      "SL2",
-      "SL5",
-      "SCP1",
-      "SCP1(야간)",
-      "SCP2",
-      "1공무",
-      "1공무(야간)",
-      "2공무",
-      "2공무(야간)",
-      "1품질",
-      "1품질(야간)",
-      "2품질",
-      "2품질(야간)",
-    ],
+    다인스틸: ["P5", "P9", "P10"],
+    나로스틸: ["C1", "P1", "P7", "P8"],
+    세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
     에스로지스: ["1출하", "2출하"],
   };
 
@@ -250,10 +240,10 @@ const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", 
 
       <main className="shell">
         <div className="pagehead">
-          <div>
+<div>
             <h1>라인별 정기 TBM</h1>
             <div className="muted">
-              소속 업체 및 라인(조)의 <b>[실시하기 (조장용)]</b>을 눌러 현장 TBM을 등록하고, 등록 후에는 <b>[수정하기 (조장용)]</b>으로 내용을 수정할 수 있습니다.
+              소속 업체 및 라인(조)의 <b>[주간조/야간조 실시하기(조장용)]</b>을 눌러 현장 TBM을 등록하고, 등록 후에는 <b>[수정하기(조장용)]</b>으로 내용을 수정할 수 있습니다.
             </div>
           </div>
           <div className="row" style={{ gap: 8 }}>
@@ -352,10 +342,10 @@ const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", 
                 gap: 12,
               }}
             >
-              {sortedCompanies.map((comp) => {
+{sortedCompanies.map((comp) => {
                 const order = teamOrder[comp.name] || [];
                 const compTeams = teams
-                  .filter((t) => t.company_id === comp.id)
+                  .filter((t) => t.company_id === comp.id && !t.name.endsWith("(야간)"))
                   .sort((a, b) => {
                     const ia = order.indexOf(a.name);
                     const ib = order.indexOf(b.name);
@@ -389,19 +379,45 @@ const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", 
 
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                       {compTeams.map((t) => {
-                        const sub = submissions.find(
+                        const daySub = submissions.find(
                           (s) => s.company_id === comp.id && s.team_id === t.id
                         );
-                        const signCount = acknowledgements.filter(
+                        const daySignCount = acknowledgements.filter(
                           (a) => a.company_id === comp.id && a.team_id === t.id
                         ).length;
 
-                        const leaderHref = selectedWeek?.id
+                        const hasNight = NIGHT_SHIFT_LINES.includes(t.name);
+                        const nightTeam = hasNight
+                          ? teams.find(
+                              (nt) => nt.company_id === comp.id && nt.name === `${t.name}(야간)`
+                            )
+                          : null;
+                        const nightSub = nightTeam
+                          ? submissions.find(
+                              (s) => s.company_id === comp.id && s.team_id === nightTeam.id
+                            )
+                          : null;
+                        const nightSignCount = nightTeam
+                          ? acknowledgements.filter(
+                              (a) => a.company_id === comp.id && a.team_id === nightTeam.id
+                            ).length
+                          : 0;
+
+                        const dayHref = selectedWeek?.id
                           ? `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
                               t.id
                             )}&w=${encodeURIComponent(selectedWeek.id)}`
                           : `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
                               t.id
+                            )}`;
+
+                        const nightTargetId = nightTeam ? nightTeam.id : t.id;
+                        const nightHref = selectedWeek?.id
+                          ? `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
+                              nightTargetId
+                            )}&w=${encodeURIComponent(selectedWeek.id)}`
+                          : `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
+                              nightTargetId
                             )}`;
 
                         return (
@@ -418,44 +434,110 @@ const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", 
                               border: "1px solid #e2e8f0",
                             }}
                           >
-<div>
-                              <b style={{ fontSize: 14, color: "#0f172a" }}>
-                                {formatTeamLabel(t.name)}
-                              </b>
-                              <div
-                                style={{
-                                  fontSize: 11.5,
-                                  color: sub ? "#15803d" : "#64748b",
-                                  fontWeight: sub ? 700 : 400,
-                                  marginTop: 2,
-                                }}
-                              >
-                                {sub
-                                  ? `실시완료 (조장 ${sub.leader_name} · 서명 ${signCount}명)`
-                                  : `미실시${signCount > 0 ? ` · 서명 ${signCount}명` : ""}`}
-                              </div>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <b style={{ fontSize: 14, color: "#0f172a" }}>{t.name}</b>
+                              {hasNight ? (
+                                <div style={{ marginTop: 3, lineHeight: 1.45 }}>
+                                  <div
+                                    style={{
+                                      fontSize: 11.5,
+                                      color: daySub ? "#15803d" : "#64748b",
+                                      fontWeight: daySub ? 700 : 400,
+                                    }}
+                                  >
+                                    주간:{" "}
+                                    {daySub
+                                      ? `완료 (${daySub.leader_name} · ${daySignCount}명)`
+                                      : `미실시${daySignCount > 0 ? ` · ${daySignCount}명` : ""}`}
+                                  </div>
+                                  <div
+                                    style={{
+                                      fontSize: 11.5,
+                                      color: nightSub ? "#15803d" : "#64748b",
+                                      fontWeight: nightSub ? 700 : 400,
+                                    }}
+                                  >
+                                    야간:{" "}
+                                    {nightSub
+                                      ? `완료 (${nightSub.leader_name} · ${nightSignCount}명)`
+                                      : `미실시${
+                                          nightSignCount > 0 ? ` · ${nightSignCount}명` : ""
+                                        }`}
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  style={{
+                                    fontSize: 11.5,
+                                    color: daySub ? "#15803d" : "#64748b",
+                                    fontWeight: daySub ? 700 : 400,
+                                    marginTop: 2,
+                                  }}
+                                >
+                                  {daySub
+                                    ? `실시완료 (조장 ${daySub.leader_name} · 서명 ${daySignCount}명)`
+                                    : `미실시${daySignCount > 0 ? ` · 서명 ${daySignCount}명` : ""}`}
+                                </div>
+                              )}
                             </div>
 
-                            <Link
-                              href={leaderHref}
-                              className={sub ? "btn secondary" : "btn"}
+                            <div
                               style={{
-                                padding: "7px 12px",
-                                fontSize: 12.5,
-                                fontWeight: 700,
-                                textDecoration: "none",
-                                whiteSpace: "nowrap",
-                                ...(sub
-                                  ? {
-                                      background: "#eff6ff",
-                                      borderColor: "#93c5fd",
-                                      color: "#1d4ed8",
-                                    }
-                                  : {}),
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 5,
+                                flexShrink: 0,
                               }}
                             >
-                              {sub ? "수정하기 (조장용)" : "실시하기 (조장용)"}
-                            </Link>
+                              <Link
+                                href={dayHref}
+                                className={daySub ? "btn secondary" : "btn"}
+                                style={{
+                                  padding: "6px 10px",
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  textDecoration: "none",
+                                  textAlign: "center",
+                                  whiteSpace: "nowrap",
+                                  ...(daySub
+                                    ? {
+                                        background: "#eff6ff",
+                                        borderColor: "#93c5fd",
+                                        color: "#1d4ed8",
+                                      }
+                                    : {}),
+                                }}
+                              >
+                                {daySub ? "주간조 수정하기(조장용)" : "주간조 실시하기(조장용)"}
+                              </Link>
+
+                              {hasNight && (
+                                <Link
+                                  href={nightHref}
+                                  className={nightSub ? "btn secondary" : "btn"}
+                                  style={{
+                                    padding: "6px 10px",
+                                    fontSize: 11.5,
+                                    fontWeight: 700,
+                                    textDecoration: "none",
+                                    textAlign: "center",
+                                    whiteSpace: "nowrap",
+                                    ...(nightSub
+                                      ? {
+                                          background: "#eff6ff",
+                                          borderColor: "#93c5fd",
+                                          color: "#1d4ed8",
+                                        }
+                                      : {
+                                          background: "#1e293b",
+                                          borderColor: "#1e293b",
+                                        }),
+                                  }}
+                                >
+                                  {nightSub ? "야간조 수정하기(조장용)" : "야간조 실시하기(조장용)"}
+                                </Link>
+                              )}
+                            </div>
                           </div>
                         );
                       })}

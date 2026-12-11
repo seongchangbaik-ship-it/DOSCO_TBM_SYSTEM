@@ -936,12 +936,10 @@ const teamOrder: Record<string, string[]> = {
     );
   }
 
-const SHIFT_TEAMS_ADMIN = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", "2품질"];
-  const formatAdminTeamName = (name?: string) => {
+const formatAdminTeamName = (name?: string) => {
     if (!name) return "-";
-    if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간)");
-    if (SHIFT_TEAMS_ADMIN.includes(name)) return `${name} (주간)`;
-    return name;
+    if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간조)");
+    return `${name} (주간조)`;
   };
 
   const mergedMap = new Map<string, any>();

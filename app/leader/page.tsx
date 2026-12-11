@@ -38,9 +38,8 @@ const SHIFT_TEAMS = ["P5", "P9", "P7", "SCP1", "1공무", "2공무", "1품질", 
 
 function formatTeamLabel(name: string): string {
   if (!name) return "";
-  if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간)");
-  if (SHIFT_TEAMS.includes(name)) return `${name} (주간)`;
-  return name;
+  if (name.endsWith("(야간)")) return name.replace("(야간)", " (야간조)");
+  return `${name} (주간조)`;
 }
 
 function getProcessByTeamName(teamName: string): string {
