@@ -137,6 +137,7 @@ function LeaderForm() {
   const [isErrorMsg, setIsErrorMsg] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [canRetry, setCanRetry] = useState(false);
+  const [submittedDone, setSubmittedDone] = useState(false);
 
   // 제출/수정 완료 후 QR / URL / 카톡 공유 모달 상태
   const [shareModal, setShareModal] = useState<{
@@ -564,6 +565,30 @@ function LeaderForm() {
     setFileInputKey((k) => k + 1);
   }
 
+  // 제출 완료 후 모든 입력 칸 빈칸으로 초기화
+  function resetFormToBlank() {
+    setEduDate(getTodayYmd());
+    setStartHour("08");
+    setStartMinute("00");
+    setEndHour("08");
+    setEndMinute("15");
+    setCompany("");
+    setTeam("");
+    setActiveWeekId("");
+    setExistingSubmissionId(null);
+    setLeader("");
+    setHealthStatus("이상없음");
+    setDailyHazard("");
+    setExistingPhotos([]);
+    clearNewPhotos();
+    setWorkerEntries([]);
+    setWorkerName("");
+    setWorkerSelectedRules([]);
+    clearCanvas();
+    setBatchModalOpen(false);
+    setSubmittedWorkers([]);
+  }
+
   async function resolveWeekIdForDate(targetDateYmd: string): Promise<string> {
     if (activeWeekId && weeks.some((w) => w.id === activeWeekId)) {
       return activeWeekId;
@@ -654,6 +679,7 @@ function LeaderForm() {
     if (submitting) return;
     setNotice("", false);
     setCanRetry(false);
+    setSubmittedDone(false);
 
     if (!eduDate) {
       setNotice("실시 일자를 선택해 주세요.", true);
@@ -675,9 +701,18 @@ function LeaderForm() {
     }
 
     const wasEditing = Boolean(existingSubmissionId);
+    const savedCompanyId = company;
+    const savedTeamId = team;
+    const savedLeaderName = leader.trim();
+    const savedDateTimeText = `${eduDate} (${startHour}:${startMinute} ~ ${endHour}:${endMinute})`;
+    const hazardFinal = dailyHazard.trim();
     const eduIso = buildEduIso(eduDate, startHour, startMinute);
+
     setSubmitting(true);
-    setNotice(wasEditing ? "TBM 수정 내용을 저장하는 중..." : "현장 TBM 등록 및 서명 공유 링크 생성 중...", false);
+    setNotice(
+      wasEditing ? "TBM 수정 내용을 저장하는 중..." : "현장 TBM 등록 및 서명 공유 링크 생성 중...",
+      false
+    );
 
     try {
       const targetWeekId = await resolveWeekIdForDate(eduDate);
@@ -691,7 +726,7 @@ function LeaderForm() {
         const compressed = await compressImage(currentFile);
         const isJpeg = compressed !== currentFile;
         const ext = isJpeg ? "jpg" : currentFile.name.split(".").pop() || "jpg";
-        const path = `${targetWeekId}/${team}/${Date.now()}_${i}.${ext}`;
+        const path = `${targetWeekId}/${savedTeamId}/${Date.now()}_${i}.${ext}`;
         const up = await supabase.storage.from("tbm-photos").upload(path, compressed, {
           upsert: false,
           contentType: isJpeg ? "image/jpeg" : currentFile.type,
@@ -707,26 +742,21 @@ function LeaderForm() {
         ...newlyUploadedPaths,
       ];
       const primaryPath = combinedPhotoPaths.length > 0 ? combinedPhotoPaths[0] : "";
-      const hazardFinal = dailyHazard.trim();
 
-      const { data: upsertedRow, error } = await supabase
-        .from("tbm_team_submissions")
-        .upsert(
-          {
-            week_id: targetWeekId,
-            company_id: company,
-            team_id: team,
-            leader_name: leader.trim(),
-            health_status: healthStatus,
-            daily_hazard: hazardFinal,
-            photo_path: primaryPath,
-            photo_paths: combinedPhotoPaths,
-            submitted_at: eduIso,
-          },
-          { onConflict: "week_id,team_id" }
-        )
-        .select("id")
-        .single();
+      const { error } = await supabase.from("tbm_team_submissions").upsert(
+        {
+          week_id: targetWeekId,
+          company_id: savedCompanyId,
+          team_id: savedTeamId,
+          leader_name: savedLeaderName,
+          health_status: healthStatus,
+          daily_hazard: hazardFinal,
+          photo_path: primaryPath,
+          photo_paths: combinedPhotoPaths,
+          submitted_at: eduIso,
+        },
+        { onConflict: "week_id,team_id" }
+      );
 
       if (error) {
         throw new Error("TBM 저장 실패: " + error.message);
@@ -735,8 +765,8 @@ function LeaderForm() {
       if (workerEntries.length > 0) {
         const rows = workerEntries.map((entry) => ({
           week_id: targetWeekId,
-          company_id: company,
-          team_id: team,
+          company_id: savedCompanyId,
+          team_id: savedTeamId,
           worker_name: entry.worker_name,
           selected_rules: entry.selected_rules || [],
           signature_data: entry.signature_data,
@@ -752,48 +782,26 @@ function LeaderForm() {
         }
       }
 
-      // 방금 업로드한 새 사진들도 기존 사진 목록으로 갱신
-      if (newlyUploadedPaths.length > 0) {
-        const refreshedExisting: { path: string; url: string }[] = [...existingPhotos];
-        for (const p of newlyUploadedPaths) {
-          const { data: signed } = await supabase.storage
-            .from("tbm-photos")
-            .createSignedUrl(p, 3600);
-          if (signed?.signedUrl) {
-            refreshedExisting.push({ path: p, url: signed.signedUrl });
-          }
-        }
-        setExistingPhotos(refreshedExisting);
-      }
-      clearNewPhotos();
-
-      if (upsertedRow?.id) {
-        setExistingSubmissionId(upsertedRow.id);
-      }
-      setActiveWeekId(targetWeekId);
-      setWorkerEntries([]);
-      setWorkerName("");
-      setWorkerSelectedRules([]);
-      clearCanvas();
-      setBatchModalOpen(false);
-      await loadSubmittedWorkers(targetWeekId, company, team);
-
-      setNotice(
-        wasEditing
-          ? "TBM 수정 내용이 저장되었습니다."
-          : "TBM 등록이 완료되었습니다. 아래 QR 또는 카톡 링크를 작업자들에게 공유해 주세요.",
-        false
-      );
-
+      // 1) 방금 제출된 정보로 공유 팝업 열기
       await openSharePopupForTeam({
         weekId: targetWeekId,
-        companyId: company,
-        teamId: team,
-        leaderName: leader.trim(),
-        dateTimeText: `${eduDate} (${startHour}:${startMinute} ~ ${endHour}:${endMinute})`,
+        companyId: savedCompanyId,
+        teamId: savedTeamId,
+        leaderName: savedLeaderName,
+        dateTimeText: savedDateTimeText,
         hazardText: hazardFinal,
         isEdited: wasEditing,
       });
+
+      // 2) 뒷배경 입력 폼은 모두 빈칸으로 초기화
+      resetFormToBlank();
+      setSubmittedDone(true);
+      setNotice(
+        wasEditing
+          ? "TBM 수정 내용이 저장되었으며 입력란이 초기화되었습니다."
+          : "TBM 등록이 완료되었으며 입력란이 초기화되었습니다.",
+        false
+      );
     } catch (err: any) {
       setNotice(
         (err?.message || "전송 중 오류가 발생했습니다.") +
@@ -962,6 +970,7 @@ function LeaderForm() {
               setCompany(e.target.value);
               setTeam("");
               setWorkerSelectedRules([]);
+              setSubmittedDone(false);
               clearNewPhotos();
             }}
           >
@@ -981,6 +990,7 @@ function LeaderForm() {
             onChange={(e) => {
               setTeam(e.target.value);
               setWorkerSelectedRules([]);
+              setSubmittedDone(false);
               clearNewPhotos();
             }}
           >
@@ -1354,6 +1364,55 @@ function LeaderForm() {
         )}
       </div>
 
+      {/* 하단 홈으로 / 종료하기 카드 */}
+      <div
+        className="card"
+        style={{
+          marginTop: 12,
+          textAlign: "center",
+          border: submittedDone ? "1.5px solid #86efac" : undefined,
+          background: submittedDone ? "#f0fdf4" : undefined,
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, color: "#0f172a" }}>
+          {submittedDone ? "✅ TBM 제출이 완료되었습니다!" : "작성을 완료하셨나요?"}
+        </div>
+        <p className="muted" style={{ fontSize: 12.5, margin: "0 0 10px 0" }}>
+          {submittedDone
+            ? "입력란이 모두 초기화되었습니다. 홈으로 이동하거나 화면을 종료할 수 있습니다."
+            : "메인 홈 화면으로 돌아가거나 TBM 메뉴로 이동할 수 있습니다."}
+        </p>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <Link
+            href="/"
+            className="btn"
+            style={{
+              display: "block",
+              width: "100%",
+              textAlign: "center",
+              textDecoration: "none",
+              padding: "11px",
+            }}
+          >
+            🏠 홈으로
+          </Link>
+          <Link
+            href="/tbm/regular"
+            className="btn secondary"
+            style={{
+              display: "block",
+              width: "100%",
+              textAlign: "center",
+              textDecoration: "none",
+              padding: "11px",
+              fontWeight: 700,
+            }}
+          >
+            종료하기
+          </Link>
+        </div>
+      </div>
+
       {/* ==================== 제출/수정 후 QR 코드 · URL 복사 · 카톡 공유 팝업 ==================== */}
       {shareModal && (
         <div
@@ -1483,14 +1542,42 @@ function LeaderForm() {
               </div>
             )}
 
-            <button
-              type="button"
-              className="btn secondary"
-              style={{ width: "100%", marginTop: 12 }}
-              onClick={() => setShareModal(null)}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: 8,
+                marginTop: 12,
+                paddingTop: 12,
+                borderTop: "1px solid #e2e8f0",
+              }}
             >
-              닫기
-            </button>
+              <Link
+                href="/"
+                className="btn secondary"
+                style={{
+                  textAlign: "center",
+                  textDecoration: "none",
+                  padding: "10px",
+                  fontWeight: 700,
+                }}
+              >
+                🏠 홈으로
+              </Link>
+              <Link
+                href="/tbm/regular"
+                className="btn secondary"
+                onClick={() => setShareModal(null)}
+                style={{
+                  textAlign: "center",
+                  textDecoration: "none",
+                  padding: "10px",
+                  fontWeight: 700,
+                }}
+              >
+                종료하기
+              </Link>
+            </div>
           </div>
         </div>
       )}
