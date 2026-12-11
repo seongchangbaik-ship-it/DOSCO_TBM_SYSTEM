@@ -9,11 +9,12 @@ type Team = { id: string; name: string; company_id: string };
 export default function RegularTBMPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
-  const [latestWeek, setLatestWeek] = useState<{
+  const [currentWeek, setCurrentWeek] = useState<{
     id: string;
     week_label: string;
     topic: string;
   } | null>(null);
+  const [emphasisTopic, setEmphasisTopic] = useState<string>("");
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [acknowledgements, setAcknowledgements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,12 +31,21 @@ export default function RegularTBMPage() {
       "0"
     )}-${String(now.getDate()).padStart(2, "0")}`;
 
-    const [cRes, tRes, wRes] = await Promise.all([
+    const [cRes, tRes, activeWeekRes, latestTopicRes] = await Promise.all([
       supabase.from("companies").select("id,name").eq("active", true).order("name"),
       supabase.from("teams").select("id,name,company_id").eq("active", true).order("name"),
       supabase
         .from("tbm_weeks")
         .select("id,week_label,topic")
+        .eq("is_published", true)
+        .lte("starts_at", todayYmd)
+        .gte("ends_at", todayYmd)
+        .order("starts_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("tbm_weeks")
+        .select("topic")
         .eq("is_published", true)
         .lte("starts_at", todayYmd)
         .order("starts_at", { ascending: false })
@@ -45,8 +55,10 @@ export default function RegularTBMPage() {
 
     setCompanies(cRes.data || []);
     setTeams(tRes.data || []);
-    const weekObj = wRes.data || null;
-    setLatestWeek(weekObj);
+    setEmphasisTopic(latestTopicRes.data?.topic || "");
+
+    const weekObj = activeWeekRes.data || null;
+    setCurrentWeek(weekObj);
 
     if (weekObj?.id) {
       const [subRes, ackRes] = await Promise.all([
@@ -103,7 +115,7 @@ export default function RegularTBMPage() {
           <div>
             <h1>라인별 정기 TBM</h1>
             <div className="muted">
-              소속 업체 및 라인(조)의 <b>[실시하기 (조장용)]</b> 버튼을 눌러 현장 TBM을 등록하고 작업자 서명 링크를 공유하세요.
+              소속 업체 및 라인(조)의 <b>[실시하기 (조장용)]</b>을 눌러 현장 TBM을 등록하고, 등록 후에는 <b>[수정하기 (조장용)]</b>으로 내용을 수정할 수 있습니다.
             </div>
           </div>
           <div className="row" style={{ gap: 8 }}>
@@ -116,22 +128,20 @@ export default function RegularTBMPage() {
           </div>
         </div>
 
-        {latestWeek?.topic && (
+        {emphasisTopic && (
           <div
             className="card section"
             style={{ background: "#eff6ff", border: "1px solid #93c5fd", padding: "12px 16px" }}
           >
-            <b style={{ color: "#1e3a8a" }}>
-              📢 금주 현장 강조 포인트 ({latestWeek.week_label}):
-            </b>{" "}
-            <span>{latestWeek.topic}</span>
+            <b style={{ color: "#1e3a8a" }}>📢 금주 현장 강조 포인트:</b>{" "}
+            <span>{emphasisTopic}</span>
           </div>
         )}
 
         <div className="card section">
           <div className="row between" style={{ marginBottom: 12 }}>
             <h2 style={{ margin: 0, fontSize: 18 }}>업체 · 라인(조)별 TBM 실시</h2>
-            <span className="pill ok">{latestWeek?.week_label || "금주 기준"}</span>
+            <span className="pill ok">{currentWeek?.week_label || "금주 기준"}</span>
           </div>
 
           {loading ? (
@@ -188,6 +198,14 @@ export default function RegularTBMPage() {
                           (a) => a.company_id === comp.id && a.team_id === t.id
                         ).length;
 
+                        const leaderHref = sub && currentWeek?.id
+                          ? `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
+                              t.id
+                            )}&w=${encodeURIComponent(currentWeek.id)}`
+                          : `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
+                              t.id
+                            )}`;
+
                         return (
                           <div
                             key={t.id}
@@ -219,21 +237,24 @@ export default function RegularTBMPage() {
                             </div>
 
                             <Link
-                              href={`/leader?c=${encodeURIComponent(
-                                comp.id
-                              )}&t=${encodeURIComponent(t.id)}`}
-                              className="btn"
+                              href={leaderHref}
+                              className={sub ? "btn secondary" : "btn"}
                               style={{
                                 padding: "7px 12px",
                                 fontSize: 12.5,
                                 fontWeight: 700,
                                 textDecoration: "none",
                                 whiteSpace: "nowrap",
-                                background: sub ? "#0f766e" : undefined,
-                                borderColor: sub ? "#0f766e" : undefined,
+                                ...(sub
+                                  ? {
+                                      background: "#eff6ff",
+                                      borderColor: "#93c5fd",
+                                      color: "#1d4ed8",
+                                    }
+                                  : {}),
                               }}
                             >
-                              실시하기 (조장용)
+                              {sub ? "수정하기 (조장용)" : "실시하기 (조장용)"}
                             </Link>
                           </div>
                         );

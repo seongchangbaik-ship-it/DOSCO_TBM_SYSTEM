@@ -54,6 +54,29 @@ function getTodayYmd(): string {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+function extractDateTimeParts(iso?: string | null) {
+  const d = iso ? new Date(iso) : new Date();
+  if (Number.isNaN(d.getTime())) {
+    return {
+      date: getTodayYmd(),
+      startHour: "08",
+      startMinute: "00",
+      endHour: "08",
+      endMinute: "15",
+    };
+  }
+  const startH = d.getHours();
+  const startM = d.getMinutes();
+  const endTotal = Math.min(23 * 60 + 59, startH * 60 + startM + 15);
+  return {
+    date: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+    startHour: pad2(startH),
+    startMinute: pad2(startM),
+    endHour: pad2(Math.floor(endTotal / 60)),
+    endMinute: pad2(endTotal % 60),
+  };
+}
+
 function buildEduIso(dateYmd: string, hour: string, minute: string): string {
   const [y, m, d] = dateYmd.split("-").map(Number);
   if (!y || !m || !d) return new Date().toISOString();
@@ -97,9 +120,15 @@ function LeaderForm() {
   const [company, setCompany] = useState("");
   const [team, setTeam] = useState("");
   const [activeWeekId, setActiveWeekId] = useState("");
+  const [existingSubmissionId, setExistingSubmissionId] = useState<string | null>(null);
+  const [loadingExisting, setLoadingExisting] = useState<boolean>(false);
+
   const [leader, setLeader] = useState("");
   const [healthStatus, setHealthStatus] = useState("이상없음");
   const [dailyHazard, setDailyHazard] = useState("");
+
+  // 기존 저장된 사진 + 새로 첨부할 사진
+  const [existingPhotos, setExistingPhotos] = useState<{ path: string; url: string }[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [fileInputKey, setFileInputKey] = useState(0);
@@ -109,7 +138,7 @@ function LeaderForm() {
   const [submitting, setSubmitting] = useState(false);
   const [canRetry, setCanRetry] = useState(false);
 
-  // 제출 완료 후 QR / URL / 카톡 공유 모달 상태
+  // 제출/수정 완료 후 QR / URL / 카톡 공유 모달 상태
   const [shareModal, setShareModal] = useState<{
     companyName: string;
     teamName: string;
@@ -118,6 +147,7 @@ function LeaderForm() {
     hazardText: string;
     shareUrl: string;
     qrDataUrl: string;
+    isEdited: boolean;
   } | null>(null);
   const [shareCopyMsg, setShareCopyMsg] = useState("");
 
@@ -175,6 +205,7 @@ function LeaderForm() {
   useEffect(() => {
     if (!configured) return;
     (async () => {
+      const todayYmd = getTodayYmd();
       const [c, t, w, r] = await Promise.all([
         supabase.from("companies").select("id,name").eq("active", true).order("name"),
         supabase.from("teams").select("id,name,company_id").eq("active", true).order("name"),
@@ -222,11 +253,112 @@ function LeaderForm() {
 
       if (initialWeekId && loadedWeeks.some((item) => item.id === initialWeekId)) {
         setActiveWeekId(initialWeekId);
-      } else if (loadedWeeks[0]) {
-        setActiveWeekId(loadedWeeks[0].id);
+      } else {
+        const currentWeekMatch = loadedWeeks.find(
+          (item) =>
+            item.starts_at &&
+            item.ends_at &&
+            item.starts_at <= todayYmd &&
+            item.ends_at >= todayYmd
+        );
+        if (currentWeekMatch) {
+          setActiveWeekId(currentWeekMatch.id);
+        }
       }
     })();
   }, [initialCompanyId, initialTeamId, initialWeekId]);
+
+  // 회사·조 선택 시 기존에 제출한 내역이 있으면 자동으로 불러와서 수정 모드로 전환
+  useEffect(() => {
+    if (!configured || !company || !team) {
+      setExistingSubmissionId(null);
+      setExistingPhotos([]);
+      return;
+    }
+
+    let active = true;
+    (async () => {
+      setLoadingExisting(true);
+      const todayYmd = getTodayYmd();
+
+      let targetWeek = initialWeekId || "";
+      if (!targetWeek) {
+        const matchedW = weeks.find(
+          (w) =>
+            w.starts_at &&
+            w.ends_at &&
+            w.starts_at <= todayYmd &&
+            w.ends_at >= todayYmd
+        );
+        if (matchedW) targetWeek = matchedW.id;
+      }
+
+      let foundSub: any = null;
+      if (targetWeek) {
+        const { data } = await supabase
+          .from("tbm_team_submissions")
+          .select("*")
+          .eq("week_id", targetWeek)
+          .eq("company_id", company)
+          .eq("team_id", team)
+          .maybeSingle();
+        if (data) foundSub = data;
+      }
+
+      if (!active) return;
+
+      if (foundSub) {
+        setExistingSubmissionId(foundSub.id);
+        setActiveWeekId(foundSub.week_id);
+        setLeader(foundSub.leader_name || "");
+        setHealthStatus(foundSub.health_status || "이상없음");
+        setDailyHazard(foundSub.daily_hazard || "");
+
+        const parts = extractDateTimeParts(foundSub.submitted_at);
+        setEduDate(parts.date);
+        setStartHour(parts.startHour);
+        setStartMinute(parts.startMinute);
+        setEndHour(parts.endHour);
+        setEndMinute(parts.endMinute);
+
+        const rawPaths: string[] =
+          Array.isArray(foundSub.photo_paths) && foundSub.photo_paths.length > 0
+            ? foundSub.photo_paths
+            : foundSub.photo_path
+            ? [foundSub.photo_path]
+            : [];
+
+        const loadedExisting: { path: string; url: string }[] = [];
+        for (const p of rawPaths) {
+          if (!p) continue;
+          const { data: signed } = await supabase.storage
+            .from("tbm-photos")
+            .createSignedUrl(p, 3600);
+          if (signed?.signedUrl) {
+            loadedExisting.push({ path: p, url: signed.signedUrl });
+          }
+        }
+        if (active) setExistingPhotos(loadedExisting);
+      } else {
+        setExistingSubmissionId(null);
+        setExistingPhotos([]);
+        setLeader("");
+        setHealthStatus("이상없음");
+        setDailyHazard("");
+        setEduDate(todayYmd);
+        setStartHour("08");
+        setStartMinute("00");
+        setEndHour("08");
+        setEndMinute("15");
+      }
+
+      setLoadingExisting(false);
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [company, team, initialWeekId, weeks]);
 
   const filtered = teams.filter((t) => t.company_id === company);
   const selectedCompanyName = companies.find((c) => c.id === company)?.name || "";
@@ -413,7 +545,7 @@ function LeaderForm() {
     setFileInputKey((k) => k + 1);
   }
 
-  function handleRemovePhoto(index: number) {
+  function handleRemoveNewPhoto(index: number) {
     setPreviewUrls((prev) => {
       if (prev[index]) URL.revokeObjectURL(prev[index]);
       return prev.filter((_, idx) => idx !== index);
@@ -421,7 +553,11 @@ function LeaderForm() {
     setFiles((prev) => prev.filter((_, idx) => idx !== index));
   }
 
-  function clearPhotos() {
+  function handleRemoveExistingPhoto(pathToRemove: string) {
+    setExistingPhotos((prev) => prev.filter((item) => item.path !== pathToRemove));
+  }
+
+  function clearNewPhotos() {
     previewUrls.forEach((url) => URL.revokeObjectURL(url));
     setPreviewUrls([]);
     setFiles([]);
@@ -429,6 +565,9 @@ function LeaderForm() {
   }
 
   async function resolveWeekIdForDate(targetDateYmd: string): Promise<string> {
+    if (activeWeekId && weeks.some((w) => w.id === activeWeekId)) {
+      return activeWeekId;
+    }
     if (initialWeekId && weeks.some((w) => w.id === initialWeekId)) {
       return initialWeekId;
     }
@@ -483,6 +622,7 @@ function LeaderForm() {
     leaderName: string;
     dateTimeText: string;
     hazardText: string;
+    isEdited: boolean;
   }) {
     const cName = companies.find((c) => c.id === params.companyId)?.name || "";
     const tName = teams.find((t) => t.id === params.teamId)?.name || "";
@@ -506,6 +646,7 @@ function LeaderForm() {
       hazardText: params.hazardText,
       shareUrl,
       qrDataUrl,
+      isEdited: params.isEdited,
     });
   }
 
@@ -532,14 +673,11 @@ function LeaderForm() {
       setNotice("금일 주요 작업 및 중점 위험요인·안전대책을 입력해 주세요.", true);
       return;
     }
-    if (files.length === 0) {
-      setNotice("현장 TBM 실시 사진을 1장 이상 첨부해 주세요.", true);
-      return;
-    }
 
+    const wasEditing = Boolean(existingSubmissionId);
     const eduIso = buildEduIso(eduDate, startHour, startMinute);
     setSubmitting(true);
-    setNotice("현장 TBM 등록 및 서명 공유 링크 생성 중...", false);
+    setNotice(wasEditing ? "TBM 수정 내용을 저장하는 중..." : "현장 TBM 등록 및 서명 공유 링크 생성 중...", false);
 
     try {
       const targetWeekId = await resolveWeekIdForDate(eduDate);
@@ -547,7 +685,7 @@ function LeaderForm() {
         throw new Error("TBM 주차 정보를 확인할 수 없습니다. 관리자에게 문의해 주세요.");
       }
 
-      const uploadedPaths: string[] = [];
+      const newlyUploadedPaths: string[] = [];
       for (let i = 0; i < files.length; i++) {
         const currentFile = files[i];
         const compressed = await compressImage(currentFile);
@@ -561,26 +699,37 @@ function LeaderForm() {
         if (up.error) {
           throw new Error(`사진(${i + 1}번째) 업로드 실패: ` + up.error.message);
         }
-        uploadedPaths.push(path);
+        newlyUploadedPaths.push(path);
       }
 
+      const combinedPhotoPaths = [
+        ...existingPhotos.map((item) => item.path),
+        ...newlyUploadedPaths,
+      ];
+      const primaryPath = combinedPhotoPaths.length > 0 ? combinedPhotoPaths[0] : "";
       const hazardFinal = dailyHazard.trim();
-      const { error } = await supabase.from("tbm_team_submissions").upsert(
-        {
-          week_id: targetWeekId,
-          company_id: company,
-          team_id: team,
-          leader_name: leader.trim(),
-          health_status: healthStatus,
-          daily_hazard: hazardFinal,
-          photo_path: uploadedPaths[0],
-          photo_paths: uploadedPaths,
-          submitted_at: eduIso,
-        },
-        { onConflict: "week_id,team_id" }
-      );
+
+      const { data: upsertedRow, error } = await supabase
+        .from("tbm_team_submissions")
+        .upsert(
+          {
+            week_id: targetWeekId,
+            company_id: company,
+            team_id: team,
+            leader_name: leader.trim(),
+            health_status: healthStatus,
+            daily_hazard: hazardFinal,
+            photo_path: primaryPath,
+            photo_paths: combinedPhotoPaths,
+            submitted_at: eduIso,
+          },
+          { onConflict: "week_id,team_id" }
+        )
+        .select("id")
+        .single();
+
       if (error) {
-        throw new Error("TBM 등록 저장 실패: " + error.message);
+        throw new Error("TBM 저장 실패: " + error.message);
       }
 
       if (workerEntries.length > 0) {
@@ -603,6 +752,24 @@ function LeaderForm() {
         }
       }
 
+      // 방금 업로드한 새 사진들도 기존 사진 목록으로 갱신
+      if (newlyUploadedPaths.length > 0) {
+        const refreshedExisting: { path: string; url: string }[] = [...existingPhotos];
+        for (const p of newlyUploadedPaths) {
+          const { data: signed } = await supabase.storage
+            .from("tbm-photos")
+            .createSignedUrl(p, 3600);
+          if (signed?.signedUrl) {
+            refreshedExisting.push({ path: p, url: signed.signedUrl });
+          }
+        }
+        setExistingPhotos(refreshedExisting);
+      }
+      clearNewPhotos();
+
+      if (upsertedRow?.id) {
+        setExistingSubmissionId(upsertedRow.id);
+      }
       setActiveWeekId(targetWeekId);
       setWorkerEntries([]);
       setWorkerName("");
@@ -611,7 +778,13 @@ function LeaderForm() {
       setBatchModalOpen(false);
       await loadSubmittedWorkers(targetWeekId, company, team);
 
-      setNotice("TBM 등록이 완료되었습니다. 아래 QR 또는 카톡 링크를 작업자들에게 공유해 주세요.", false);
+      setNotice(
+        wasEditing
+          ? "TBM 수정 내용이 저장되었습니다."
+          : "TBM 등록이 완료되었습니다. 아래 QR 또는 카톡 링크를 작업자들에게 공유해 주세요.",
+        false
+      );
+
       await openSharePopupForTeam({
         weekId: targetWeekId,
         companyId: company,
@@ -619,6 +792,7 @@ function LeaderForm() {
         leaderName: leader.trim(),
         dateTimeText: `${eduDate} (${startHour}:${startMinute} ~ ${endHour}:${endMinute})`,
         hazardText: hazardFinal,
+        isEdited: wasEditing,
       });
     } catch (err: any) {
       setNotice(
@@ -655,7 +829,7 @@ function LeaderForm() {
         });
         return;
       } catch {
-        // 사용자가 공유 창을 닫은 경우 클립보드 복사로 대체
+        // 공유 창 취소 시 클립보드 복사로 대체
       }
     }
 
@@ -667,9 +841,11 @@ function LeaderForm() {
     }
   }
 
+  const isEditMode = Boolean(existingSubmissionId);
+
   return (
     <main className="mobile">
-<div className="row" style={{ gap: 8, marginBottom: 10 }}>
+      <div className="row" style={{ gap: 8, marginBottom: 10 }}>
         <Link href="/tbm/regular" className="btn secondary">
           ← 라인별 정기 TBM
         </Link>
@@ -680,11 +856,30 @@ function LeaderForm() {
 
       <div className="mobilehero">
         <div style={{ fontSize: 12, opacity: 0.85 }}>DONG-A STEEL · FIELD TBM</div>
-        <h1>조장 현장 TBM 실시 등록</h1>
+        <h1>{isEditMode ? "조장 현장 TBM 내용 수정" : "조장 현장 TBM 실시 등록"}</h1>
         <div style={{ fontSize: 13, opacity: 0.9 }}>
-          등록 즉시 QR코드 · 카톡 서명 링크 자동 생성
+          {isEditMode
+            ? "제출한 TBM 내용을 수정하고 저장할 수 있습니다"
+            : "등록 즉시 QR코드 · 카톡 서명 링크 자동 생성"}
         </div>
       </div>
+
+      {isEditMode && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 12,
+            padding: "10px 14px",
+            background: "#fffbeb",
+            border: "1.5px solid #fcd34d",
+            fontSize: 13,
+            color: "#92400e",
+            fontWeight: 700,
+          }}
+        >
+          ✏️ 이미 등록된 TBM 내역을 불러왔습니다. 내용을 수정한 뒤 하단 [수정 내용 저장]을 눌러 주세요.
+        </div>
+      )}
 
       {latestEmphasisTopic && (
         <div
@@ -704,6 +899,11 @@ function LeaderForm() {
 
       <div className="card">
         {!configured && <p className="muted">Supabase 연결 후 사용할 수 있습니다.</p>}
+        {loadingExisting && (
+          <p className="muted" style={{ fontSize: 13 }}>
+            기존 TBM 등록 내역을 확인하는 중...
+          </p>
+        )}
 
         <div className="field" style={{ marginTop: 0 }}>
           <label>1. 실시 일자 및 TBM 시간</label>
@@ -762,6 +962,7 @@ function LeaderForm() {
               setCompany(e.target.value);
               setTeam("");
               setWorkerSelectedRules([]);
+              clearNewPhotos();
             }}
           >
             <option value="">회사 선택</option>
@@ -780,6 +981,7 @@ function LeaderForm() {
             onChange={(e) => {
               setTeam(e.target.value);
               setWorkerSelectedRules([]);
+              clearNewPhotos();
             }}
           >
             <option value="">조 선택</option>
@@ -894,6 +1096,7 @@ function LeaderForm() {
                     leaderName: leader.trim() || "조장",
                     dateTimeText: `${eduDate} (${startHour}:${startMinute} ~ ${endHour}:${endMinute})`,
                     hazardText: dailyHazard.trim() || "공정별 안전수칙 준수",
+                    isEdited: isEditMode,
                   })
                 }
               >
@@ -958,7 +1161,7 @@ function LeaderForm() {
         </div>
 
         <div className="field">
-          <label>7. 현장 TBM 실시 사진 (1장 이상 첨부)</label>
+          <label>7. 현장 TBM 실시 사진 (선택 · 첨부 없이도 등록 가능)</label>
           <div className="upload">
             <input
               key={fileInputKey}
@@ -968,13 +1171,13 @@ function LeaderForm() {
               onChange={handleFilesChange}
             />
             <p className="muted">
-              {files.length > 0
-                ? `총 ${files.length}장 선택됨`
-                : "현장에서 TBM 진행 모습을 촬영하거나 사진첩에서 선택해 주세요."}
+              {existingPhotos.length + files.length > 0
+                ? `현재 사진 ${existingPhotos.length + files.length}장 (추가 첨부 또는 우측 상단 ×로 삭제 가능)`
+                : "사진이 있는 경우 촬영하거나 사진첩에서 선택해 주세요. (미첨부 시에도 등록 가능)"}
             </p>
           </div>
 
-          {previewUrls.length > 0 && (
+          {(existingPhotos.length > 0 || previewUrls.length > 0) && (
             <div
               style={{
                 display: "grid",
@@ -983,6 +1186,47 @@ function LeaderForm() {
                 marginTop: 10,
               }}
             >
+              {existingPhotos.map((item, idx) => (
+                <div
+                  key={item.path}
+                  style={{
+                    position: "relative",
+                    borderRadius: 8,
+                    overflow: "hidden",
+                    border: "1.5px solid #93c5fd",
+                    aspectRatio: "1 / 1",
+                    background: "#f8fafc",
+                  }}
+                >
+                  <img
+                    src={item.url}
+                    alt={`기존 사진 ${idx + 1}`}
+                    style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveExistingPhoto(item.path)}
+                    title="기존 사진 삭제"
+                    style={{
+                      position: "absolute",
+                      top: 4,
+                      right: 4,
+                      width: 24,
+                      height: 24,
+                      borderRadius: "50%",
+                      border: "none",
+                      background: "rgba(220, 38, 38, 0.88)",
+                      color: "#fff",
+                      fontSize: 14,
+                      fontWeight: "bold",
+                      cursor: "pointer",
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+
               {previewUrls.map((url, idx) => (
                 <div
                   key={url}
@@ -997,12 +1241,13 @@ function LeaderForm() {
                 >
                   <img
                     src={url}
-                    alt={`첨부 미리보기 ${idx + 1}`}
+                    alt={`새 첨부 미리보기 ${idx + 1}`}
                     style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
                   />
                   <button
                     type="button"
-                    onClick={() => handleRemovePhoto(idx)}
+                    onClick={() => handleRemoveNewPhoto(idx)}
+                    title="첨부 취소"
                     style={{
                       position: "absolute",
                       top: 4,
@@ -1041,7 +1286,7 @@ function LeaderForm() {
             휴대폰 미소지 작업자 현장 서명 (선택)
           </div>
           <p style={{ fontSize: 12, color: "#475569", margin: "0 0 8px 0" }}>
-            기본은 등록 후 <b>카톡·QR 공유</b>로 각자 서명하며, 현장 폰에서 바로 서명을 받을 때만 아래 버튼을 누르세요.
+            기본은 저장 후 <b>카톡·QR 공유</b>로 각자 서명하며, 현장 폰에서 바로 서명을 추가할 때만 아래 버튼을 누르세요.
           </p>
           <button
             type="button"
@@ -1059,17 +1304,27 @@ function LeaderForm() {
               setBatchModalOpen(true);
             }}
           >
-            + 이 기기에서 작업자 서명 미리 추가 ({workerEntries.length}명)
+            + 이 기기에서 작업자 서명 추가 ({workerEntries.length}명)
           </button>
         </div>
 
         <button
           className="btn"
-          style={{ width: "100%", padding: "14px", fontSize: 15, fontWeight: 800 }}
+          style={{
+            width: "100%",
+            padding: "14px",
+            fontSize: 15,
+            fontWeight: 800,
+            ...(isEditMode ? { background: "#1d4ed8", borderColor: "#1d4ed8" } : {}),
+          }}
           onClick={upload}
           disabled={submitting}
         >
-          {submitting ? "등록 중..." : "TBM 실시 등록 및 서명 QR·카톡 공유"}
+          {submitting
+            ? "저장 중..."
+            : isEditMode
+            ? "💾 수정 내용 저장 및 공유 팝업 열기"
+            : "TBM 실시 등록 및 서명 QR·카톡 공유"}
         </button>
 
         {msg && (
@@ -1099,7 +1354,7 @@ function LeaderForm() {
         )}
       </div>
 
-      {/* ==================== 제출 후 QR 코드 · URL 복사 · 카톡 공유 팝업 ==================== */}
+      {/* ==================== 제출/수정 후 QR 코드 · URL 복사 · 카톡 공유 팝업 ==================== */}
       {shareModal && (
         <div
           onClick={() => setShareModal(null)}
@@ -1129,7 +1384,7 @@ function LeaderForm() {
             }}
           >
             <span className="pill ok" style={{ fontSize: 12, marginBottom: 6 }}>
-              TBM 등록 완료 · 작업자 서명 요청
+              {shareModal.isEdited ? "TBM 수정 완료 · 작업자 서명 공유" : "TBM 등록 완료 · 작업자 서명 요청"}
             </span>
             <h2 style={{ margin: "6px 0 4px", fontSize: 18 }}>
               {shareModal.companyName} · {shareModal.teamName}

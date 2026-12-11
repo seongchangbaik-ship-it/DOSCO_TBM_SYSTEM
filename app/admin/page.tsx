@@ -36,12 +36,12 @@ function extractDateTimePartsAdmin(iso?: string | null) {
       startHour: "08",
       startMinute: "00",
       endHour: "08",
-      endMinute: "30",
+      endMinute: "15",
     };
   }
   const startH = d.getHours();
   const startM = d.getMinutes();
-  const endTotal = Math.min(23 * 60 + 59, startH * 60 + startM + 30);
+  const endTotal = Math.min(23 * 60 + 59, startH * 60 + startM + 15);
   const endH = Math.floor(endTotal / 60);
   const endM = endTotal % 60;
 
@@ -76,12 +76,12 @@ export default function Admin() {
   const [spotLogs, setSpotLogs] = useState<any[]>([]);
   const [msg, setMsg] = useState("");
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
-type AdminTbmPrintEntry = {
+
+  type AdminTbmPrintEntry = {
     type: "regular" | "spot";
     data: any;
     photoUrl: string;
     photoUrls: string[];
-    eduPhotoUrls: string[];
   };
 
   const [detailModal, setDetailModal] = useState<AdminTbmPrintEntry | null>(null);
@@ -98,7 +98,7 @@ type AdminTbmPrintEntry = {
   const [editRegStartHour, setEditRegStartHour] = useState<string>("08");
   const [editRegStartMinute, setEditRegStartMinute] = useState<string>("00");
   const [editRegEndHour, setEditRegEndHour] = useState<string>("08");
-  const [editRegEndMinute, setEditRegEndMinute] = useState<string>("30");
+  const [editRegEndMinute, setEditRegEndMinute] = useState<string>("15");
   const [editRegLeader, setEditRegLeader] = useState<string>("");
   const [editRegHealth, setEditRegHealth] = useState<string>("이상없음");
   const [editRegHazard, setEditRegHazard] = useState<string>("");
@@ -115,7 +115,7 @@ type AdminTbmPrintEntry = {
   const [regularPage, setRegularPage] = useState<number>(1);
   const [spotPage, setSpotPage] = useState<number>(1);
 
-useEffect(() => {
+  useEffect(() => {
     setRegularPage(1);
     setSelectedRegularKeys([]);
   }, [selectedWeekId]);
@@ -132,25 +132,12 @@ useEffect(() => {
   const [loginMsg, setLoginMsg] = useState("");
   const [resetSending, setResetSending] = useState(false);
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [existingPhotos, setExistingPhotos] = useState<{ path: string; url: string }[]>([]);
-  const [removedPhotoPaths, setRemovedPhotoPaths] = useState<string[]>([]);
-  const [selectedPreviewUrls, setSelectedPreviewUrls] = useState<string[]>([]);
-
-const DEFAULT_SAFETY_POINT =
+  const DEFAULT_SAFETY_POINT =
     "설비 점검·정비 전 반드시 정지 및 전원 차단(LOTO)을 확인하고, 작업 전 주변 인원 안전을 살피세요.";
   const SAFETY_POINT_STORAGE_KEY = "dosco_main_safety_point";
 
   const [safetyPointInput, setSafetyPointInput] = useState(DEFAULT_SAFETY_POINT);
   const [safetyPointMsg, setSafetyPointMsg] = useState("");
-
-  const [title, setTitle] = useState("주간 TBM 안전교육");
-  const [topic, setTopic] = useState("");
-  const [content, setContent] = useState("");
-  const [label, setLabel] = useState("2026년 11월 3주차");
-  const [start, setStart] = useState(new Date().toISOString().slice(0, 10));
-  const [end, setEnd] = useState(new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 10));
 
   useEffect(() => {
     try {
@@ -163,10 +150,10 @@ const DEFAULT_SAFETY_POINT =
     }
   }, []);
 
-async function saveSafetyPoint() {
+  async function saveSafetyPoint() {
     const trimmed = safetyPointInput.trim();
     if (!trimmed) {
-      setSafetyPointMsg("전광판에 표시할 문구를 입력해 주세요.");
+      setSafetyPointMsg("전광판 및 강조 포인트에 표시할 문구를 입력해 주세요.");
       return;
     }
     try {
@@ -177,7 +164,9 @@ async function saveSafetyPoint() {
         await supabase.from("tbm_weeks").update({ topic: trimmed }).eq("id", weeks[0].id);
         load();
       }
-      setSafetyPointMsg("전광판 문구 및 모든 조장·작업자 TBM 화면의 금주 강조 포인트에 반영되었습니다.");
+      setSafetyPointMsg(
+        "전광판 문구 및 모든 조장·작업자 TBM 화면의 금주 현장 강조 포인트에 반영되었습니다."
+      );
     } catch {
       setSafetyPointMsg("문구 저장 중 오류가 발생했습니다.");
     }
@@ -190,42 +179,7 @@ async function saveSafetyPoint() {
       // ignore storage remove error
     }
     setSafetyPointInput(DEFAULT_SAFETY_POINT);
-    setSafetyPointMsg("기본 안전 문구(또는 최신 TBM 주제 자동 연동)로 초기화했습니다.");
-  }
-
-  function handlePhotoSelect(e: any) {
-    const files = Array.from(e.target.files || []) as File[];
-
-    if (existingPhotos.length + selectedFiles.length + files.length > 5) {
-      setMsg("사진은 최대 5장까지 첨부할 수 있습니다.");
-      e.target.value = "";
-      return;
-    }
-
-    const validFiles = files.filter((file) => {
-      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-        setMsg("JPG, PNG, WEBP 사진만 첨부할 수 있습니다.");
-        return false;
-      }
-      if (file.size > 5 * 1024 * 1024) {
-        setMsg("사진 한 장의 용량은 5MB 이하여야 합니다.");
-        return false;
-      }
-      return true;
-    });
-
-    setSelectedFiles((prev) => [...prev, ...validFiles]);
-    setSelectedPreviewUrls((prev) => [
-      ...prev,
-      ...validFiles.map((file) => URL.createObjectURL(file)),
-    ]);
-    e.target.value = "";
-  }
-
-  function removeSelectedPhoto(index: number) {
-    URL.revokeObjectURL(selectedPreviewUrls[index]);
-    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
-    setSelectedPreviewUrls((prev) => prev.filter((_, i) => i !== index));
+    setSafetyPointMsg("기본 안전 문구로 초기화했습니다.");
   }
 
   async function verifyAdmin() {
@@ -424,10 +378,9 @@ async function saveSafetyPoint() {
     load();
   }
 
-async function buildTbmPrintEntry(
+  async function buildTbmPrintEntry(
     type: "regular" | "spot",
-    data: any,
-    eduCache?: Map<string, string[]>
+    data: any
   ): Promise<AdminTbmPrintEntry> {
     const rawPaths: string[] =
       type === "regular"
@@ -459,26 +412,7 @@ async function buildTbmPrintEntry(
     }
     const url = photoUrls[0] || "";
 
-    let eduPhotoUrls: string[] = [];
-    if (type === "regular" && data.weekId) {
-      if (eduCache && eduCache.has(data.weekId)) {
-        eduPhotoUrls = eduCache.get(data.weekId) || [];
-      } else {
-        const targetWeek = weeks.find((w) => w.id === data.weekId);
-        const eduPaths = targetWeek?.photo_paths || [];
-        for (const eduPath of eduPaths) {
-          const { data: signedEdu, error: eduErr } = await supabase.storage
-            .from("tbm-education-photos")
-            .createSignedUrl(eduPath, 3600);
-          if (!eduErr && signedEdu?.signedUrl) {
-            eduPhotoUrls.push(signedEdu.signedUrl);
-          }
-        }
-        if (eduCache) eduCache.set(data.weekId, eduPhotoUrls);
-      }
-    }
-
-    return { type, data, photoUrl: url, photoUrls, eduPhotoUrls };
+    return { type, data, photoUrl: url, photoUrls };
   }
 
   async function openAdminTbmDetail(type: "regular" | "spot", data: any) {
@@ -493,9 +427,8 @@ async function buildTbmPrintEntry(
     }
     setLoadingBulkPrint(true);
     try {
-      const eduCache = new Map<string, string[]>();
       const entries = await Promise.all(
-        targetList.map((item) => buildTbmPrintEntry(type, item, eduCache))
+        targetList.map((item) => buildTbmPrintEntry(type, item))
       );
       setBulkDetailModal({ type, entries });
     } finally {
@@ -521,8 +454,8 @@ async function buildTbmPrintEntry(
   async function deleteRegularTeamRecord(item: any) {
     if (deletingKey) return;
     const confirmText =
-      `[${item.weekLabel} / ${item.companyName} - ${item.teamName}] 정기 안전교육 기록을 삭제하시겠습니까?\n` +
-      `조장 사진·일지 및 근로자 서명(${item.workers.length}명) 기록이 삭제됩니다.`;
+      `[${item.weekLabel} / ${item.companyName} - ${item.teamName}] 라인별 정기 TBM 기록을 삭제하시겠습니까?\n` +
+      `조장 일지·사진 및 작업자 서명(${item.workers.length}명) 기록이 삭제됩니다.`;
     if (!window.confirm(confirmText)) return;
 
     setDeletingKey(item.key);
@@ -539,7 +472,7 @@ async function buildTbmPrintEntry(
           .delete()
           .eq("id", item.leaderSubmission.id);
         if (subErr) {
-          throw new Error("조장 사진·일지 삭제 실패: " + subErr.message);
+          throw new Error("조장 일지·사진 삭제 실패: " + subErr.message);
         }
       }
 
@@ -551,14 +484,14 @@ async function buildTbmPrintEntry(
         .eq("team_id", item.teamId);
 
       if (ackErr) {
-        throw new Error("근로자 서명 삭제 실패: " + ackErr.message);
+        throw new Error("작업자 서명 삭제 실패: " + ackErr.message);
       }
 
       if (detailModal?.type === "regular" && detailModal.data?.key === item.key) {
         setDetailModal(null);
       }
 
-setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기록이 삭제되었습니다.`);
+      setMsg(`[${item.companyName} - ${item.teamName}] 라인별 정기 TBM 기록이 삭제되었습니다.`);
       await load();
     } catch (err: any) {
       setMsg("삭제 오류: " + (err?.message || "삭제 중 문제가 발생했습니다."));
@@ -585,7 +518,7 @@ setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기�
   async function saveEditRegularRecord() {
     if (!editRegularModal || savingRegularEdit) return;
     if (!editRegDate) {
-      alert("교육 일자를 선택해 주세요.");
+      alert("실시 일자를 선택해 주세요.");
       return;
     }
     const startTotal = Number(editRegStartHour) * 60 + Number(editRegStartMinute);
@@ -629,7 +562,7 @@ setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기�
             .in("id", completedIds);
 
           if (ackErr) {
-            throw new Error("근로자 교육 일시 수정 실패: " + ackErr.message);
+            throw new Error("작업자 서명 일시 수정 실패: " + ackErr.message);
           }
         }
       }
@@ -637,7 +570,7 @@ setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기�
       const targetLabel = `${editRegularModal.companyName} - ${editRegularModal.teamName}`;
       setEditRegularModal(null);
       setMsg(
-        `[${targetLabel}] 교육 일시(${editRegDate} ${editRegStartHour}:${editRegStartMinute}~${editRegEndHour}:${editRegEndMinute}) 및 내용이 수정되었습니다.`
+        `[${targetLabel}] TBM 일시(${editRegDate} ${editRegStartHour}:${editRegStartMinute}~${editRegEndHour}:${editRegEndMinute}) 및 내용이 수정되었습니다.`
       );
       await load();
     } catch (err: any) {
@@ -645,160 +578,6 @@ setMsg(`[${item.companyName} - ${item.teamName}] 정기 안전교육 조별 기�
     } finally {
       setSavingRegularEdit(false);
     }
-  }
-
-  async function publish() {
-    if (!title || !topic || !content) {
-      setMsg("제목, 주제, 교육내용을 입력해 주세요.");
-      return;
-    }
-
-    const uploadedPaths: string[] = [];
-
-    for (const file of selectedFiles) {
-      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const path = `education/${crypto.randomUUID()}-${safeName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("tbm-education-photos")
-        .upload(path, file, {
-          cacheControl: "3600",
-          upsert: false,
-        });
-
-      if (uploadError) {
-        setMsg("사진 업로드 실패: " + uploadError.message);
-        return;
-      }
-
-      uploadedPaths.push(path);
-    }
-
-    let oldPaths: string[] = [];
-
-    if (editingId) {
-      const { data, error: fetchError } = await supabase
-        .from("tbm_weeks")
-        .select("photo_paths")
-        .eq("id", editingId)
-        .single();
-
-      if (fetchError) {
-        setMsg("기존 사진 조회 실패: " + fetchError.message);
-        return;
-      }
-
-      oldPaths = (data.photo_paths || []).filter(
-        (path: string) => !removedPhotoPaths.includes(path)
-      );
-    }
-
-    const values = {
-      title,
-      topic,
-      content,
-      week_label: label,
-      starts_at: start,
-      ends_at: end,
-      photo_paths: [...oldPaths, ...uploadedPaths],
-    };
-
-    let error;
-
-    if (editingId) {
-      ({ error } = await supabase.from("tbm_weeks").update(values).eq("id", editingId));
-    } else {
-      ({ error } = await supabase
-        .from("tbm_weeks")
-        .insert({ ...values, is_published: true }));
-    }
-
-    if (error) {
-      setMsg("교육자료 저장 실패: " + error.message);
-      return;
-    }
-
-const now = new Date();
-    const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    setMsg(
-      editingId
-        ? "교육자료가 수정되었습니다."
-        : start > todayYmd
-        ? `교육자료가 예약 등록되었습니다. (${start}부터 근로자·조장 화면에 자동 공개됩니다.)`
-        : "TBM 교육자료가 게시되었습니다."
-    );
-
-    selectedPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
-    setSelectedFiles([]);
-    setSelectedPreviewUrls([]);
-    setExistingPhotos([]);
-    setRemovedPhotoPaths([]);
-
-    setEditingId(null);
-    setTitle("주간 TBM 안전교육");
-    setTopic("");
-    setContent("");
-    load();
-  }
-
-  async function startEdit(w: Week) {
-    setEditingId(w.id);
-    setTitle(w.title);
-    setTopic(w.topic);
-    setContent(w.content);
-    setLabel(w.week_label);
-    setStart(w.starts_at);
-    setEnd(w.ends_at);
-
-    setRemovedPhotoPaths([]);
-
-    selectedPreviewUrls.forEach((url) => URL.revokeObjectURL(url));
-    setSelectedFiles([]);
-    setSelectedPreviewUrls([]);
-
-    const paths = w.photo_paths || [];
-    const loadedPhotos: { path: string; url: string }[] = [];
-
-    for (const path of paths) {
-      const { data, error } = await supabase.storage
-        .from("tbm-education-photos")
-        .createSignedUrl(path, 3600);
-
-      if (!error && data?.signedUrl) {
-        loadedPhotos.push({
-          path,
-          url: data.signedUrl,
-        });
-      }
-    }
-
-    setExistingPhotos(loadedPhotos);
-    setMsg("수정할 내용을 변경한 뒤 저장해 주세요.");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setTitle("주간 TBM 안전교육");
-    setTopic("");
-    setContent("");
-    setMsg("수정을 취소했습니다.");
-  }
-
-  async function removeWeek(id: string) {
-    if (!window.confirm("정말 이 교육자료를 삭제하시겠습니까?")) return;
-
-    const { error } = await supabase.from("tbm_weeks").delete().eq("id", id);
-
-    if (error) {
-      setMsg("삭제 실패: " + error.message);
-      return;
-    }
-
-    if (editingId === id) cancelEdit();
-
-    setMsg("교육자료가 삭제되었습니다.");
-    load();
   }
 
   async function qr() {
@@ -814,14 +593,14 @@ const now = new Date();
       .order("name");
 
     if (!companiesData || !teamsData) {
-      alert("회사 또는 조 정보를 불러오지 못했습니다.");
+      alert("업체 또는 조 정보를 불러오지 못했습니다.");
       return;
     }
 
     const companyOrder = ["동아스틸", "다인스틸", "나로스틸", "세현스틸", "에스로지스"];
     companiesData.sort((a, b) => companyOrder.indexOf(a.name) - companyOrder.indexOf(b.name));
 
-const teamOrder: Record<string, string[]> = {
+    const teamOrder: Record<string, string[]> = {
       동아스틸: ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
       다인스틸: ["P5", "P9", "P10"],
       나로스틸: ["C1", "P1", "P7", "P8"],
@@ -882,13 +661,13 @@ const teamOrder: Record<string, string[]> = {
     const wb = new ExcelJS.Workbook();
     const dateStr = new Date().toISOString().slice(0, 10);
 
-    const ackSheet = wb.addWorksheet("개인별 서명 현황");
+    const ackSheet = wb.addWorksheet("작업자별 서명 현황");
     ackSheet.columns = [
-      { header: "교육 회차", key: "week", width: 16 },
-      { header: "소속 회사", key: "company", width: 16 },
+      { header: "실시 주차", key: "week", width: 16 },
+      { header: "업체명", key: "company", width: 16 },
       { header: "소속 조", key: "team", width: 14 },
-      { header: "이름", key: "name", width: 12 },
-      { header: "작업자 선택 안전수칙", key: "rules", width: 45 },
+      { header: "작업자 성명", key: "name", width: 14 },
+      { header: "체크한 공정 안전수칙", key: "rules", width: 45 },
       { header: "확인 일시", key: "date", width: 22 },
       { header: "작업자 서명", key: "sig", width: 22 },
     ];
@@ -904,7 +683,7 @@ const teamOrder: Record<string, string[]> = {
         team: a.teams?.name || "",
         name: a.worker_name || "",
         rules: rulesText,
-        date: new Date(a.acknowledged_at).toLocaleString("ko-KR"),
+        date: a.acknowledged_at ? new Date(a.acknowledged_at).toLocaleString("ko-KR") : "-",
         sig: "",
       });
       row.getCell(5).alignment = { wrapText: true, vertical: "middle" };
@@ -926,14 +705,14 @@ const teamOrder: Record<string, string[]> = {
       }
     }
 
-    const photoSheet = wb.addWorksheet("조별 TBM 일지");
+    const photoSheet = wb.addWorksheet("라인별 TBM 일지");
     photoSheet.columns = [
-      { header: "교육 회차", key: "week", width: 16 },
-      { header: "회사 / 조", key: "team", width: 22 },
-      { header: "조장 (제출자)", key: "leader", width: 15 },
-      { header: "제출 일시", key: "date", width: 22 },
+      { header: "실시 주차", key: "week", width: 16 },
+      { header: "업체명 / 조", key: "team", width: 22 },
+      { header: "조장 (실시자)", key: "leader", width: 15 },
+      { header: "실시 일시", key: "date", width: 22 },
       { header: "작업자 건강상태", key: "health", width: 18 },
-      { header: "금일 핵심 위험요인", key: "hazard", width: 35 },
+      { header: "금일 위험요인 및 안전대책", key: "hazard", width: 35 },
       { header: "현장 실시 사진", key: "image", width: 25 },
     ];
 
@@ -980,7 +759,7 @@ const teamOrder: Record<string, string[]> = {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `DOSCO_TBM_교육실적_${dateStr}.xlsx`;
+    link.download = `DOSCO_현장TBM_실적_${dateStr}.xlsx`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -1128,36 +907,297 @@ const teamOrder: Record<string, string[]> = {
     currentSpotPage * PAGE_SIZE
   );
 
+  function renderFieldTbmSheet(entry: AdminTbmPrintEntry) {
+    const workersList = entry.data.workers || [];
+    const rowCount = Math.max(4, Math.ceil(workersList.length / 2));
+
+    return (
+      <div>
+        {/* 상단 제목 + 우측 결재란 */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 10,
+            marginBottom: 8,
+            paddingBottom: 6,
+            borderBottom: "2px solid #1e293b",
+          }}
+        >
+          <div>
+            <h2
+              className="admin-sheet-title"
+              style={{
+                margin: 0,
+                fontSize: 19,
+                fontWeight: 900,
+                letterSpacing: 1,
+                color: "#0f172a",
+              }}
+            >
+              현 장 위 험 예 지 (T B M) 일 지
+            </h2>
+            <div style={{ fontSize: 11.5, color: "#475569", marginTop: 3 }}>
+              작업 전 유해·위험요인 파악 및 공정별 중점 안전수칙 준수 확인
+            </div>
+          </div>
+
+          <table
+            style={{
+              borderCollapse: "collapse",
+              fontSize: 10.5,
+              textAlign: "center",
+              flexShrink: 0,
+            }}
+          >
+            <tbody>
+              <tr style={{ background: "#f1f5f9" }}>
+                <th
+                  rowSpan={2}
+                  style={{ border: "1px solid #475569", padding: "3px 5px", width: 22 }}
+                >
+                  결
+                  <br />
+                  재
+                </th>
+                <th style={{ border: "1px solid #475569", padding: "3px 8px", width: 52 }}>
+                  담당
+                </th>
+                <th style={{ border: "1px solid #475569", padding: "3px 8px", width: 52 }}>
+                  검토
+                </th>
+                <th style={{ border: "1px solid #475569", padding: "3px 8px", width: 52 }}>
+                  확인
+                </th>
+              </tr>
+              <tr>
+                <td style={{ border: "1px solid #475569", height: 34 }} />
+                <td style={{ border: "1px solid #475569", height: 34 }} />
+                <td style={{ border: "1px solid #475569", height: 34 }} />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {/* 기본정보 및 위험예지 내용 표 */}
+        <table className="admin-sheet-table" style={{ marginBottom: 8 }}>
+          <tbody>
+            <tr>
+              <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                실시 주차
+              </th>
+              <td>{entry.data.weekLabel}</td>
+              <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                실시 일시
+              </th>
+              <td>
+                {formatAdminEduDateTime(
+                  entry.data.leaderSubmission?.submitted_at ||
+                    entry.data.workers?.[0]?.acknowledged_at
+                )}
+              </td>
+            </tr>
+            <tr>
+              <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                업체명
+              </th>
+              <td>
+                <b>{entry.data.companyName}</b>
+              </td>
+              <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                소속 조 (라인)
+              </th>
+              <td>
+                <b>{entry.data.teamName}</b>
+              </td>
+            </tr>
+            <tr>
+              <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                조장 (실시자)
+              </th>
+              <td>
+                {entry.data.leaderSubmission
+                  ? `${entry.data.leaderSubmission.leader_name} (등록완료)`
+                  : "미등록"}
+              </td>
+              <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                건강·보호구 상태
+              </th>
+              <td>{entry.data.leaderSubmission?.health_status || "-"}</td>
+            </tr>
+            {entry.data.topic && entry.data.topic !== "-" && (
+              <tr>
+                <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                  금주 강조 포인트
+                </th>
+                <td colSpan={3}>{entry.data.topic}</td>
+              </tr>
+            )}
+            <tr>
+              <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                금일 주요 작업 및
+                <br />
+                위험요인·안전대책
+              </th>
+              <td colSpan={3} style={{ whiteSpace: "pre-wrap", lineHeight: 1.55 }}>
+                {entry.data.leaderSubmission?.daily_hazard || "-"}
+              </td>
+            </tr>
+            <tr>
+              <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                작업자별 확인
+                <br />
+                공정 안전수칙
+              </th>
+              <td colSpan={3} style={{ lineHeight: 1.6 }}>
+                {workersList.length > 0 ? (
+                  workersList.map((w: any) => (
+                    <div key={w.id} style={{ marginBottom: 4 }}>
+                      <b>{w.worker_name}</b> :{" "}
+                      {Array.isArray(w.selected_rules) && w.selected_rules.length > 0
+                        ? w.selected_rules.join(" / ")
+                        : "공정 안전수칙 준수 확인"}
+                    </div>
+                  ))
+                ) : (
+                  <span className="muted">등록된 작업자 확인 내역이 없습니다.</span>
+                )}
+              </td>
+            </tr>
+            {(entry.photoUrls?.length > 0 || entry.photoUrl) && (
+              <tr>
+                <th className="admin-sheet-label" style={{ background: "#f1f5f9" }}>
+                  현장 TBM 실시 사진
+                  {entry.photoUrls?.length > 1 ? ` (${entry.photoUrls.length}장)` : ""}
+                </th>
+                <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: 8,
+                      justifyContent: "center",
+                    }}
+                  >
+                    {(entry.photoUrls?.length > 0 ? entry.photoUrls : [entry.photoUrl]).map(
+                      (pUrl, idx) => (
+                        <img
+                          key={idx}
+                          src={pUrl}
+                          alt={`현장 TBM 사진 ${idx + 1}`}
+                          style={{
+                            maxHeight: 210,
+                            maxWidth: (entry.photoUrls?.length || 1) > 1 ? "48%" : "100%",
+                            objectFit: "contain",
+                            border: "1px solid #cbd5e1",
+                          }}
+                        />
+                      )
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+
+        <div style={{ fontSize: 11.5, textAlign: "center", color: "#334155", margin: "6px 0" }}>
+          위와 같이 작업 전 유해·위험요인 파악 및 공정별 중점 안전수칙 교육을 실시하고 준수할 것을 서약합니다.
+        </div>
+
+        {/* 2단 고정 격자 작업자 서명부 */}
+        <table className="admin-sign-grid">
+          <thead>
+            <tr style={{ background: "#f1f5f9" }}>
+              <th style={{ width: 34 }}>번호</th>
+              <th>작업자 성명</th>
+              <th>본인 서명</th>
+              <th style={{ width: 34 }}>번호</th>
+              <th>작업자 성명</th>
+              <th>본인 서명</th>
+            </tr>
+          </thead>
+          <tbody>
+            {Array.from({ length: rowCount }, (_, rIdx) => {
+              const leftW = workersList[rIdx];
+              const rightW = workersList[rIdx + rowCount];
+              return (
+                <tr key={rIdx}>
+                  <td>{rIdx + 1}</td>
+                  <td style={{ fontWeight: leftW ? 700 : 400 }}>{leftW?.worker_name || ""}</td>
+                  <td style={{ height: 32 }}>
+                    {leftW?.signature_data ? (
+                      <img
+                        src={leftW.signature_data}
+                        alt="서명"
+                        style={{ maxHeight: 26, maxWidth: "100%", objectFit: "contain" }}
+                      />
+                    ) : leftW ? (
+                      "서명완료"
+                    ) : (
+                      ""
+                    )}
+                  </td>
+                  <td>{rIdx + 1 + rowCount}</td>
+                  <td style={{ fontWeight: rightW ? 700 : 400 }}>{rightW?.worker_name || ""}</td>
+                  <td style={{ height: 32 }}>
+                    {rightW?.signature_data ? (
+                      <img
+                        src={rightW.signature_data}
+                        alt="서명"
+                        style={{ maxHeight: 26, maxWidth: "100%", objectFit: "contain" }}
+                      />
+                    ) : rightW ? (
+                      "서명완료"
+                    ) : (
+                      ""
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
   return (
     <>
       <style>{`
-        .admin-print-card { box-sizing: border-box; max-width: 800px; width: 100%; overflow-x: hidden; }
-        .admin-sheet-table { width: 100%; max-width: 100%; min-width: 0; border-collapse: collapse; border: 2px solid #000; font-size: 12px; table-layout: fixed; box-sizing: border-box; }
-        .admin-sheet-table th, .admin-sheet-table td { border: 1px solid #000; padding: 6px; overflow-wrap: anywhere; word-break: break-word; min-width: 0; box-sizing: border-box; }
-        .admin-sheet-label { background: #f9fafb; width: 110px; }
+        .admin-print-card { box-sizing: border-box; max-width: 820px; width: 100%; overflow-x: hidden; }
+        .admin-sheet-table { width: 100%; max-width: 100%; min-width: 0; border-collapse: collapse; border: 1.5px solid #334155; font-size: 12px; table-layout: fixed; box-sizing: border-box; }
+        .admin-sheet-table th, .admin-sheet-table td { border: 1px solid #475569; padding: 6px 8px; overflow-wrap: anywhere; word-break: break-word; min-width: 0; box-sizing: border-box; }
+        .admin-sheet-label { background: #f1f5f9; width: 115px; }
         .admin-print-sig-card { border: 1px solid #999; padding: 4px; text-align: center; width: 95px; max-width: 100%; box-sizing: border-box; }
+        .admin-sign-grid { width: 100%; border-collapse: collapse; font-size: 11.5px; text-align: center; table-layout: fixed; }
+        .admin-sign-grid th, .admin-sign-grid td { border: 1px solid #475569; padding: 4px; }
         @media (max-width: 640px) {
           .admin-print-wrapper { padding: 6px !important; }
           .admin-print-card { padding: 8px !important; border-radius: 10px !important; width: 100% !important; }
           .admin-sheet-table { font-size: 9px; line-height: 1.3; }
-          .admin-sheet-table th, .admin-sheet-table td { padding: 3px; }
-          .admin-sheet-title { font-size: 12px !important; padding: 6px 4px !important; }
-          .admin-sheet-label { width: 48px !important; font-size: 8.5px !important; }
+          .admin-sheet-table th, .admin-sheet-table td { padding: 3px 4px; }
+          .admin-sheet-title { font-size: 13px !important; padding: 6px 4px !important; }
+          .admin-sheet-label { width: 54px !important; font-size: 8.5px !important; }
           .admin-print-card img { max-width: 100% !important; height: auto !important; max-height: 140px !important; object-fit: contain; display: block; margin: 0 auto; }
           .admin-print-sig-card { width: calc((100% - 12px) / 3) !important; min-width: 0; padding: 2px; }
           .admin-print-sig-card img { height: 30px !important; }
           .admin-print-sig-card div { font-size: 9px !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+          .admin-sign-grid { font-size: 8.5px !important; }
+          .admin-sign-grid td { height: 24px !important; padding: 2px !important; }
+          .admin-sign-grid img { max-height: 18px !important; }
         }
-@page { size: A4 portrait; margin: 0; }
+        @page { size: A4 portrait; margin: 10mm; }
         @media print {
-          html, body { height: auto !important; overflow: visible !important; background: #fff !important; margin: 0 !important; padding: 0 !important; }
+          html, body { height: auto !important; overflow: visible !important; background: #fff !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           .no-print { display: none !important; }
           .admin-print-wrapper { position: static !important; inset: auto !important; overflow: visible !important; background: none !important; padding: 0 !important; display: block !important; height: auto !important; }
-          .admin-print-card { box-shadow: none !important; border: none !important; max-width: 100% !important; width: 100% !important; margin: 0 !important; padding: 10mm !important; overflow: visible !important; }
-          .admin-sheet-table { font-size: 12px !important; table-layout: auto !important; }
-          .admin-sheet-table th, .admin-sheet-table td { padding: 6px !important; }
-          .admin-sheet-title { font-size: 18px !important; padding: 10px !important; }
-          .admin-sheet-label { width: 110px !important; font-size: 12px !important; }
+          .admin-print-card { box-shadow: none !important; border: none !important; max-width: 100% !important; width: 100% !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; }
+          .admin-sheet-table { font-size: 12px !important; }
+          .admin-sheet-table th, .admin-sheet-table td { padding: 6px 8px !important; }
+          .admin-sheet-title { font-size: 18px !important; }
+          .admin-sheet-label { width: 115px !important; font-size: 12px !important; }
           .admin-print-sig-card { width: 95px !important; padding: 4px !important; }
           .page-break { break-before: page !important; page-break-before: always !important; margin-top: 0 !important; padding-top: 0 !important; border-top: none !important; }
         }
@@ -1170,9 +1210,8 @@ const teamOrder: Record<string, string[]> = {
         </div>
         <nav className="nav">
           <Link href="/tbm-main">← TBM 메뉴</Link>
-          <Link href="/">홈</Link>
-          <Link href="/tbm">근로자 화면</Link>
-          <Link href="/leader">조장 화면</Link>
+          <Link href="/">전체 홈</Link>
+          <Link href="/tbm/regular">라인별 정기 TBM</Link>
           <Link href="/tbm/status">실시 현황</Link>
           <button className="btn secondary" onClick={logout}>
             로그아웃
@@ -1184,55 +1223,72 @@ const teamOrder: Record<string, string[]> = {
         <div className="pagehead">
           <div>
             <h1>관리자 대시보드</h1>
-            <div className="muted">교육자료 게시 및 교육 실시 현황 관리</div>
+            <div className="muted">공정별 중점 안전수칙 관리 및 현장 위험예지(TBM) 실시 현황 관리</div>
           </div>
           <div className="row">
             <button className="btn secondary" onClick={qr}>
               라인별 맞춤 QR 엑셀 다운로드
             </button>
             <button className="btn" onClick={excel}>
-              교육실적 엑셀 다운로드 (서명/일지)
+              TBM 실적 엑셀 다운로드 (서명/일지)
             </button>
           </div>
         </div>
 
+        {msg && (
+          <div
+            style={{
+              background: "#f0fdf4",
+              border: "1px solid #86efac",
+              color: "#15803d",
+              padding: "10px 14px",
+              borderRadius: 10,
+              fontSize: 13.5,
+              fontWeight: 700,
+              marginBottom: 14,
+            }}
+          >
+            {msg}
+          </div>
+        )}
+
         <div className="grid section">
           <div className="card">
-            <div className="muted">게시된 교육 회차</div>
+            <div className="muted">누적 TBM 주차</div>
             <div className="metric">{weeks.length}</div>
           </div>
           <div className="card">
-            <div className="muted">개인 확인 기록</div>
+            <div className="muted">작업자 서명 기록</div>
             <div className="metric green">{acks.length}</div>
           </div>
           <div className="card">
-            <div className="muted">조별 사진 제출</div>
+            <div className="muted">조장 TBM 등록</div>
             <div className="metric">{photos.length}</div>
           </div>
-<div className="card">
-            <div className="muted">최근 회차 확인 인원</div>
+          <div className="card">
+            <div className="muted">최근 주차 서명 인원</div>
             <div className="metric">{count}</div>
           </div>
         </div>
 
-        {/* 메인 화면 안전 POINT 전광판 문구 관리 */}
+        {/* 메인 화면 안전 POINT 및 금주 현장 강조 포인트 관리 */}
         <div className="section card">
           <div className="row between" style={{ marginBottom: 8 }}>
             <div>
-              <h2 style={{ margin: 0 }}>📢 메인 화면 ‘안전 POINT’ 전광판 문구</h2>
-<div className="muted" style={{ fontSize: 13 }}>
-                여기에 입력한 문구가 메인 홈(/) 상단 ‘안전 POINT’ 영역에 표시됩니다. (현재 브라우저 저장소 기준)
+              <h2 style={{ margin: 0 }}>📢 메인 화면 ‘안전 POINT’ 및 금주 현장 강조 포인트</h2>
+              <div className="muted" style={{ fontSize: 13 }}>
+                저장 시 메인 홈(/) 상단 전광판과 모든 조장·작업자 TBM 화면 상단 ‘금주 현장 강조 포인트’에 동시에 반영됩니다.
               </div>
             </div>
           </div>
 
           <div className="field" style={{ marginBottom: 10 }}>
-            <label>전광판 표시 문구 (1줄 권장)</label>
+            <label>강조 포인트 문구 (1줄 권장)</label>
             <input
               className="input"
               value={safetyPointInput}
               onChange={(e) => setSafetyPointInput(e.target.value)}
-              placeholder="예: [11월 4주차] 끼임·협착 사고 예방 — 설비 정지 및 LOTO 확인 후 작업하세요."
+              placeholder="예: 설비 점검·정비 전 반드시 정지 및 전원 차단(LOTO) 후 작업하세요."
               onKeyDown={(e) => {
                 if (e.key === "Enter") saveSafetyPoint();
               }}
@@ -1241,7 +1297,7 @@ const teamOrder: Record<string, string[]> = {
 
           <div className="row" style={{ gap: 8 }}>
             <button type="button" className="btn" onClick={saveSafetyPoint}>
-              전광판 문구 저장
+              강조 포인트 저장
             </button>
             <button type="button" className="btn secondary" onClick={resetSafetyPoint}>
               기본값으로 초기화
@@ -1255,11 +1311,20 @@ const teamOrder: Record<string, string[]> = {
           )}
         </div>
 
-
-{/* 1. 정기 안전교육 조별 통합 현황 */}
+        {/* 1. 라인별 정기 TBM 조별 통합 현황 */}
         <div className="section card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-            <h2 style={{ margin: 0 }}>📘 정기 안전교육 조별 통합 현황 (조장 사진·일지 + 근로자 서명)</h2>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <h2 style={{ margin: 0 }}>
+              📋 라인별 정기 TBM 조별 통합 현황 (조장 일지·사진 + 작업자 서명)
+            </h2>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button
                 type="button"
@@ -1272,7 +1337,9 @@ const teamOrder: Record<string, string[]> = {
                   )
                 }
               >
-                {loadingBulkPrint ? "준비 중..." : `선택 일괄 출력 (${selectedRegularKeys.length}건)`}
+                {loadingBulkPrint
+                  ? "준비 중..."
+                  : `선택 일괄 출력 (${selectedRegularKeys.length}건)`}
               </button>
               <button
                 type="button"
@@ -1305,10 +1372,10 @@ const teamOrder: Record<string, string[]> = {
                 cursor: "pointer",
               }}
             >
-              <option value="all">전체 (모든 정기 안전교육)</option>
+              <option value="all">전체 (모든 주차 라인별 정기 TBM)</option>
               {weeks.map((w) => (
                 <option key={w.id} value={w.id}>
-                  {w.week_label} · {w.topic}
+                  {w.week_label}
                 </option>
               ))}
             </select>
@@ -1333,11 +1400,11 @@ const teamOrder: Record<string, string[]> = {
                       title="전체 선택"
                     />
                   </th>
-                  <th>교육 회차</th>
-                  <th>소속 회사</th>
+                  <th>실시 주차 · 일시</th>
+                  <th>업체명</th>
                   <th>소속 조</th>
-                  <th>조장 사진·일지</th>
-                  <th>근로자 서명 인원</th>
+                  <th>조장 일지·사진</th>
+                  <th>작업자 서명 인원</th>
                   <th>상세 / 일지출력</th>
                 </tr>
               </thead>
@@ -1375,10 +1442,10 @@ const teamOrder: Record<string, string[]> = {
                       <td>
                         {m.leaderSubmission ? (
                           <span className="pill ok">
-                            제출완료 ({m.leaderSubmission.leader_name})
+                            등록완료 ({m.leaderSubmission.leader_name})
                           </span>
                         ) : (
-                          <span className="pill wait">조장 미제출</span>
+                          <span className="pill wait">조장 미등록</span>
                         )}
                       </td>
                       <td>
@@ -1428,7 +1495,7 @@ const teamOrder: Record<string, string[]> = {
                 {!mergedRegular.length && (
                   <tr>
                     <td colSpan={7} className="empty">
-                      정기 안전교육 기록이 없습니다.
+                      라인별 정기 TBM 기록이 없습니다.
                     </td>
                   </tr>
                 )}
@@ -1496,9 +1563,18 @@ const teamOrder: Record<string, string[]> = {
           )}
         </div>
 
-{/* 2. 수시 작업 TBM 현황 */}
+        {/* 2. 수시 작업 TBM 현황 */}
         <div className="section card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+              marginBottom: 12,
+            }}
+          >
             <h2 style={{ margin: 0 }}>🛠️ 수시 작업 TBM 실시 현황 (R/C · 정비 · 돌발작업)</h2>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button
@@ -1512,7 +1588,9 @@ const teamOrder: Record<string, string[]> = {
                   )
                 }
               >
-                {loadingBulkPrint ? "준비 중..." : `선택 일괄 출력 (${selectedSpotIds.length}건)`}
+                {loadingBulkPrint
+                  ? "준비 중..."
+                  : `선택 일괄 출력 (${selectedSpotIds.length}건)`}
               </button>
               <button
                 type="button"
@@ -1541,7 +1619,7 @@ const teamOrder: Record<string, string[]> = {
                   </th>
                   <th>작업일자</th>
                   <th>작업구분</th>
-                  <th>소속 / 조</th>
+                  <th>업체명 / 조</th>
                   <th>작업명</th>
                   <th>책임자</th>
                   <th>서명인원</th>
@@ -1674,12 +1752,12 @@ const teamOrder: Record<string, string[]> = {
           )}
         </div>
 
-        {/* 3. 공정별 안전수칙 풀 관리 (최하단 배치) */}
+        {/* 3. 공정별 안전수칙 풀 관리 */}
         <div className="section card">
           <div style={{ marginBottom: 10 }}>
             <h2 style={{ margin: 0 }}>⚙️ 공정별 중점 안전수칙 관리</h2>
             <div className="muted" style={{ fontSize: 13 }}>
-              근로자가 TBM 서명 시 자기 공정 목록에서 직접 2개 이상 선택합니다. (개수 제한 없이 추가 가능)
+              작업자가 TBM 서명 시 자기 공정 목록에서 직접 2개 이상 선택합니다. (개수 제한 없이 추가 가능)
             </div>
           </div>
 
@@ -1818,7 +1896,7 @@ const teamOrder: Record<string, string[]> = {
         </div>
       </main>
 
-{/* 정기 안전교육 일시 및 내역 수정 모달 */}
+      {/* 라인별 정기 TBM 일시 및 내역 수정 모달 */}
       {editRegularModal && (
         <div
           className="no-print"
@@ -1856,7 +1934,7 @@ const teamOrder: Record<string, string[]> = {
               }}
             >
               <div>
-                <h3 style={{ margin: 0, fontSize: 16.5 }}>정기 안전교육 일시·내역 수정</h3>
+                <h3 style={{ margin: 0, fontSize: 16.5 }}>라인별 정기 TBM 일시·내역 수정</h3>
                 <div className="muted" style={{ fontSize: 12.5 }}>
                   {editRegularModal.weekLabel} · {editRegularModal.companyName} (
                   {editRegularModal.teamName})
@@ -1873,7 +1951,7 @@ const teamOrder: Record<string, string[]> = {
             </div>
 
             <div className="field" style={{ marginTop: 0 }}>
-              <label>교육 일시 (연·월·일 / 시작 시·분 ~ 종료 시·분)</label>
+              <label>실시 일시 (연·월·일 / 시작 시·분 ~ 종료 시·분)</label>
               <input
                 type="date"
                 className="input"
@@ -1932,14 +2010,14 @@ const teamOrder: Record<string, string[]> = {
                 </select>
               </div>
               <div className="muted" style={{ fontSize: 12, marginTop: 5 }}>
-                저장 시 조장 제출 일시와 참여 근로자({editRegularModal.workers?.length || 0}명)의 확인 일시가 함께 변경됩니다.
+                저장 시 조장 등록 일시와 참여 작업자({editRegularModal.workers?.length || 0}명)의 서명 일시가 함께 변경됩니다.
               </div>
             </div>
 
             {editRegularModal.leaderSubmission && (
               <>
                 <div className="field">
-                  <label>제출자(조장) 이름</label>
+                  <label>조장 (실시자) 성명</label>
                   <input
                     className="input"
                     value={editRegLeader}
@@ -1964,9 +2042,9 @@ const teamOrder: Record<string, string[]> = {
                   </select>
                 </div>
                 <div className="field">
-                  <label>금주 중점 위험요인 및 안전대책</label>
-                  <input
-                    className="input"
+                  <label>금일 주요 작업 및 위험요인·안전대책</label>
+                  <textarea
+                    rows={3}
                     value={editRegHazard}
                     onChange={(e) => setEditRegHazard(e.target.value)}
                   />
@@ -2011,7 +2089,7 @@ const teamOrder: Record<string, string[]> = {
         >
           <div
             className="card admin-print-card"
-            style={{ maxWidth: 800, margin: "0 auto", background: "#fff" }}
+            style={{ maxWidth: 820, margin: "0 auto", background: "#fff" }}
           >
             <div
               className="no-print"
@@ -2051,7 +2129,7 @@ const teamOrder: Record<string, string[]> = {
                   <tr>
                     <th className="admin-sheet-label">작업일자</th>
                     <td>{detailModal.data.work_date}</td>
-                    <th className="admin-sheet-label">소속 / 조</th>
+                    <th className="admin-sheet-label">업체명 / 조</th>
                     <td>
                       {detailModal.data.companies?.name} / {detailModal.data.teams?.name}
                     </td>
@@ -2090,7 +2168,7 @@ const teamOrder: Record<string, string[]> = {
                       {detailModal.data.safety_measures || "-"}
                     </td>
                   </tr>
-{(detailModal.photoUrls?.length > 0 || detailModal.photoUrl) && (
+                  {(detailModal.photoUrls?.length > 0 || detailModal.photoUrl) && (
                     <tr>
                       <th className="admin-sheet-label">
                         현장 실시 사진
@@ -2153,181 +2231,7 @@ const teamOrder: Record<string, string[]> = {
                 </tbody>
               </table>
             ) : (
-              <table className="admin-sheet-table">
-                <tbody>
-                  <tr>
-                    <th
-                      colSpan={4}
-                      className="admin-sheet-title"
-                      style={{
-                        padding: 10,
-                        fontSize: 18,
-                        background: "#f3f4f6",
-                      }}
-                    >
-                      정 기 안 전 교 육 및 T B M 일 지
-                    </th>
-                  </tr>
-<tr>
-                    <th className="admin-sheet-label">교육 회차</th>
-                    <td>{detailModal.data.weekLabel}</td>
-                    <th className="admin-sheet-label">소속 / 조</th>
-                    <td>
-                      {detailModal.data.companyName} / {detailModal.data.teamName}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th className="admin-sheet-label">교육 일시</th>
-                    <td colSpan={3}>
-                      {formatAdminEduDateTime(
-                        detailModal.data.leaderSubmission?.submitted_at ||
-                          detailModal.data.workers?.[0]?.acknowledged_at
-                      )}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th className="admin-sheet-label">교육 주제</th>
-                    <td colSpan={3}>{detailModal.data.topic}</td>
-                  </tr>
-                  <tr>
-                    <th className="admin-sheet-label">교육 내용</th>
-                    <td
-                      colSpan={3}
-                      style={{
-                        whiteSpace: "pre-wrap",
-                        lineHeight: 1.55,
-                      }}
-                    >
-                      {detailModal.data.content || "-"}
-                    </td>
-                  </tr>
-                  {detailModal.eduPhotoUrls && detailModal.eduPhotoUrls.length > 0 && (
-                    <tr>
-                      <th className="admin-sheet-label">교육자료 사진</th>
-                      <td colSpan={3} style={{ padding: 8 }}>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-                          {detailModal.eduPhotoUrls.map((eduUrl, idx) => (
-                            <img
-                              key={idx}
-                              src={eduUrl}
-                              alt={`교육자료 사진 ${idx + 1}`}
-                              style={{ maxHeight: 180, maxWidth: "48%", objectFit: "contain", border: "1px solid #ccc" }}
-                            />
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                  <tr>
-                    <th className="admin-sheet-label">조장 확인</th>
-                    <td>
-                      {detailModal.data.leaderSubmission
-                        ? `${detailModal.data.leaderSubmission.leader_name} (제출완료)`
-                        : "미제출"}
-                    </td>
-                    <th className="admin-sheet-label">건강·보호구</th>
-                    <td>{detailModal.data.leaderSubmission?.health_status || "-"}</td>
-                  </tr>
-                  <tr>
-                    <th className="admin-sheet-label">금주 핵심 위험</th>
-                    <td colSpan={3}>{detailModal.data.leaderSubmission?.daily_hazard || "-"}</td>
-                  </tr>
-                  <tr>
-                    <th className="admin-sheet-label">
-                      개인별 선택
-                      <br />
-                      안전수칙
-                    </th>
-                    <td colSpan={3} style={{ lineHeight: 1.6 }}>
-                      {detailModal.data.workers.length > 0 ? (
-                        detailModal.data.workers.map((w: any) => (
-                          <div key={w.id} style={{ marginBottom: 4 }}>
-                            <b>{w.worker_name}</b> -{" "}
-                            {Array.isArray(w.selected_rules) && w.selected_rules.length > 0
-                              ? w.selected_rules.join(" / ")
-                              : "선택 항목 없음"}
-                          </div>
-                        ))
-                      ) : (
-                        <span className="muted">등록된 개인별 확인 내역이 없습니다.</span>
-                      )}
-                    </td>
-                  </tr>
-{(detailModal.photoUrls?.length > 0 || detailModal.photoUrl) && (
-                    <tr>
-                      <th className="admin-sheet-label">
-                        TBM 실시 사진
-                        {detailModal.photoUrls?.length > 1
-                          ? ` (${detailModal.photoUrls.length}장)`
-                          : ""}
-                      </th>
-                      <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
-                        <div
-                          style={{
-                            display: "flex",
-                            flexWrap: "wrap",
-                            gap: 8,
-                            justifyContent: "center",
-                          }}
-                        >
-                          {(detailModal.photoUrls?.length > 0
-                            ? detailModal.photoUrls
-                            : [detailModal.photoUrl]
-                          ).map((pUrl, idx) => (
-                            <img
-                              key={idx}
-                              src={pUrl}
-                              alt={`조별 사진 ${idx + 1}`}
-                              style={{
-                                maxHeight: 220,
-                                maxWidth:
-                                  (detailModal.photoUrls?.length || 1) > 1 ? "48%" : "100%",
-                                objectFit: "contain",
-                                border: "1px solid #ccc",
-                              }}
-                            />
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                  <tr>
-                    <th className="admin-sheet-label">
-                      근로자 서명
-                      <br />({detailModal.data.workers.length}명)
-                    </th>
-                    <td colSpan={3} style={{ padding: 8 }}>
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                        {detailModal.data.workers.map((w: any) => (
-                          <div key={w.id} className="admin-print-sig-card">
-                            {w.signature_data ? (
-                              <img
-                                src={w.signature_data}
-                                alt="서명"
-                                style={{ width: "100%", height: 40, objectFit: "contain" }}
-                              />
-                            ) : (
-                              <div
-                                style={{
-                                  height: 40,
-                                  lineHeight: "40px",
-                                  fontSize: 11,
-                                  color: "#666",
-                                }}
-                              >
-                                서명완료
-                              </div>
-                            )}
-<div style={{ fontSize: 11.5, fontWeight: "bold" }}>
-                              {w.worker_name}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              renderFieldTbmSheet(detailModal)
             )}
           </div>
         </div>
@@ -2348,7 +2252,7 @@ const teamOrder: Record<string, string[]> = {
         >
           <div
             className="card admin-print-card"
-            style={{ maxWidth: 800, margin: "0 auto", background: "#fff" }}
+            style={{ maxWidth: 820, margin: "0 auto", background: "#fff" }}
           >
             <div
               className="no-print"
@@ -2401,7 +2305,7 @@ const teamOrder: Record<string, string[]> = {
                       <tr>
                         <th className="admin-sheet-label">작업일자</th>
                         <td>{entry.data.work_date}</td>
-                        <th className="admin-sheet-label">소속 / 조</th>
+                        <th className="admin-sheet-label">업체명 / 조</th>
                         <td>
                           {entry.data.companies?.name} / {entry.data.teams?.name}
                         </td>
@@ -2435,7 +2339,14 @@ const teamOrder: Record<string, string[]> = {
                             {entry.photoUrls?.length > 1 ? ` (${entry.photoUrls.length}장)` : ""}
                           </th>
                           <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+                            <div
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: 8,
+                                justifyContent: "center",
+                              }}
+                            >
                               {(entry.photoUrls?.length > 0 ? entry.photoUrls : [entry.photoUrl]).map(
                                 (pUrl, idx) => (
                                   <img
@@ -2480,165 +2391,7 @@ const teamOrder: Record<string, string[]> = {
                     </tbody>
                   </table>
                 ) : (
-                  <table className="admin-sheet-table">
-                    <tbody>
-                      <tr>
-                        <th
-                          colSpan={4}
-                          className="admin-sheet-title"
-                          style={{ padding: 10, fontSize: 18, background: "#f3f4f6" }}
-                        >
-                          정 기 안 전 교 육 및 T B M 일 지
-                        </th>
-                      </tr>
-                      <tr>
-                        <th className="admin-sheet-label">교육 회차</th>
-                        <td>{entry.data.weekLabel}</td>
-                        <th className="admin-sheet-label">소속 / 조</th>
-                        <td>
-                          {entry.data.companyName} / {entry.data.teamName}
-                        </td>
-                      </tr>
-                      <tr>
-                        <th className="admin-sheet-label">교육 일시</th>
-                        <td colSpan={3}>
-                          {formatAdminEduDateTime(
-                            entry.data.leaderSubmission?.submitted_at ||
-                              entry.data.workers?.[0]?.acknowledged_at
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <th className="admin-sheet-label">교육 주제</th>
-                        <td colSpan={3}>{entry.data.topic}</td>
-                      </tr>
-                      <tr>
-                        <th className="admin-sheet-label">교육 내용</th>
-                        <td colSpan={3} style={{ whiteSpace: "pre-wrap", lineHeight: 1.55 }}>
-                          {entry.data.content || "-"}
-                        </td>
-                      </tr>
-                      {entry.eduPhotoUrls && entry.eduPhotoUrls.length > 0 && (
-                        <tr>
-                          <th className="admin-sheet-label">교육자료 사진</th>
-                          <td colSpan={3} style={{ padding: 8 }}>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-                              {entry.eduPhotoUrls.map((eduUrl, idx) => (
-                                <img
-                                  key={idx}
-                                  src={eduUrl}
-                                  alt={`교육자료 사진 ${idx + 1}`}
-                                  style={{
-                                    maxHeight: 180,
-                                    maxWidth: "48%",
-                                    objectFit: "contain",
-                                    border: "1px solid #ccc",
-                                  }}
-                                />
-                              ))}
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                      <tr>
-                        <th className="admin-sheet-label">조장 확인</th>
-                        <td>
-                          {entry.data.leaderSubmission
-                            ? `${entry.data.leaderSubmission.leader_name} (제출완료)`
-                            : "미제출"}
-                        </td>
-                        <th className="admin-sheet-label">건강·보호구</th>
-                        <td>{entry.data.leaderSubmission?.health_status || "-"}</td>
-                      </tr>
-                      <tr>
-                        <th className="admin-sheet-label">금주 핵심 위험</th>
-                        <td colSpan={3}>{entry.data.leaderSubmission?.daily_hazard || "-"}</td>
-                      </tr>
-                      <tr>
-                        <th className="admin-sheet-label">
-                          개인별 선택
-                          <br />
-                          안전수칙
-                        </th>
-                        <td colSpan={3} style={{ lineHeight: 1.6 }}>
-                          {entry.data.workers.length > 0 ? (
-                            entry.data.workers.map((w: any) => (
-                              <div key={w.id} style={{ marginBottom: 4 }}>
-                                <b>{w.worker_name}</b> -{" "}
-                                {Array.isArray(w.selected_rules) && w.selected_rules.length > 0
-                                  ? w.selected_rules.join(" / ")
-                                  : "선택 항목 없음"}
-                              </div>
-                            ))
-                          ) : (
-                            <span className="muted">등록된 개인별 확인 내역이 없습니다.</span>
-                          )}
-                        </td>
-                      </tr>
-                      {(entry.photoUrls?.length > 0 || entry.photoUrl) && (
-                        <tr>
-                          <th className="admin-sheet-label">
-                            TBM 실시 사진
-                            {entry.photoUrls?.length > 1 ? ` (${entry.photoUrls.length}장)` : ""}
-                          </th>
-                          <td colSpan={3} style={{ padding: 8, textAlign: "center" }}>
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-                              {(entry.photoUrls?.length > 0 ? entry.photoUrls : [entry.photoUrl]).map(
-                                (pUrl, idx) => (
-                                  <img
-                                    key={idx}
-                                    src={pUrl}
-                                    alt={`조별 사진 ${idx + 1}`}
-                                    style={{
-                                      maxHeight: 220,
-                                      maxWidth: (entry.photoUrls?.length || 1) > 1 ? "48%" : "100%",
-                                      objectFit: "contain",
-                                      border: "1px solid #ccc",
-                                    }}
-                                  />
-                                )
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                      <tr>
-                        <th className="admin-sheet-label">
-                          근로자 서명
-                          <br />({entry.data.workers.length}명)
-                        </th>
-                        <td colSpan={3} style={{ padding: 8 }}>
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                            {entry.data.workers.map((w: any) => (
-                              <div key={w.id} className="admin-print-sig-card">
-                                {w.signature_data ? (
-                                  <img
-                                    src={w.signature_data}
-                                    alt="서명"
-                                    style={{ width: "100%", height: 40, objectFit: "contain" }}
-                                  />
-                                ) : (
-                                  <div
-                                    style={{
-                                      height: 40,
-                                      lineHeight: "40px",
-                                      fontSize: 11,
-                                      color: "#666",
-                                    }}
-                                  >
-                                    서명완료
-                                  </div>
-                                )}
-                                <div style={{ fontSize: 11.5, fontWeight: "bold" }}>
-                                  {w.worker_name}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
+                  renderFieldTbmSheet(entry)
                 )}
               </div>
             ))}
