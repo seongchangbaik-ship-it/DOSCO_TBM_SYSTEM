@@ -4065,11 +4065,84 @@ onClick={() => {
                 alignItems: "start",
               }}
             >
-              {/* 좌측 입력 패널 */}
+{/* 좌측 입력 패널 */}
               <div className="no-print" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-<div className="card" style={{ margin: 0 }}>
+                {activeEduType === "월별" && (
+                  <div
+                    className="card"
+                    style={{
+                      margin: 0,
+                      border: "1.5px solid #86efac",
+                      background: "#f0fdf4",
+                    }}
+                  >
+                    <h2 style={{ margin: "0 0 10px 0", fontSize: 16, color: "#14532d" }}>
+                      1. 월별 교육 내용 선택
+                    </h2>
+
+                    <select
+                      className="input"
+                      style={{
+                        width: "100%",
+                        height: 44,
+                        padding: "8px 12px",
+                        fontSize: 15,
+                        fontWeight: 800,
+                        background: "#ffffff",
+                        border: "1.5px solid #16a34a",
+                        borderRadius: 10,
+                        cursor: "pointer",
+                      }}
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                    >
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
+                        const mInfo = monthlyTopics.find((t) => t.month === m);
+                        const shortTheme = (mInfo?.theme || "").replace(
+                          `${m}월 중점 테마: `,
+                          ""
+                        );
+                        return (
+                          <option key={m} value={m}>
+                            {m}월 교육{shortTheme ? ` — ${shortTheme}` : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+
+                    <div
+                      style={{
+                        marginTop: 9,
+                        padding: "8px 11px",
+                        borderRadius: 8,
+                        background: "#ffffff",
+                        border: "1px solid #bbf7d0",
+                        fontSize: 13,
+                        color: "#15803d",
+                        fontWeight: 700,
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      📅 {currentMonthlyInfo.theme}
+                      {currentMonthlyInfo.fileName && (
+                        <div
+                          style={{
+                            marginTop: 4,
+                            fontSize: 12,
+                            color: "#1d4ed8",
+                            fontWeight: 700,
+                          }}
+                        >
+                          📎 연결된 교육자료: {currentMonthlyInfo.fileName}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="card" style={{ margin: 0 }}>
                   <h2 style={{ margin: "0 0 12px 0", fontSize: 16 }}>
-                    1. 교육 기본정보
+                    {activeEduType === "월별" ? "2. 교육 기본정보" : "1. 교육 기본정보"}
                   </h2>
 
                   <div className="formgrid">
@@ -4305,7 +4378,9 @@ onClick={() => {
 
 <div className="card" style={{ margin: 0 }}>
                   <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
-                    2. 세부 교육 내용 설정 ({currentMeta.title})
+                    {activeEduType === "월별"
+                      ? "3. 추가 전달사항 / 특이사항 (선택)"
+                      : `2. 세부 교육 내용 설정 (${currentMeta.title})`}
                   </h2>
 
                   {activeEduType === "특별" && (
@@ -4639,51 +4714,6 @@ onClick={() => {
                     </div>
                   )}
 
-                  {activeEduType === "월별" && (
-                    <div
-                      style={{
-                        marginTop: 12,
-                        background: "#f0fdf4",
-                        border: "1px solid #86efac",
-                        borderRadius: 10,
-                        padding: 12,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 8,
-                          marginBottom: 6,
-                        }}
-                      >
-                        <b style={{ fontSize: 13.5, color: "#14532d" }}>
-                          📅 월별 안전보건교육 테마 선택
-                        </b>
-                        <select
-                          className="input"
-                          style={{
-                            width: 110,
-                            padding: "4px 8px",
-                            fontSize: 13,
-                            fontWeight: 700,
-                          }}
-                          value={selectedMonth}
-                          onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                        >
-                          {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                            <option key={m} value={m}>
-                              {m}월 교육
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div style={{ fontSize: 12.5, color: "#15803d", fontWeight: 700 }}>
-                        {currentMonthlyInfo.theme}
-                      </div>
-                    </div>
-                  )}
 
                   <div className="field" style={{ marginTop: 12 }}>
                     <label>추가 교육내용 / 특이사항 메모 (선택)</label>
@@ -4698,8 +4728,10 @@ onClick={() => {
 
                 {/* 사진 첨부 */}
                 <div className="card" style={{ margin: 0 }}>
-                  <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
-                    3. 현장 안전보건교육 실시 사진 첨부 (2매)
+<h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
+                    {activeEduType === "월별"
+                      ? "4. 현장 안전보건교육 실시 사진 첨부 (2매)"
+                      : "3. 현장 안전보건교육 실시 사진 첨부 (2매)"}
                   </h2>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                     {([1, 2] as const).map((slot) => {
@@ -4799,8 +4831,10 @@ onClick={() => {
                       marginBottom: 10,
                     }}
                   >
-                    <h2 style={{ margin: 0, fontSize: 16 }}>
-                      4. 교육 참석 근로자 명단 ({attendees.length}명)
+<h2 style={{ margin: 0, fontSize: 16 }}>
+                      {activeEduType === "월별"
+                        ? `5. 교육 참석 근로자 명단 (${attendees.length}명)`
+                        : `4. 교육 참석 근로자 명단 (${attendees.length}명)`}
                     </h2>
                     <span className="muted" style={{ fontSize: 12 }}>
                       성명만 입력 후 등록 가능 (저장 후 QR·링크 서명 가능)
