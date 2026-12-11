@@ -316,11 +316,15 @@ async function saveSafetyPoint() {
 async function load() {
     if (!configured || !isAdmin) return;
 
+    const todayYmd = getTodayYmdAdmin();
+
     const [w, a, p, s, r] = await Promise.all([
       supabase
         .from("tbm_weeks")
         .select("*")
+        .eq("is_published", true)
         .gte("starts_at", "2026-12-07")
+        .lte("starts_at", todayYmd)
         .order("starts_at", { ascending: false }),
       supabase
         .from("tbm_acknowledgements")
@@ -347,10 +351,14 @@ async function load() {
 
     const loadedWeeks = w.data || [];
     const filteredAckRows = (a.data || []).filter(
-      (item: any) => !item.tbm_weeks?.starts_at || item.tbm_weeks.starts_at >= "2026-12-07"
+      (item: any) =>
+        !item.tbm_weeks?.starts_at ||
+        (item.tbm_weeks.starts_at >= "2026-12-07" && item.tbm_weeks.starts_at <= todayYmd)
     );
     const filteredSubRows = (p.data || []).filter(
-      (item: any) => !item.tbm_weeks?.starts_at || item.tbm_weeks.starts_at >= "2026-12-07"
+      (item: any) =>
+        !item.tbm_weeks?.starts_at ||
+        (item.tbm_weeks.starts_at >= "2026-12-07" && item.tbm_weeks.starts_at <= todayYmd)
     );
 
     setWeeks(loadedWeeks);
@@ -358,7 +366,6 @@ async function load() {
     setSpotLogs(s.data || []);
     setProcessRules(r.data || []);
 
-    const todayYmd = getTodayYmdAdmin();
     const activeWeek = loadedWeeks.find(
       (item: any) =>
         item.is_published && item.starts_at >= "2026-12-07" && item.starts_at <= todayYmd
