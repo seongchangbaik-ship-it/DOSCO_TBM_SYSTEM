@@ -152,11 +152,94 @@ function LeaderForm() {
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [fileInputKey, setFileInputKey] = useState(0);
 
-  const [msg, setMsg] = useState("");
+const [msg, setMsg] = useState("");
   const [isErrorMsg, setIsErrorMsg] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [cancelingSubmission, setCancelingSubmission] = useState(false);
   const [canRetry, setCanRetry] = useState(false);
   const [submittedDone, setSubmittedDone] = useState(false);
+
+  const skipNextAutoLoadRef = useRef(false);
+  const [lastSubmittedSnapshot, setLastSubmittedSnapshot] = useState<{
+    weekId: string;
+    companyId: string;
+    teamId: string;
+    eduDate: string;
+    startHour: string;
+    startMinute: string;
+    endHour: string;
+    endMinute: string;
+    leader: string;
+    healthStatus: string;
+    dailyHazard: string;
+    savedPhotos: { path: string; url: string }[];
+    workerEntries: WorkerEntry[];
+    insertedAckIds: string[];
+  } | null>(null);
+
+  async function handleCancelSubmission() {
+    if (!lastSubmittedSnapshot || cancelingSubmission) return;
+    if (
+      !window.confirm(
+        "방금 등록한 TBM 제출을 취소하고 작성 화면으로 돌아가시겠습니까?"
+      )
+    ) {
+      return;
+    }
+
+    setCancelingSubmission(true);
+    try {
+      const snap = lastSubmittedSnapshot;
+
+      const { error: delSubError } = await supabase
+        .from("tbm_team_submissions")
+        .delete()
+        .eq("week_id", snap.weekId)
+        .eq("company_id", snap.companyId)
+        .eq("team_id", snap.teamId);
+
+      if (delSubError) {
+        throw new Error("제출 취소 처리 실패: " + delSubError.message);
+      }
+
+      if (snap.insertedAckIds.length > 0) {
+        await supabase
+          .from("tbm_acknowledgements")
+          .delete()
+          .in("id", snap.insertedAckIds);
+      }
+
+      // 작성하던 데이터 그대로 복원
+      skipNextAutoLoadRef.current = true;
+      setEduDate(snap.eduDate);
+      setStartHour(snap.startHour);
+      setStartMinute(snap.startMinute);
+      setEndHour(snap.endHour);
+      setEndMinute(snap.endMinute);
+      setCompany(snap.companyId);
+      setTeam(snap.teamId);
+      setActiveWeekId(snap.weekId);
+      setExistingSubmissionId(null);
+      setLeader(snap.leader);
+      setHealthStatus(snap.healthStatus);
+      setDailyHazard(snap.dailyHazard);
+      setExistingPhotos(snap.savedPhotos);
+      setWorkerEntries(snap.workerEntries);
+
+      setShareModal(null);
+      setSubmittedDone(false);
+      setLastSubmittedSnapshot(null);
+      setNotice(
+        "제출이 취소되었습니다. 작성하시던 내용이 그대로 유지되어 있으니 수정 후 다시 등록해 주세요.",
+        false
+      );
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err: any) {
+      alert(err?.message || "제출 취소 중 오류가 발생했습니다.");
+    } finally {
+      setCancelingSubmission(false);
+    }
+  }
 
   // 제출/수정 완료 후 QR / URL / 카톡 공유 모달 상태
   const [shareModal, setShareModal] = useState<{
@@ -290,8 +373,12 @@ const [c, t, w, r] = await Promise.all([
     })();
   }, [initialCompanyId, initialTeamId, initialWeekId]);
 
-  // 회사·조 선택 시 기존에 제출한 내역이 있으면 자동으로 불러와서 수정 모드로 전환
+// 회사·조 선택 시 기존에 제출한 내역이 있으면 자동으로 불러와서 수정 모드로 전환
   useEffect(() => {
+    if (skipNextAutoLoadRef.current) {
+      skipNextAutoLoadRef.current = false;
+      return;
+    }
     if (!configured || !company || !team) {
       setExistingSubmissionId(null);
       setExistingPhotos([]);
@@ -800,6 +887,7 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
         throw new Error("TBM 저장 실패: " + error.message);
       }
 
+let insertedAckIds: string[] = [];
       if (workerEntries.length > 0) {
         const rows = workerEntries.map((entry) => ({
           week_id: targetWeekId,
@@ -812,13 +900,43 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
           is_individual_scheduled: false,
           acknowledged_at: eduIso,
         }));
-        const { error: ackError } = await supabase
+        const { data: insertedAcks, error: ackError } = await supabase
           .from("tbm_acknowledgements")
-          .insert(rows);
+          .insert(rows)
+          .select("id");
         if (ackError) {
           throw new Error("현장 합동 서명 저장 실패: " + ackError.message);
         }
+        insertedAckIds = (insertedAcks || []).map((item: any) => item.id);
       }
+
+      // 제출 취소 시 그대로 복원할 사진 URL 및 입력 데이터 스냅샷 생성
+      const snapshotPhotos: { path: string; url: string }[] = [...existingPhotos];
+      for (const p of newlyUploadedPaths) {
+        const { data: signed } = await supabase.storage
+          .from("tbm-photos")
+          .createSignedUrl(p, 3600);
+        if (signed?.signedUrl) {
+          snapshotPhotos.push({ path: p, url: signed.signedUrl });
+        }
+      }
+
+      setLastSubmittedSnapshot({
+        weekId: targetWeekId,
+        companyId: savedCompanyId,
+        teamId: savedTeamId,
+        eduDate,
+        startHour,
+        startMinute,
+        endHour,
+        endMinute,
+        leader: savedLeaderName,
+        healthStatus,
+        dailyHazard: hazardFinal,
+        savedPhotos: snapshotPhotos,
+        workerEntries: [...workerEntries],
+        insertedAckIds,
+      });
 
       // 1) 방금 제출된 정보로 공유 팝업 열기
       await openSharePopupForTeam({
@@ -1316,7 +1434,7 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
         )}
       </div>
 
-{/* 하단 홈으로 / 종료하기 / 닫기 카드 */}
+{/* 하단 홈으로 / 종료하기 / 제출 취소 카드 */}
       <div
         className="card"
         style={{
@@ -1331,10 +1449,17 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
         </div>
         <p className="muted" style={{ fontSize: 12.5, margin: "0 0 10px 0" }}>
           {submittedDone
-            ? "입력란이 모두 초기화되었습니다. 홈으로 이동하거나 닫기를 눌러 이전 화면으로 돌아가세요."
-            : "메인 홈 화면으로 이동하거나 닫기를 눌러 이전 화면으로 돌아갈 수 있습니다."}
+            ? "홈으로 이동하거나 종료하기를 누르세요. 내용을 고치려면 [제출 취소]를 누르세요."
+            : "메인 홈 화면으로 이동하거나 종료하기를 눌러 이전 화면으로 돌아갈 수 있습니다."}
         </p>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns:
+              submittedDone && lastSubmittedSnapshot ? "1fr 1fr 1fr" : "1fr 1fr",
+            gap: 8,
+          }}
+        >
           <Link
             href="/"
             className="btn"
@@ -1364,19 +1489,25 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
           >
             종료하기
           </Link>
-          <button
-            type="button"
-            className="btn secondary"
-            onClick={handleCloseToPrevPage}
-            style={{
-              width: "100%",
-              padding: "11px 6px",
-              fontSize: 13,
-              fontWeight: 700,
-            }}
-          >
-            닫기
-          </button>
+          {submittedDone && lastSubmittedSnapshot && (
+            <button
+              type="button"
+              className="btn secondary"
+              disabled={cancelingSubmission}
+              onClick={handleCancelSubmission}
+              style={{
+                width: "100%",
+                padding: "11px 6px",
+                fontSize: 13,
+                fontWeight: 700,
+                background: "#fef2f2",
+                borderColor: "#fca5a5",
+                color: "#dc2626",
+              }}
+            >
+              {cancelingSubmission ? "취소 중..." : "↩ 제출 취소"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1531,7 +1662,7 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
               </div>
             )}
 
-            <div
+<div
               style={{
                 display: "grid",
                 gridTemplateColumns: "1fr 1fr 1fr",
@@ -1571,14 +1702,18 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
               <button
                 type="button"
                 className="btn secondary"
-                onClick={handleCloseToPrevPage}
+                disabled={cancelingSubmission}
+                onClick={handleCancelSubmission}
                 style={{
                   padding: "10px 6px",
                   fontSize: 13,
                   fontWeight: 700,
+                  background: "#fef2f2",
+                  borderColor: "#fca5a5",
+                  color: "#dc2626",
                 }}
               >
-                닫기
+                {cancelingSubmission ? "취소 중..." : "↩ 제출 취소"}
               </button>
             </div>
           </div>
