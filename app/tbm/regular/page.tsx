@@ -5,19 +5,102 @@ import { supabase, configured } from "@/lib/supabase";
 
 type Company = { id: string; name: string };
 type Team = { id: string; name: string; company_id: string };
+type WeekItem = {
+  id: string;
+  week_label: string;
+  topic: string;
+  starts_at: string;
+  ends_at: string;
+};
+
+const DAY_NAMES = ["일", "월", "화", "수", "목", "금", "토"];
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+function getCurrentWeekBounds(baseDate = new Date()) {
+  const day = baseDate.getDay();
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  const mon = new Date(
+    baseDate.getFullYear(),
+    baseDate.getMonth(),
+    baseDate.getDate() + diffToMon
+  );
+  const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+  const weekOfMonth = Math.ceil(mon.getDate() / 7);
+
+  return {
+    label: `${mon.getFullYear()}년 ${mon.getMonth() + 1}월 ${weekOfMonth}주차`,
+    startsAt: `${mon.getFullYear()}-${pad2(mon.getMonth() + 1)}-${pad2(mon.getDate())}`,
+    endsAt: `${sun.getFullYear()}-${pad2(sun.getMonth() + 1)}-${pad2(sun.getDate())}`,
+  };
+}
+
+function formatKoreanShortDate(d: Date): string {
+  const yy = String(d.getFullYear()).slice(-2);
+  return `${yy}년 ${d.getMonth() + 1}월 ${d.getDate()}일(${DAY_NAMES[d.getDay()]})`;
+}
+
+function formatWorkWeekRange(startsAt?: string, endsAt?: string): string {
+  if (!startsAt) return "";
+  const [sy, sm, sd] = startsAt.split("-").map(Number);
+  if (!sy || !sm || !sd) return startsAt;
+  const startDate = new Date(sy, sm - 1, sd);
+
+  // 월요일 시작 주차는 월~금(5일) 표기
+  if (startDate.getDay() === 1) {
+    const friDate = new Date(sy, sm - 1, sd + 4);
+    return `${formatKoreanShortDate(startDate)} ~ ${formatKoreanShortDate(friDate)}`;
+  }
+
+  if (endsAt) {
+    const [ey, em, ed] = endsAt.split("-").map(Number);
+    if (ey && em && ed) {
+      const endDate = new Date(ey, em - 1, ed);
+      return `${formatKoreanShortDate(startDate)} ~ ${formatKoreanShortDate(endDate)}`;
+    }
+  }
+  return formatKoreanShortDate(startDate);
+}
 
 export default function RegularTBMPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
-  const [currentWeek, setCurrentWeek] = useState<{
-    id: string;
-    week_label: string;
-    topic: string;
-  } | null>(null);
+  const [weeksList, setWeeksList] = useState<WeekItem[]>([]);
+  const [currentWeekId, setCurrentWeekId] = useState<string>("");
+  const [selectedWeekId, setSelectedWeekId] = useState<string>("");
   const [emphasisTopic, setEmphasisTopic] = useState<string>("");
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [acknowledgements, setAcknowledgements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const selectedWeek =
+    weeksList.find((w) => w.id === selectedWeekId) || weeksList[0] || null;
+
+  async function loadWeekRecords(targetWeekId: string) {
+    if (!configured || !targetWeekId) {
+      setSubmissions([]);
+      setAcknowledgements([]);
+      return;
+    }
+    const [subRes, ackRes] = await Promise.all([
+      supabase.from("tbm_team_submissions").select("*").eq("week_id", targetWeekId),
+      supabase
+        .from("tbm_acknowledgements")
+        .select("id,company_id,team_id")
+        .eq("week_id", targetWeekId),
+    ]);
+    setSubmissions(subRes.data || []);
+    setAcknowledgements(ackRes.data || []);
+  }
+
+  async function handleSelectWeek(newWeekId: string) {
+    setSelectedWeekId(newWeekId);
+    setLoading(true);
+    await loadWeekRecords(newWeekId);
+    setLoading(false);
+  }
 
   async function loadStatus() {
     if (!configured) {
@@ -26,54 +109,87 @@ export default function RegularTBMPage() {
     }
     setLoading(true);
     const now = new Date();
-    const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(
-      2,
-      "0"
-    )}-${String(now.getDate()).padStart(2, "0")}`;
+    const todayYmd = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(
+      now.getDate()
+    )}`;
+    const thisWeekBounds = getCurrentWeekBounds(now);
 
-    const [cRes, tRes, activeWeekRes, latestTopicRes] = await Promise.all([
+    const [cRes, tRes, wRes] = await Promise.all([
       supabase.from("companies").select("id,name").eq("active", true).order("name"),
       supabase.from("teams").select("id,name,company_id").eq("active", true).order("name"),
       supabase
         .from("tbm_weeks")
-        .select("id,week_label,topic")
-        .eq("is_published", true)
-        .lte("starts_at", todayYmd)
-        .gte("ends_at", todayYmd)
-        .order("starts_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from("tbm_weeks")
-        .select("topic")
+        .select("id,week_label,topic,starts_at,ends_at")
         .eq("is_published", true)
         .lte("starts_at", todayYmd)
         .order("starts_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+        .limit(40),
     ]);
 
     setCompanies(cRes.data || []);
     setTeams(tRes.data || []);
-    setEmphasisTopic(latestTopicRes.data?.topic || "");
 
-    const weekObj = activeWeekRes.data || null;
-    setCurrentWeek(weekObj);
+    let loadedWeeks: WeekItem[] = (wRes.data as WeekItem[]) || [];
+    const latestTopic =
+      loadedWeeks[0]?.topic || "작업 전 위험예지 및 공정별 안전수칙 준수";
+    setEmphasisTopic(latestTopic);
 
-    if (weekObj?.id) {
-      const [subRes, ackRes] = await Promise.all([
-        supabase.from("tbm_team_submissions").select("*").eq("week_id", weekObj.id),
-        supabase
-          .from("tbm_acknowledgements")
-          .select("id,company_id,team_id")
-          .eq("week_id", weekObj.id),
-      ]);
-      setSubmissions(subRes.data || []);
-      setAcknowledgements(ackRes.data || []);
-    } else {
-      setSubmissions([]);
-      setAcknowledgements([]);
+    // 매주 월요일이 되면 이번 주차가 없을 경우 자동으로 새 주차 생성 (전체 라인 실시하기 초기화)
+    let activeWeekObj =
+      loadedWeeks.find(
+        (w) =>
+          w.starts_at &&
+          w.ends_at &&
+          w.starts_at <= todayYmd &&
+          w.ends_at >= todayYmd
+      ) || null;
+
+    if (!activeWeekObj) {
+      const { data: existingCheck } = await supabase
+        .from("tbm_weeks")
+        .select("id,week_label,topic,starts_at,ends_at")
+        .eq("starts_at", thisWeekBounds.startsAt)
+        .limit(1)
+        .maybeSingle();
+
+      if (existingCheck) {
+        activeWeekObj = existingCheck as WeekItem;
+      } else {
+        const { data: insertedWeek } = await supabase
+          .from("tbm_weeks")
+          .insert({
+            title: "현장 위험예지(TBM)",
+            topic: latestTopic,
+            content: "-",
+            week_label: thisWeekBounds.label,
+            starts_at: thisWeekBounds.startsAt,
+            ends_at: thisWeekBounds.endsAt,
+            is_published: true,
+          })
+          .select("id,week_label,topic,starts_at,ends_at")
+          .single();
+
+        if (insertedWeek) {
+          activeWeekObj = insertedWeek as WeekItem;
+        }
+      }
+
+      if (activeWeekObj && !loadedWeeks.some((w) => w.id === activeWeekObj!.id)) {
+        loadedWeeks = [activeWeekObj, ...loadedWeeks];
+      }
     }
+
+    setWeeksList(loadedWeeks);
+    const activeId = activeWeekObj?.id || loadedWeeks[0]?.id || "";
+    setCurrentWeekId(activeId);
+
+    const targetId =
+      selectedWeekId && loadedWeeks.some((w) => w.id === selectedWeekId)
+        ? selectedWeekId
+        : activeId;
+    setSelectedWeekId(targetId);
+
+    await loadWeekRecords(targetId);
     setLoading(false);
   }
 
@@ -138,10 +254,65 @@ export default function RegularTBMPage() {
           </div>
         )}
 
-        <div className="card section">
-          <div className="row between" style={{ marginBottom: 12 }}>
+<div className="card section">
+          <div className="row between" style={{ marginBottom: 10 }}>
             <h2 style={{ margin: 0, fontSize: 18 }}>업체 · 라인(조)별 TBM 실시</h2>
-            <span className="pill ok">{currentWeek?.week_label || "금주 기준"}</span>
+            <span className="pill ok">
+              {selectedWeek?.id === currentWeekId
+                ? `${selectedWeek?.week_label || "이번 주"} · 진행중`
+                : `${selectedWeek?.week_label || "이전 주차"} 조회`}
+            </span>
+          </div>
+
+          {/* 클릭하여 주차별 목록 선택 가능한 실시일자 드롭다운 */}
+          <div
+            style={{
+              marginBottom: 14,
+              padding: "10px 12px",
+              borderRadius: 10,
+              background: "#f8fafc",
+              border: "1.5px solid #cbd5e1",
+            }}
+          >
+            <label
+              htmlFor="tbm-week-selector"
+              style={{
+                display: "block",
+                fontSize: 12,
+                fontWeight: 700,
+                color: "#475569",
+                marginBottom: 5,
+              }}
+            >
+              📅 실시일자 선택 (클릭하면 매주 목록을 조회·수정할 수 있습니다)
+            </label>
+            <select
+              id="tbm-week-selector"
+              value={selectedWeek?.id || ""}
+              onChange={(e) => handleSelectWeek(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "9px 12px",
+                borderRadius: 8,
+                border: "1px solid #94a3b8",
+                background: "#ffffff",
+                fontSize: 14,
+                fontWeight: 800,
+                color: "#0f172a",
+                cursor: "pointer",
+              }}
+            >
+              {weeksList.map((w) => {
+                const rangeText = formatWorkWeekRange(w.starts_at, w.ends_at);
+                const isThisWeek = w.id === currentWeekId;
+                return (
+                  <option key={w.id} value={w.id}>
+                    실시일자 : {rangeText} ({w.week_label}
+                    {isThisWeek ? " · 이번 주" : ""})
+                  </option>
+                );
+              })}
+            </select>
           </div>
 
           {loading ? (
@@ -198,10 +369,10 @@ export default function RegularTBMPage() {
                           (a) => a.company_id === comp.id && a.team_id === t.id
                         ).length;
 
-                        const leaderHref = sub && currentWeek?.id
+                        const leaderHref = selectedWeek?.id
                           ? `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
                               t.id
-                            )}&w=${encodeURIComponent(currentWeek.id)}`
+                            )}&w=${encodeURIComponent(selectedWeek.id)}`
                           : `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
                               t.id
                             )}`;
