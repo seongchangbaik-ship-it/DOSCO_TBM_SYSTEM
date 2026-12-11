@@ -313,19 +313,23 @@ async function saveSafetyPoint() {
     setPassword("");
   }
 
-  async function load() {
+async function load() {
     if (!configured || !isAdmin) return;
 
     const [w, a, p, s, r] = await Promise.all([
-      supabase.from("tbm_weeks").select("*").order("starts_at", { ascending: false }),
+      supabase
+        .from("tbm_weeks")
+        .select("*")
+        .gte("starts_at", "2026-12-07")
+        .order("starts_at", { ascending: false }),
       supabase
         .from("tbm_acknowledgements")
-        .select("*,companies(name),teams(name),tbm_weeks(week_label,topic,content)")
+        .select("*,companies(name),teams(name),tbm_weeks(week_label,topic,content,starts_at)")
         .order("acknowledged_at", { ascending: false })
         .limit(1000),
       supabase
         .from("tbm_team_submissions")
-        .select("*,companies(name),teams(name),tbm_weeks(week_label,topic,content)")
+        .select("*,companies(name),teams(name),tbm_weeks(week_label,topic,content,starts_at)")
         .order("submitted_at", { ascending: false })
         .limit(500),
       supabase
@@ -341,9 +345,16 @@ async function saveSafetyPoint() {
         .order("created_at", { ascending: true }),
     ]);
 
-const loadedWeeks = w.data || [];
+    const loadedWeeks = w.data || [];
+    const filteredAckRows = (a.data || []).filter(
+      (item: any) => !item.tbm_weeks?.starts_at || item.tbm_weeks.starts_at >= "2026-12-07"
+    );
+    const filteredSubRows = (p.data || []).filter(
+      (item: any) => !item.tbm_weeks?.starts_at || item.tbm_weeks.starts_at >= "2026-12-07"
+    );
+
     setWeeks(loadedWeeks);
-    setAcks(a.data || []);
+    setAcks(filteredAckRows);
     setSpotLogs(s.data || []);
     setProcessRules(r.data || []);
 
@@ -362,7 +373,7 @@ const loadedWeeks = w.data || [];
     }
 
     const submissionPhotos = await Promise.all(
-      (p.data || []).map(async (item) => {
+      filteredSubRows.map(async (item) => {
         if (!item.photo_path) return { ...item, photo_url: "" };
 
         const { data, error } = await supabase.storage

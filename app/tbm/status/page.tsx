@@ -189,15 +189,15 @@ export default function TbmStatusPage() {
     }
     setLoading(true);
 
-    const [acksRes, subsRes, spotsRes] = await Promise.all([
+const [acksRes, subsRes, spotsRes] = await Promise.all([
       supabase
         .from("tbm_acknowledgements")
-        .select("*, companies(name), teams(name), tbm_weeks(week_label, topic, content, photo_paths)")
+        .select("*, companies(name), teams(name), tbm_weeks(week_label, topic, content, photo_paths, starts_at)")
         .order("acknowledged_at", { ascending: false })
         .limit(1000),
       supabase
         .from("tbm_team_submissions")
-        .select("*, companies(name), teams(name), tbm_weeks(week_label, topic, content, photo_paths)")
+        .select("*, companies(name), teams(name), tbm_weeks(week_label, topic, content, photo_paths, starts_at)")
         .order("submitted_at", { ascending: false })
         .limit(500),
       supabase
@@ -207,10 +207,11 @@ export default function TbmStatusPage() {
         .limit(300),
     ]);
 
-    // 라인별 정기 TBM (주차 + 업체 + 조 기준 자동 통합)
+    // 라인별 정기 TBM (주차 + 업체 + 조 기준 자동 통합 · 2026-12-07 이후 데이터만 표시)
     const map = new Map<string, RegularMergedItem>();
 
     (subsRes.data || []).forEach((s: any) => {
+      if (s.tbm_weeks?.starts_at && s.tbm_weeks.starts_at < "2026-12-07") return;
       const key = `${s.week_id}_${s.company_id}_${s.team_id}`;
       map.set(key, {
         key,
@@ -230,6 +231,7 @@ export default function TbmStatusPage() {
     });
 
     (acksRes.data || []).forEach((a: any) => {
+      if (a.tbm_weeks?.starts_at && a.tbm_weeks.starts_at < "2026-12-07") return;
       const key = `${a.week_id}_${a.company_id}_${a.team_id}`;
       const existing = map.get(key);
       if (existing) {
@@ -271,6 +273,7 @@ export default function TbmStatusPage() {
         .from("tbm_weeks")
         .select("id, week_label, topic, is_published")
         .eq("is_published", true)
+        .gte("starts_at", "2026-12-07")
         .lte("starts_at", todayYmd)
         .order("starts_at", { ascending: false })
         .limit(30),
