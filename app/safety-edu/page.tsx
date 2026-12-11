@@ -3381,7 +3381,8 @@ const resolvedCompanyName =
       style={{ fontSize: `${baseFontScale}rem` }}
     >
 <style>{`
-        .mobile-pane-switcher {
+.mobile-pane-switcher,
+        .mobile-bottom-save-box {
           display: none;
         }
         @media screen and (max-width: 1023px) {
@@ -3390,6 +3391,12 @@ const resolvedCompanyName =
             grid-template-columns: 1fr 1fr;
             gap: 8px;
             padding: 12px 10px 0;
+          }
+          .mobile-bottom-save-box {
+            display: flex !important;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 2px;
           }
           .mobile-pane-hidden {
             display: none !important;
@@ -3517,8 +3524,9 @@ const resolvedCompanyName =
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
-          .no-print,
-          .mobile-pane-switcher {
+.no-print,
+          .mobile-pane-switcher,
+          .mobile-bottom-save-box {
             display: none !important;
           }
           .mobile-pane-hidden {
@@ -5141,7 +5149,7 @@ onClick={() => {
                             )}
                           </div>
 
-                          <button
+<button
                             type="button"
                             className="btn secondary"
                             style={{
@@ -5158,9 +5166,72 @@ onClick={() => {
                     </div>
                   )}
                 </div>
+
+                {/* 모바일 전용 하단 저장 / 수정 버튼 (PC에서는 숨김) */}
+                <div className="no-print mobile-bottom-save-box">
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      width: "100%",
+                      padding: "14px 16px",
+                      background: "#15803d",
+                      borderColor: "#15803d",
+                      fontWeight: 800,
+                      fontSize: 15,
+                    }}
+                    disabled={savingEduLog}
+                    onClick={() =>
+                      handleSaveEducationLog({
+                        resolvedCompanyName,
+                        eduType: activeEduType,
+                        subCode:
+                          activeEduType === "특별"
+                            ? selectedSpecialItem.code
+                            : activeEduType === "월별"
+                            ? `${selectedMonth}월`
+                            : "",
+                        docSubject: generatedDocSubject,
+                        legalBasis: currentMeta.legalBasis,
+                        materialNames: resolvedMaterialNames,
+                        materialFiles: activeMaterialFiles,
+                        eduSections: builtEduSections,
+                      })
+                    }
+                  >
+                    {savingEduLog
+                      ? "저장 중..."
+                      : editingLogId
+                      ? "💾 수정 내용 저장"
+                      : "💾 교육일지 저장 (실시 현황 등록)"}
+                  </button>
+
+                  {editingLogId && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      style={{
+                        width: "100%",
+                        padding: "11px 14px",
+                        fontWeight: 700,
+                        fontSize: 13.5,
+                        background: "#fffbeb",
+                        borderColor: "#f59e0b",
+                        color: "#92400e",
+                      }}
+                      onClick={() => {
+                        resetEducationForm();
+                        setActiveTab(editReturnTab);
+                        setSelectedEduType(null);
+                      }}
+                    >
+                      수정 취소 (목록으로 돌아가기)
+                    </button>
+                  )}
+                </div>
               </div>
 
-{/* 우측 실시간 A4 미리보기 (+ 인쇄 시 체크된 항목만 출력) */}
+              {/* 우측 실시간 A4 미리보기 (+ 인쇄 시 체크된 항목만 출력) */}
               <div
                 className={`mobile-a4-scroll ${
                   mobileWritePane === "form" ? "mobile-pane-hidden" : ""
