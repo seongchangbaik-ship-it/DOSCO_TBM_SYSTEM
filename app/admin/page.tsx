@@ -1275,12 +1275,12 @@ async function load() {
   return (
     <>
       <style>{`
-        .admin-print-card { box-sizing: border-box; max-width: 820px; width: 100%; overflow-x: hidden; }
+.admin-print-card { box-sizing: border-box; max-width: 820px; width: 100%; overflow: visible; padding-bottom: 24px !important; }
         .admin-sheet-table { width: 100%; max-width: 100%; min-width: 0; border-collapse: collapse; border: 1.5px solid #334155; font-size: 12px; table-layout: fixed; box-sizing: border-box; }
         .admin-sheet-table th, .admin-sheet-table td { border: 1px solid #475569; padding: 6px 8px; overflow-wrap: anywhere; word-break: break-word; min-width: 0; box-sizing: border-box; }
         .admin-sheet-label { background: #f1f5f9; width: 115px; }
         .admin-print-sig-card { border: 1px solid #999; padding: 4px; text-align: center; width: 95px; max-width: 100%; box-sizing: border-box; }
-        .admin-sign-grid { width: 100%; border-collapse: collapse; font-size: 11.5px; text-align: center; table-layout: fixed; }
+        .admin-sign-grid { width: 100%; border-collapse: collapse; border: 1.5px solid #334155; font-size: 11.5px; text-align: center; table-layout: fixed; box-sizing: border-box; }
         .admin-sign-grid th, .admin-sign-grid td { border: 1px solid #475569; padding: 4px; }
         @media (max-width: 640px) {
           .admin-print-wrapper { padding: 6px !important; }

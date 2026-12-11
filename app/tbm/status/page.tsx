@@ -574,12 +574,12 @@ const [acksRes, subsRes, spotsRes] = await Promise.all([
         .tbm-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; width: 100%; }
         .tbm-table-scroll table { min-width: 650px; width: 100%; }
         .tbm-table-scroll th, .tbm-table-scroll td { white-space: nowrap; }
-        .print-modal-card { box-sizing: border-box; max-width: 820px; width: 100%; overflow-x: hidden; }
-        .tbm-sheet-scroll { width: 100%; max-width: 100%; overflow-x: hidden; }
+.print-modal-card { box-sizing: border-box; max-width: 820px; width: 100%; overflow: visible; padding-bottom: 24px !important; }
+        .tbm-sheet-scroll { width: 100%; max-width: 100%; overflow: visible; padding-bottom: 4px; }
         .tbm-sheet-table { width: 100%; max-width: 100%; min-width: 0; border-collapse: collapse; border: 1.5px solid #334155; font-size: 12px; table-layout: fixed; box-sizing: border-box; }
         .tbm-sheet-table th, .tbm-sheet-table td { border: 1px solid #475569; padding: 6px 8px; overflow-wrap: anywhere; word-break: break-word; min-width: 0; box-sizing: border-box; }
         .tbm-sig-card { border: 1px solid #999; padding: 4px; text-align: center; width: 95px; max-width: 100%; box-sizing: border-box; }
-        .tbm-sign-grid { width: 100%; border-collapse: collapse; font-size: 11.5px; text-align: center; table-layout: fixed; }
+        .tbm-sign-grid { width: 100%; border-collapse: collapse; border: 1.5px solid #334155; font-size: 11.5px; text-align: center; table-layout: fixed; box-sizing: border-box; }
         .tbm-sign-grid th, .tbm-sign-grid td { border: 1px solid #475569; padding: 4px; }
         @media (max-width: 640px) {
           .print-modal-wrapper { padding: 6px !important; }
