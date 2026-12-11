@@ -1318,7 +1318,7 @@ export default function TbmStatusPage() {
               </button>
             </div>
 
-            <div className="tbm-sheet-scroll">
+<div className="tbm-sheet-scroll">
               {/* 상단 제목 + 우측 결재란 */}
               <div
                 style={{
@@ -1331,20 +1331,29 @@ export default function TbmStatusPage() {
                   borderBottom: "2px solid #1e293b",
                 }}
               >
-                <div>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <h2
                     className="tbm-sheet-title"
-                    style={{ margin: 0, fontSize: 19, fontWeight: 900, letterSpacing: 1, color: "#0f172a" }}
+                    style={{
+                      margin: 0,
+                      fontSize: 19,
+                      fontWeight: 900,
+                      letterSpacing: 1,
+                      color: "#0f172a",
+                      wordBreak: "keep-all",
+                    }}
                   >
                     현 장 위 험 예 지 (T B M) 일 지
                   </h2>
-                  <div style={{ fontSize: 11.5, color: "#475569", marginTop: 3 }}>
+                  <div style={{ fontSize: 11.5, color: "#475569", marginTop: 3, wordBreak: "keep-all" }}>
                     작업 전 유해·위험요인 파악 및 공정별 중점 안전수칙 준수 확인
                   </div>
                 </div>
 
                 <table
                   style={{
+                    width: "auto",
+                    tableLayout: "fixed",
                     borderCollapse: "collapse",
                     fontSize: 10.5,
                     textAlign: "center",
@@ -1355,26 +1364,26 @@ export default function TbmStatusPage() {
                     <tr style={{ background: "#f1f5f9" }}>
                       <th
                         rowSpan={2}
-                        style={{ border: "1px solid #475569", padding: "3px 5px", width: 22 }}
+                        style={{ border: "1px solid #475569", padding: "3px 4px", width: 22 }}
                       >
                         결
                         <br />
                         재
                       </th>
-                      <th style={{ border: "1px solid #475569", padding: "3px 8px", width: 52 }}>
+                      <th style={{ border: "1px solid #475569", padding: "3px 6px", width: 48 }}>
                         담당
                       </th>
-                      <th style={{ border: "1px solid #475569", padding: "3px 8px", width: 52 }}>
+                      <th style={{ border: "1px solid #475569", padding: "3px 6px", width: 48 }}>
                         검토
                       </th>
-                      <th style={{ border: "1px solid #475569", padding: "3px 8px", width: 52 }}>
+                      <th style={{ border: "1px solid #475569", padding: "3px 6px", width: 48 }}>
                         확인
                       </th>
                     </tr>
                     <tr>
-                      <td style={{ border: "1px solid #475569", height: 34 }} />
-                      <td style={{ border: "1px solid #475569", height: 34 }} />
-                      <td style={{ border: "1px solid #475569", height: 34 }} />
+                      <td style={{ border: "1px solid #475569", height: 34, width: 48 }} />
+                      <td style={{ border: "1px solid #475569", height: 34, width: 48 }} />
+                      <td style={{ border: "1px solid #475569", height: 34, width: 48 }} />
                     </tr>
                   </tbody>
                 </table>
