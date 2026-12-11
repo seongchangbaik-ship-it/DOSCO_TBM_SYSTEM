@@ -1,6 +1,6 @@
 ﻿"use client";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { supabase, configured } from "@/lib/supabase";
@@ -110,10 +110,20 @@ function getWeekBounds(dateYmd: string) {
 }
 
 function LeaderForm() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const initialCompanyId = searchParams.get("c") || "";
   const initialTeamId = searchParams.get("t") || "";
   const initialWeekId = searchParams.get("w") || "";
+
+  function handleCloseToPrevPage() {
+    setShareModal(null);
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push("/tbm/regular");
+    }
+  }
 
   const [companies, setCompanies] = useState<Company[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -1056,93 +1066,7 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
           </div>
         )}
 
-        {/* 우리 조 실시간 서명 현황 및 공유 링크 다시 열기 */}
-        {company && team && (
-          <div
-            style={{
-              background: "#f0fdf4",
-              border: "1px solid #bbf7d0",
-              borderRadius: 10,
-              padding: 12,
-              marginTop: 12,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 6,
-                marginBottom: 8,
-              }}
-            >
-              <b style={{ fontSize: 13.5, color: "#166534" }}>
-                우리 조 작업자 서명 현황 ({submittedWorkers.length}명 완료)
-              </b>
-              <button
-                type="button"
-                className="btn secondary"
-                style={{ padding: "4px 10px", fontSize: 12 }}
-                onClick={() => activeWeekId && loadSubmittedWorkers(activeWeekId, company, team)}
-              >
-                {loadingWorkers ? "조회중..." : "새로고침"}
-              </button>
-            </div>
-
-            {submittedWorkers.length > 0 ? (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
-                {submittedWorkers.map((w, idx) => (
-                  <span
-                    key={w.id}
-                    style={{
-                      background: "#fff",
-                      border: "1px solid #86efac",
-                      color: "#15803d",
-                      borderRadius: 999,
-                      padding: "3px 10px",
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                    }}
-                  >
-                    {idx + 1}. {w.worker_name} ✓
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 8 }}>
-                아직 서명한 작업자가 없습니다. 등록 후 공유 링크를 전달해 주세요.
-              </div>
-            )}
-
-            {activeWeekId && (
-              <button
-                type="button"
-                className="btn secondary"
-                style={{
-                  width: "100%",
-                  background: "#ffffff",
-                  borderColor: "#86efac",
-                  color: "#15803d",
-                  fontWeight: 700,
-                  fontSize: 12.5,
-                }}
-                onClick={() =>
-                  openSharePopupForTeam({
-                    weekId: activeWeekId,
-                    companyId: company,
-                    teamId: team,
-                    leaderName: leader.trim() || "조장",
-                    dateTimeText: `${eduDate} (${startHour}:${startMinute} ~ ${endHour}:${endMinute})`,
-                    hazardText: dailyHazard.trim() || "공정별 안전수칙 준수",
-                    isEdited: isEditMode,
-                  })
-                }
-              >
-                📲 우리 조 서명 QR코드 · 카톡 링크 열기
-              </button>
-            )}
-          </div>
-        )}
+{/* 우리 조 작업자 서명 현황 영역 제거됨 */}
 
         <div className="field">
           <label>4. 조장(실시자) 성명</label>
@@ -1392,7 +1316,7 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
         )}
       </div>
 
-      {/* 하단 홈으로 / 종료하기 카드 */}
+{/* 하단 홈으로 / 종료하기 / 닫기 카드 */}
       <div
         className="card"
         style={{
@@ -1407,10 +1331,10 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
         </div>
         <p className="muted" style={{ fontSize: 12.5, margin: "0 0 10px 0" }}>
           {submittedDone
-            ? "입력란이 모두 초기화되었습니다. 홈으로 이동하거나 화면을 종료할 수 있습니다."
-            : "메인 홈 화면으로 돌아가거나 TBM 메뉴로 이동할 수 있습니다."}
+            ? "입력란이 모두 초기화되었습니다. 홈으로 이동하거나 닫기를 눌러 이전 화면으로 돌아가세요."
+            : "메인 홈 화면으로 이동하거나 닫기를 눌러 이전 화면으로 돌아갈 수 있습니다."}
         </p>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
           <Link
             href="/"
             className="btn"
@@ -1419,7 +1343,8 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
               width: "100%",
               textAlign: "center",
               textDecoration: "none",
-              padding: "11px",
+              padding: "11px 6px",
+              fontSize: 13,
             }}
           >
             🏠 홈으로
@@ -1432,19 +1357,33 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
               width: "100%",
               textAlign: "center",
               textDecoration: "none",
-              padding: "11px",
+              padding: "11px 6px",
+              fontSize: 13,
               fontWeight: 700,
             }}
           >
             종료하기
           </Link>
+          <button
+            type="button"
+            className="btn secondary"
+            onClick={handleCloseToPrevPage}
+            style={{
+              width: "100%",
+              padding: "11px 6px",
+              fontSize: 13,
+              fontWeight: 700,
+            }}
+          >
+            닫기
+          </button>
         </div>
       </div>
 
       {/* ==================== 제출/수정 후 QR 코드 · URL 복사 · 카톡 공유 팝업 ==================== */}
       {shareModal && (
         <div
-          onClick={() => setShareModal(null)}
+          onClick={handleCloseToPrevPage}
           style={{
             position: "fixed",
             inset: 0,
@@ -1470,9 +1409,31 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
               textAlign: "center",
             }}
           >
-            <span className="pill ok" style={{ fontSize: 12, marginBottom: 6 }}>
-              {shareModal.isEdited ? "TBM 수정 완료 · 작업자 서명 공유" : "TBM 등록 완료 · 작업자 서명 요청"}
-            </span>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 6,
+              }}
+            >
+              <span className="pill ok" style={{ fontSize: 12 }}>
+                {shareModal.isEdited ? "TBM 수정 완료 · 작업자 서명 공유" : "TBM 등록 완료 · 작업자 서명 요청"}
+              </span>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={handleCloseToPrevPage}
+                style={{
+                  padding: "5px 12px",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              >
+                ✕ 닫기
+              </button>
+            </div>
+
             <h2 style={{ margin: "6px 0 4px", fontSize: 18 }}>
               {shareModal.companyName} · {shareModal.teamName}
             </h2>
@@ -1573,7 +1534,7 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "1fr 1fr",
+                gridTemplateColumns: "1fr 1fr 1fr",
                 gap: 8,
                 marginTop: 12,
                 paddingTop: 12,
@@ -1586,7 +1547,8 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
                 style={{
                   textAlign: "center",
                   textDecoration: "none",
-                  padding: "10px",
+                  padding: "10px 6px",
+                  fontSize: 13,
                   fontWeight: 700,
                 }}
               >
@@ -1599,12 +1561,25 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
                 style={{
                   textAlign: "center",
                   textDecoration: "none",
-                  padding: "10px",
+                  padding: "10px 6px",
+                  fontSize: 13,
                   fontWeight: 700,
                 }}
               >
                 종료하기
               </Link>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={handleCloseToPrevPage}
+                style={{
+                  padding: "10px 6px",
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
+              >
+                닫기
+              </button>
             </div>
           </div>
         </div>
