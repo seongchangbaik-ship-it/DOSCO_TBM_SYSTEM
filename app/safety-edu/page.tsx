@@ -152,19 +152,29 @@ const EDU_TYPE_META: Record<
       "산업안전보건법 및 일반관리에 관한 사항 (안전작업허가서(PTW) 사전 승인 준수 및 무단 단독작업 금지)",
     ],
   },
-  특별: {
+특별: {
     title: "특별 안전보건교육",
     cardDesc: "크레인·화기·용접·밀폐공간·중량물 등 유해·위험작업 특별교육",
     badge: "별표 5 작업선택",
     legalBasis:
       "산업안전보건법 제29조 제3항 · 시행규칙 별표 5 (유해·위험작업 특별교육)",
-recommendedHours:
+    recommendedHours:
       "일반 16시간 (최초 4H 이상 실시 후 3개월 내 분할), 1일 8시간 2회 권장",
     defaultDuration: "08:00 ~ 10:00 (2시간)",
     baseContents: [
-      "작업 전 안전점검표 확인 및 필수 개인보호구(안전모·안전대·안전화 등) 착용 상태 점검",
-      "유해·위험작업 사전 허가(PTW) 승인 확인 및 신호수·화재감시자·감시인 배치 기준 준수",
-      "비상상황(협착·붕괴·화재·질식) 발생 시 즉각 작업중지 및 대피·보고 체계 숙지",
+      "산업안전 및 산업재해 예방에 관한 사항(화재·폭발 사고 발생 시 대피에 관한 사항 포함)",
+      "산업보건 및 건강장해 예방에 관한 사항",
+      "위험성평가에 관한 사항",
+      "유해·위험 작업환경 관리에 관한 사항",
+      "산업안전보건법령 및 산업재해보상보험 제도에 관한 사항",
+      "직무스트레스 예방 및 관리에 관한 사항",
+      "직장 내 괴롭힘, 고객의 폭언 등으로 인한 건강장해 예방 및 관리에 관한 사항",
+      "기계·기구의 위험성과 작업의 순서 및 동선에 관한 사항",
+      "작업 개시 전 점검에 관한 사항",
+      "정리정돈 및 청소에 관한 사항",
+      "사고 발생 시 긴급조치에 관한 사항",
+      "물질안전보건자료(MSDS)에 관한 사항",
+      "교통안전 및 운전안전에 관한 사항",
     ],
   },
   관리감독자: {
@@ -1985,8 +1995,14 @@ const [eduMethods, setEduMethods] = useState<string[]>(["강의식"]);
               fileName: fName,
             });
           }
-        } else if (nextBase[eType]) {
-          nextBase[eType] = arr;
+} else if (nextBase[eType]) {
+          const isOldSpecialDefault =
+            eType === "특별" &&
+            arr.length === 3 &&
+            arr[0]?.startsWith("작업 전 안전점검표 확인");
+          nextBase[eType] = isOldSpecialDefault
+            ? [...EDU_TYPE_META["특별"].baseContents]
+            : arr;
           nextBaseMat[eType] = { url: fUrl, name: fName };
         }
       }
