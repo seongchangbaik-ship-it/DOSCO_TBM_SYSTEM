@@ -3,149 +3,84 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
 
-type WeekItem = {
-  id: string;
-  title: string;
-  topic: string;
-  content: string;
-  week_label: string;
-  starts_at: string;
-  ends_at: string;
-  photo_paths?: string[];
-};
-
-const PAGE_SIZE = 5;
+type Company = { id: string; name: string };
+type Team = { id: string; name: string; company_id: string };
 
 export default function RegularTBMPage() {
-  const [weeks, setWeeks] = useState<WeekItem[]>([]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [selectedMaterial, setSelectedMaterial] = useState<WeekItem | null>(null);
-  const [materialPhotos, setMaterialPhotos] = useState<string[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [latestWeek, setLatestWeek] = useState<{ id: string; week_label: string; topic: string } | null>(null);
+  const [submissions, setSubmissions] = useState<any[]>([]);
+  const [acknowledgements, setAcknowledgements] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  async function openMaterial(item: WeekItem) {
-    if (selectedMaterial?.id === item.id) {
-      setSelectedMaterial(null);
-      setMaterialPhotos([]);
-      return;
-    }
-
-    setSelectedMaterial(item);
-    setMaterialPhotos([]);
-    const paths = item.photo_paths || [];
-    if (!configured || paths.length === 0) return;
-
-    const urls: string[] = [];
-    for (const p of paths) {
-      const { data, error } = await supabase.storage
-        .from("tbm-education-photos")
-        .createSignedUrl(p, 3600);
-      if (!error && data?.signedUrl) urls.push(data.signedUrl);
-    }
-    setMaterialPhotos(urls);
-  }
-
-useEffect(() => {
+  async function loadStatus() {
     if (!configured) {
       setLoading(false);
       return;
     }
-    (async () => {
-      setLoading(true);
-      const now = new Date();
-      const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-      const { data } = await supabase
+    setLoading(true);
+    const [cRes, tRes, wRes] = await Promise.all([
+      supabase.from("companies").select("id,name").eq("active", true).order("name"),
+      supabase.from("teams").select("id,name,company_id").eq("active", true).order("name"),
+      supabase
         .from("tbm_weeks")
-        .select("id,title,topic,content,week_label,starts_at,ends_at,photo_paths")
+        .select("id,week_label,topic")
         .eq("is_published", true)
-        .lte("starts_at", todayYmd)
-        .order("starts_at", { ascending: false });
+        .order("starts_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
 
-      setWeeks((data as WeekItem[]) || []);
-      setCurrentPage(1);
-      setLoading(false);
-    })();
+    setCompanies(cRes.data || []);
+    setTeams(tRes.data || []);
+    const weekObj = wRes.data || null;
+    setLatestWeek(weekObj);
+
+    if (weekObj?.id) {
+      const [subRes, ackRes] = await Promise.all([
+        supabase.from("tbm_team_submissions").select("*").eq("week_id", weekObj.id),
+        supabase.from("tbm_acknowledgements").select("id,company_id,team_id").eq("week_id", weekObj.id),
+      ]);
+      setSubmissions(subRes.data || []);
+      setAcknowledgements(ackRes.data || []);
+    } else {
+      setSubmissions([]);
+      setAcknowledgements([]);
+    }
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    loadStatus();
   }, []);
 
-  const totalPages = Math.max(1, Math.ceil(weeks.length / PAGE_SIZE));
-  const pagedWeeks = weeks.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE
-  );
+  const companyOrder = ["동아스틸", "다인스틸", "나로스틸", "세현스틸", "에스로지스"];
+  const teamOrder: Record<string, string[]> = {
+    동아스틸: ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
+    다인스틸: ["P5", "P9", "P10"],
+    나로스틸: ["C1", "P1", "P7", "P8"],
+    세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
+    에스로지스: ["1출하", "2출하"],
+  };
+
+  const sortedCompanies = [...companies].sort((a, b) => {
+    const ia = companyOrder.indexOf(a.name);
+    const ib = companyOrder.indexOf(b.name);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
 
   return (
     <>
-      <style>{`
-        .edu-board-table {
-          width: 100%;
-          border-collapse: collapse;
-          font-size: 14px;
-        }
-.edu-board-table th {
-          text-align: left;
-          padding: 9px 6px;
-          border-bottom: 1.5px solid #cbd5e1;
-          color: #334155;
-          font-weight: 700;
-          background: #f8fafc;
-          white-space: nowrap;
-          font-size: 13px;
-        }
-        .edu-board-table td {
-          padding: 10px 6px;
-          border-bottom: 1px solid #e2e8f0;
-          vertical-align: middle;
-        }
-        .edu-board-row:hover {
-          background: #f8fafc;
-        }
-        .edu-action-group {
-          display: flex;
-          flex-direction: row;
-          gap: 6px;
-          align-items: center;
-        }
-        .edu-sq-btn {
-          width: 58px;
-          height: 58px;
-          padding: 4px;
-          font-size: 12.5px;
-          font-weight: 700;
-          border-radius: 10px;
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          text-align: center;
-          text-decoration: none;
-          white-space: nowrap;
-          flex-shrink: 0;
-        }
-        @media (min-width: 640px) {
-          .edu-board-table th,
-          .edu-board-table td {
-            padding: 12px;
-            font-size: 14px;
-          }
-          .edu-action-group {
-            gap: 8px;
-          }
-          .edu-sq-btn {
-            width: 64px;
-            height: 64px;
-            font-size: 13px;
-          }
-        }
-      `}</style>
-
       <header className="topbar no-print">
         <div className="brand">
           DOSCO TBM SYSTEM
-          <small>정기 TBM 누적 교육자료 현황판</small>
+          <small>라인별 정기 TBM 실시 및 서명</small>
         </div>
         <nav className="nav">
           <Link href="/tbm-main">TBM 메뉴</Link>
-          <Link href="/leader">조장용</Link>
-          <Link href="/tbm">근로자용</Link>
+          <Link href="/leader">조장 등록</Link>
+          <Link href="/tbm">작업자 서명</Link>
           <Link href="/tbm/status">실시 현황</Link>
         </nav>
       </header>
@@ -153,251 +88,129 @@ useEffect(() => {
       <main className="shell">
         <div className="pagehead">
           <div>
-            <h1>정기 TBM</h1>
+            <h1>라인별 정기 TBM</h1>
             <div className="muted">
-              최신 교육자료가 상단에 표시되며, 한 페이지에 최대 5건씩 조회되고 각 행의 조장용·근로자용 버튼으로 바로 실시등록할 수 있습니다.
+              조장이 먼저 TBM을 등록·공유한 뒤, 작업자는 링크 또는 아래 라인 버튼을 눌러 안전수칙 체크 및 서명을 완료합니다.
             </div>
           </div>
-          <div className="row">
-            <Link href="/tbm-main" className="btn secondary">
-              ← TBM 메뉴
+          <div className="row" style={{ gap: 8 }}>
+            <Link href="/leader" className="btn">
+              + 조장 TBM 등록 및 공유
             </Link>
+            <button type="button" className="btn secondary" onClick={loadStatus}>
+              새로고침
+            </button>
           </div>
         </div>
 
+        {latestWeek?.topic && (
+          <div
+            className="card section"
+            style={{ background: "#eff6ff", border: "1px solid #93c5fd", padding: "12px 16px" }}
+          >
+            <b style={{ color: "#1e3a8a" }}>📢 금주 현장 강조 포인트 ({latestWeek.week_label}):</b>{" "}
+            <span>{latestWeek.topic}</span>
+          </div>
+        )}
+
         <div className="card section">
           <div className="row between" style={{ marginBottom: 12 }}>
-            <h2 style={{ margin: 0, fontSize: 18 }}>누적 교육자료 현황판</h2>
-            <span className="pill ok">총 {weeks.length}건</span>
+            <h2 style={{ margin: 0, fontSize: 18 }}>회사 · 라인(조)별 TBM 진행 현황</h2>
+            <span className="pill ok">{latestWeek?.week_label || "금주 기준"}</span>
           </div>
 
           {loading ? (
-            <p className="muted">교육자료를 불러오는 중...</p>
-          ) : weeks.length === 0 ? (
-            <p className="muted">등록된 교육자료가 없습니다.</p>
+            <p className="muted">라인별 진행 현황을 불러오는 중...</p>
           ) : (
-            <div style={{ overflowX: "auto" }}>
-<table className="edu-board-table">
-                <thead>
-                  <tr>
-                    <th>실시등록</th>
-                    <th>교육일자</th>
-                    <th>교육명</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pagedWeeks.map((w, idx) => {
-                    const isLatestOverall = currentPage === 1 && idx === 0;
-                    const displayTitle = w.title || w.topic;
-                    return (
-                      <tr key={w.id} className="edu-board-row">
-                        <td>
-                          <div className="edu-action-group">
-                            <Link
-                              href={`/leader?w=${encodeURIComponent(w.id)}`}
-                              className="btn secondary edu-sq-btn"
-                            >
-                              조장용
-                            </Link>
-                            <Link
-                              href={`/tbm?w=${encodeURIComponent(w.id)}`}
-                              className="btn edu-sq-btn"
-                            >
-                              근로자용
-                            </Link>
-                          </div>
-                        </td>
-                        <td
-                          style={{
-                            fontWeight: isLatestOverall ? 700 : 500,
-                            fontSize: 12.5,
-                            lineHeight: 1.35,
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {isLatestOverall ? (
-                            <>
-                              <span style={{ display: "block", color: "#1d4ed8", fontSize: 11.5 }}>
-                                [최신]
-                              </span>
-                              <span>{w.week_label}</span>
-                            </>
-                          ) : (
-                            w.week_label
-                          )}
-                        </td>
-                        <td style={{ minWidth: 0 }}>
-                          <button
-                            type="button"
-                            onClick={() => openMaterial(w)}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: 12 }}>
+              {sortedCompanies.map((comp) => {
+                const order = teamOrder[comp.name] || [];
+                const compTeams = teams
+                  .filter((t) => t.company_id === comp.id)
+                  .sort((a, b) => {
+                    const ia = order.indexOf(a.name);
+                    const ib = order.indexOf(b.name);
+                    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+                  });
+
+                if (compTeams.length === 0) return null;
+
+                return (
+                  <div
+                    key={comp.id}
+                    style={{
+                      border: "1px solid #cbd5e1",
+                      borderRadius: 12,
+                      padding: 14,
+                      background: "#f8fafc",
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontWeight: 800,
+                        fontSize: 15,
+                        color: "#0f172a",
+                        paddingBottom: 8,
+                        marginBottom: 10,
+                        borderBottom: "1px solid #e2e8f0",
+                      }}
+                    >
+                      {comp.name}
+                    </div>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {compTeams.map((t) => {
+                        const sub = submissions.find((s) => s.company_id === comp.id && s.team_id === t.id);
+                        const signCount = acknowledgements.filter(
+                          (a) => a.company_id === comp.id && a.team_id === t.id
+                        ).length;
+
+                        return (
+                          <div
+                            key={t.id}
                             style={{
-                              background: "transparent",
-                              border: "none",
-                              padding: 0,
-                              textAlign: "left",
-                              cursor: "pointer",
-                              color: "#0f172a",
-                              fontWeight: 600,
-                              fontSize: 13.5,
-                              lineHeight: 1.4,
-                              wordBreak: "keep-all",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: 8,
+                              padding: "8px 10px",
+                              borderRadius: 8,
+                              background: "#ffffff",
+                              border: "1px solid #e2e8f0",
                             }}
                           >
-                            {displayTitle}
-                            {w.topic && w.title && w.title !== w.topic ? (
-                              <span
-                                className="muted"
-                                style={{
-                                  display: "block",
-                                  fontWeight: 400,
-                                  marginTop: 2,
-                                  fontSize: 12,
-                                }}
+                            <div>
+                              <b style={{ fontSize: 13.5 }}>{t.name}</b>
+                              <div style={{ fontSize: 11.5, color: sub ? "#15803d" : "#64748b", marginTop: 2 }}>
+                                {sub
+                                  ? `조장(${sub.leader_name}) 등록 · 서명 ${signCount}명`
+                                  : `조장 미등록 · 서명 ${signCount}명`}
+                              </div>
+                            </div>
+
+                            <div style={{ display: "flex", gap: 5 }}>
+                              <Link
+                                href={`/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(t.id)}`}
+                                className="btn secondary"
+                                style={{ padding: "5px 9px", fontSize: 12, textDecoration: "none" }}
                               >
-                                ({w.topic})
-                              </span>
-                            ) : null}
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-
-              {totalPages > 1 && (
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "center",
-                    alignItems: "center",
-                    gap: 8,
-                    marginTop: 14,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    style={{ padding: "6px 12px", fontSize: 12.5 }}
-                    disabled={currentPage === 1}
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  >
-                    이전
-                  </button>
-
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(
-                    (pageNum) => (
-                      <button
-                        key={pageNum}
-                        type="button"
-                        className={
-                          pageNum === currentPage ? "btn" : "btn secondary"
-                        }
-                        style={{
-                          padding: "6px 11px",
-                          fontSize: 12.5,
-                          minWidth: 36,
-                        }}
-                        onClick={() => setCurrentPage(pageNum)}
-                      >
-                        {pageNum}
-                      </button>
-                    )
-                  )}
-
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    style={{ padding: "6px 12px", fontSize: 12.5 }}
-                    disabled={currentPage === totalPages}
-                    onClick={() =>
-                      setCurrentPage((p) => Math.min(totalPages, p + 1))
-                    }
-                  >
-                    다음
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {selectedMaterial && (
-            <div
-              style={{
-                marginTop: 16,
-                padding: 16,
-                borderRadius: 10,
-                border: "1px solid #cbd5e1",
-                background: "#f8fafc",
-              }}
-            >
-              <div className="row between" style={{ marginBottom: 8 }}>
-                <b style={{ fontSize: 15.5, color: "#0f172a" }}>
-                  {selectedMaterial.week_label} —{" "}
-                  {selectedMaterial.title || selectedMaterial.topic}
-                </b>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  style={{ padding: "4px 10px", fontSize: 12 }}
-                  onClick={() => {
-                    setSelectedMaterial(null);
-                    setMaterialPhotos([]);
-                  }}
-                >
-                  닫기
-                </button>
-              </div>
-              {selectedMaterial.topic && (
-                <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
-                  주제: {selectedMaterial.topic}
-                </div>
-              )}
-              <div
-                style={{
-                  whiteSpace: "pre-wrap",
-                  fontSize: 14,
-                  lineHeight: 1.75,
-                }}
-              >
-                {selectedMaterial.content}
-              </div>
-{materialPhotos.length > 0 && (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr",
-                    gap: 12,
-                    marginTop: 12,
-                  }}
-                >
-                  {materialPhotos.map((url, i) => (
-                    <a
-                      key={i}
-                      href={url}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ display: "block" }}
-                    >
-                      <img
-                        src={url}
-                        alt={`교육자료 사진 ${i + 1}`}
-                        style={{
-                          width: "100%",
-                          height: "auto",
-                          maxHeight: "75vh",
-                          objectFit: "contain",
-                          display: "block",
-                          borderRadius: 8,
-                          border: "1px solid #cbd5e1",
-                          background: "#ffffff",
-                        }}
-                      />
-                    </a>
-                  ))}
-                </div>
-              )}
+                                조장
+                              </Link>
+                              <Link
+                                href={`/tbm?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(t.id)}`}
+                                className="btn"
+                                style={{ padding: "5px 9px", fontSize: 12, textDecoration: "none" }}
+                              >
+                                서명
+                              </Link>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

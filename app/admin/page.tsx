@@ -163,7 +163,7 @@ const DEFAULT_SAFETY_POINT =
     }
   }, []);
 
-  function saveSafetyPoint() {
+async function saveSafetyPoint() {
     const trimmed = safetyPointInput.trim();
     if (!trimmed) {
       setSafetyPointMsg("전광판에 표시할 문구를 입력해 주세요.");
@@ -172,7 +172,12 @@ const DEFAULT_SAFETY_POINT =
     try {
       window.localStorage.setItem(SAFETY_POINT_STORAGE_KEY, trimmed);
       setSafetyPointInput(trimmed);
-      setSafetyPointMsg("메인 화면 안전 POINT 전광판 문구가 저장되었습니다.");
+
+      if (configured && weeks.length > 0) {
+        await supabase.from("tbm_weeks").update({ topic: trimmed }).eq("id", weeks[0].id);
+        load();
+      }
+      setSafetyPointMsg("전광판 문구 및 모든 조장·작업자 TBM 화면의 금주 강조 포인트에 반영되었습니다.");
     } catch {
       setSafetyPointMsg("문구 저장 중 오류가 발생했습니다.");
     }
@@ -1250,216 +1255,6 @@ const teamOrder: Record<string, string[]> = {
           )}
         </div>
 
-        {/* 새 TBM 교육자료 등록 및 목록 */}
-        <div className="section card">
-          <h2>{editingId ? "TBM 교육자료 수정" : "새 TBM 교육자료 등록"}</h2>
-          <div className="formgrid">
-            <div className="field">
-              <label>교육 회차</label>
-              <input className="input" value={label} onChange={(e) => setLabel(e.target.value)} />
-            </div>
-            <div className="field">
-              <label>자료 제목</label>
-              <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
-            </div>
-            <div className="field">
-              <label>교육 시작일</label>
-              <input
-                className="input"
-                type="date"
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label>교육 종료일</label>
-              <input
-                className="input"
-                type="date"
-                value={end}
-                onChange={(e) => setEnd(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="field">
-            <label>교육 주제</label>
-            <input
-              className="input"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="예: 겨울철 전기화재 예방"
-            />
-          </div>
-
-          <div className="field">
-            <label>교육 내용</label>
-            <textarea
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder={"1. 주요 위험요인\n2. 안전수칙\n3. 작업 전 확인사항"}
-            />
-          </div>
-
-          <div className="field">
-            <label>교육 사진 첨부 (최대 5장 / 1장당 5MB 이하)</label>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              multiple
-              onChange={handlePhotoSelect}
-            />
-
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 12 }}>
-              {existingPhotos.map((photo, index) => (
-                <div key={photo.path} style={{ position: "relative" }}>
-                  <img
-                    src={photo.url}
-                    alt={`기존 사진 ${index + 1}`}
-                    style={{ width: 120, height: 100, objectFit: "cover", borderRadius: 8 }}
-                  />
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => {
-                      setRemovedPhotoPaths((prev) => [...prev, photo.path]);
-                      setExistingPhotos((prev) => prev.filter((p) => p.path !== photo.path));
-                    }}
-                  >
-                    삭제
-                  </button>
-                </div>
-              ))}
-
-              {selectedPreviewUrls.map((url, index) => (
-                <div key={index} style={{ position: "relative" }}>
-                  <img
-                    src={url}
-                    alt={`첨부 사진 ${index + 1}`}
-                    style={{ width: 120, height: 100, objectFit: "cover", borderRadius: 8 }}
-                  />
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => removeSelectedPhoto(index)}
-                  >
-                    삭제
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <button className="btn" onClick={publish}>
-            {editingId ? "수정 내용 저장" : "교육자료 게시"}
-          </button>
-
-          {editingId && (
-            <button className="btn secondary" style={{ marginLeft: 8 }} onClick={cancelEdit}>
-              수정 취소
-            </button>
-          )}
-
-          <div className="section">
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 12,
-              }}
-            >
-              <h2>최근 교육자료</h2>
-              <button
-                className="btn secondary"
-                onClick={() => setSelectedWeekId("all")}
-                style={{
-                  background: selectedWeekId === "all" ? "#dbeafe" : undefined,
-                  fontWeight: selectedWeekId === "all" ? "bold" : "normal",
-                }}
-              >
-                전체 보기
-              </button>
-            </div>
-            <div className="tablewrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>교육 회차</th>
-                    <th>주제</th>
-                    <th>게시 상태</th>
-                    <th>교육 기간</th>
-                    <th>관리</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {weeks.map((w) => (
-                    <tr key={w.id}>
-                      <td>
-                        <button
-                          className="btn secondary"
-                          style={{
-                            background: selectedWeekId === w.id ? "#dbeafe" : undefined,
-                            fontWeight: selectedWeekId === w.id ? "bold" : "normal",
-                          }}
-                          onClick={() => setSelectedWeekId(w.id)}
-                        >
-                          {w.week_label}
-                        </button>
-                      </td>
-                      <td>{w.topic}</td>
-<td>
-                        {(() => {
-                          const now = new Date();
-                          const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-                          const isScheduled = w.is_published && w.starts_at > todayYmd;
-                          if (!w.is_published) {
-                            return <span className="pill wait">미게시</span>;
-                          }
-                          if (isScheduled) {
-                            return (
-                              <span
-                                className="pill"
-                                style={{ background: "#fef3c7", color: "#b45309", fontWeight: 700 }}
-                              >
-                                예약 대기 ({w.starts_at} 공개)
-                              </span>
-                            );
-                          }
-                          return <span className="pill ok">게시 중</span>;
-                        })()}
-                      </td>
-                      <td>
-                        {w.starts_at} ~ {w.ends_at}
-                      </td>
-                      <td>
-                        <button className="btn secondary" onClick={() => startEdit(w)}>
-                          수정
-                        </button>
-                        <button
-                          className="btn secondary"
-                          style={{ marginLeft: 6 }}
-                          onClick={() => removeWeek(w.id)}
-                        >
-                          삭제
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-
-                  {!weeks.length && (
-                    <tr>
-                      <td colSpan={5} className="empty">
-                        등록된 자료가 없습니다.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-          {msg && <p className="muted">{msg}</p>}
-        </div>
 
 {/* 1. 정기 안전교육 조별 통합 현황 */}
         <div className="section card">

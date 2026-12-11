@@ -2,6 +2,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import QRCode from "qrcode";
 import { supabase, configured } from "@/lib/supabase";
 
 type Company = { id: string; name: string };
@@ -10,9 +11,8 @@ type Week = {
   id: string;
   week_label: string;
   topic: string;
-  title?: string;
-  content?: string;
-  photo_paths?: string[];
+  starts_at?: string;
+  ends_at?: string;
 };
 type ProcessRule = {
   id: string;
@@ -22,17 +22,23 @@ type ProcessRule = {
 type WorkerEntry = {
   id: string;
   worker_name: string;
-  individual_scheduled: boolean;
   selected_rules: string[];
   signature_data: string | null;
-  has_drawn: boolean;
 };
+
+const QUICK_HAZARD_CHIPS = [
+  "크레인·호이스트 인양 하부 출입통제 및 줄걸이 상태 확인",
+  "설비 점검·정비·이물질 제거 전 전원 차단(LOTO) 준수",
+  "코일·강관 중량물 전도·끼임 주의 및 받침목·고임목 확인",
+  "지게차 운행구간 제한속도 준수 및 사각지대 보행자 확인",
+  "용접·그라인더 화기작업 불티 비산방지 및 소화기 비치",
+];
 
 function getProcessByTeamName(teamName: string): string {
   if (["P5", "P9", "P10", "C1", "P1", "P7", "P8"].includes(teamName)) return "조관";
   if (["SL2", "SL5"].includes(teamName)) return "슬리터";
   if (["SCP1", "SCP2"].includes(teamName)) return "도장";
-if (["1출하", "2출하"].includes(teamName)) return "출하";
+  if (["1출하", "2출하"].includes(teamName)) return "출하";
   if (["1공무", "2공무"].includes(teamName)) return "공무";
   if (["1공장 전기파트", "2공장 전기파트", "전기파트"].includes(teamName)) return "전기";
   if (["1품질", "2품질", "품질파트"].includes(teamName)) return "품질";
@@ -54,83 +60,83 @@ function buildEduIso(dateYmd: string, hour: string, minute: string): string {
   return new Date(y, m - 1, d, Number(hour) || 0, Number(minute) || 0, 0, 0).toISOString();
 }
 
+function getWeekBounds(dateYmd: string) {
+  const [y, m, d] = dateYmd.split("-").map(Number);
+  const base = y && m && d ? new Date(y, m - 1, d) : new Date();
+  const day = base.getDay();
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  const mon = new Date(base);
+  mon.setDate(base.getDate() + diffToMon);
+  const sun = new Date(mon);
+  sun.setDate(mon.getDate() + 6);
+
+  const weekOfMonth = Math.ceil(mon.getDate() / 7);
+  const label = `${mon.getFullYear()}년 ${mon.getMonth() + 1}월 ${weekOfMonth}주차`;
+  const startsAt = `${mon.getFullYear()}-${pad2(mon.getMonth() + 1)}-${pad2(mon.getDate())}`;
+  const endsAt = `${sun.getFullYear()}-${pad2(sun.getMonth() + 1)}-${pad2(sun.getDate())}`;
+  return { label, startsAt, endsAt };
+}
+
 function LeaderForm() {
   const searchParams = useSearchParams();
+  const initialCompanyId = searchParams.get("c") || "";
+  const initialTeamId = searchParams.get("t") || "";
   const initialWeekId = searchParams.get("w") || "";
 
   const [companies, setCompanies] = useState<Company[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [weeks, setWeeks] = useState<Week[]>([]);
   const [processRules, setProcessRules] = useState<ProcessRule[]>([]);
-const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
+
+  const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
   const [startHour, setStartHour] = useState<string>("08");
   const [startMinute, setStartMinute] = useState<string>("00");
   const [endHour, setEndHour] = useState<string>("08");
-  const [endMinute, setEndMinute] = useState<string>("30");
+  const [endMinute, setEndMinute] = useState<string>("15");
 
   const [company, setCompany] = useState("");
   const [team, setTeam] = useState("");
-  const [week, setWeek] = useState("");
+  const [activeWeekId, setActiveWeekId] = useState("");
   const [leader, setLeader] = useState("");
   const [healthStatus, setHealthStatus] = useState("이상없음");
   const [dailyHazard, setDailyHazard] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [fileInputKey, setFileInputKey] = useState(0);
+
   const [msg, setMsg] = useState("");
   const [isErrorMsg, setIsErrorMsg] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [canRetry, setCanRetry] = useState(false);
-  const [submittedDone, setSubmittedDone] = useState(false);
 
-  // 다같이 서명 모달 및 개별진행 상태 (기본값: 개별진행 체크)
+  // 제출 완료 후 QR / URL / 카톡 공유 모달 상태
+  const [shareModal, setShareModal] = useState<{
+    companyName: string;
+    teamName: string;
+    leaderName: string;
+    dateTimeText: string;
+    hazardText: string;
+    shareUrl: string;
+    qrDataUrl: string;
+  } | null>(null);
+  const [shareCopyMsg, setShareCopyMsg] = useState("");
+
+  // 한 폰에서 조원 서명 같이 받기 (현장 합동 서명 모달)
   const [batchModalOpen, setBatchModalOpen] = useState(false);
   const [modalMsg, setModalMsg] = useState("");
   const [workerName, setWorkerName] = useState("");
-  const [individualScheduled, setIndividualScheduled] = useState(true);
   const [workerSelectedRules, setWorkerSelectedRules] = useState<string[]>([]);
   const [workerEntries, setWorkerEntries] = useState<WorkerEntry[]>([]);
   const [hasDrawn, setHasDrawn] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-const [submittedWorkers, setSubmittedWorkers] = useState<
-    {
-      id: string;
-      worker_name: string;
-      status?: string;
-      is_individual_scheduled?: boolean;
-      acknowledged_at?: string | null;
-    }[]
+  const [submittedWorkers, setSubmittedWorkers] = useState<
+    { id: string; worker_name: string; status?: string; is_individual_scheduled?: boolean }[]
   >([]);
   const [loadingWorkers, setLoadingWorkers] = useState(false);
-  const [weekPhotoUrls, setWeekPhotoUrls] = useState<string[]>([]);
 
-  const selectedWeekObj = weeks.find((w) => w.id === week) || null;
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const paths = selectedWeekObj?.photo_paths || [];
-      if (!configured || paths.length === 0) {
-        if (active) setWeekPhotoUrls([]);
-        return;
-      }
-      const urls: string[] = [];
-      for (const path of paths) {
-        const { data, error } = await supabase.storage
-          .from("tbm-education-photos")
-          .createSignedUrl(path, 3600);
-        if (!error && data?.signedUrl) {
-          urls.push(data.signedUrl);
-        }
-      }
-      if (active) setWeekPhotoUrls(urls);
-    })();
-    return () => {
-      active = false;
-    };
-  }, [selectedWeekObj]);
+  const latestEmphasisTopic = weeks[0]?.topic || "";
 
   function setNotice(text: string, isError = false) {
     setMsg(text);
@@ -149,7 +155,7 @@ const [submittedWorkers, setSubmittedWorkers] = useState<
     setLoadingWorkers(true);
     const { data } = await supabase
       .from("tbm_acknowledgements")
-      .select("id, worker_name, status, is_individual_scheduled, acknowledged_at")
+      .select("id, worker_name, status, is_individual_scheduled")
       .eq("week_id", targetWeek)
       .eq("company_id", targetCompany)
       .eq("team_id", targetTeam)
@@ -159,48 +165,72 @@ const [submittedWorkers, setSubmittedWorkers] = useState<
   }
 
   useEffect(() => {
-    loadSubmittedWorkers(week, company, team);
-  }, [week, company, team]);
+    if (activeWeekId && company && team) {
+      loadSubmittedWorkers(activeWeekId, company, team);
+    } else {
+      setSubmittedWorkers([]);
+    }
+  }, [activeWeekId, company, team]);
 
-useEffect(() => {
+  useEffect(() => {
     if (!configured) return;
     (async () => {
-      const now = new Date();
-      const todayYmd = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
       const [c, t, w, r] = await Promise.all([
         supabase.from("companies").select("id,name").eq("active", true).order("name"),
         supabase.from("teams").select("id,name,company_id").eq("active", true).order("name"),
         supabase
           .from("tbm_weeks")
-          .select("id,week_label,topic,title,content,photo_paths")
+          .select("id,week_label,topic,starts_at,ends_at")
           .eq("is_published", true)
-          .lte("starts_at", todayYmd)
-          .order("starts_at", { ascending: false }),
-        supabase.from("tbm_process_rules").select("id,process_name,rule_text"),
+          .order("starts_at", { ascending: false })
+          .limit(20),
+        supabase
+          .from("tbm_process_rules")
+          .select("id,process_name,rule_text")
+          .eq("active", true)
+          .order("sort_order", { ascending: true })
+          .order("created_at", { ascending: true }),
       ]);
 
       const companyOrder = ["동아스틸", "다인스틸", "나로스틸", "세현스틸", "에스로지스"];
-      setCompanies(
-        (c.data || []).sort(
-          (a, b) => companyOrder.indexOf(a.name) - companyOrder.indexOf(b.name)
-        )
+      const loadedCompanies = (c.data || []).sort(
+        (a, b) => companyOrder.indexOf(a.name) - companyOrder.indexOf(b.name)
       );
-      setTeams(t.data || []);
+      const loadedTeams = t.data || [];
+      const loadedWeeks = (w.data as Week[]) || [];
+
+      setCompanies(loadedCompanies);
+      setTeams(loadedTeams);
+      setWeeks(loadedWeeks);
       setProcessRules((r.data as ProcessRule[]) || []);
 
-      const loadedWeeks = (w.data as Week[]) || [];
-      setWeeks(loadedWeeks);
+      if (initialCompanyId && loadedCompanies.some((item) => item.id === initialCompanyId)) {
+        setCompany(initialCompanyId);
+        if (
+          initialTeamId &&
+          loadedTeams.some((item) => item.id === initialTeamId && item.company_id === initialCompanyId)
+        ) {
+          setTeam(initialTeamId);
+        }
+      } else if (initialTeamId) {
+        const matchedTeam = loadedTeams.find((item) => item.id === initialTeamId);
+        if (matchedTeam) {
+          setCompany(matchedTeam.company_id);
+          setTeam(matchedTeam.id);
+        }
+      }
+
       if (initialWeekId && loadedWeeks.some((item) => item.id === initialWeekId)) {
-        setWeek(initialWeekId);
+        setActiveWeekId(initialWeekId);
       } else if (loadedWeeks[0]) {
-        setWeek(loadedWeeks[0].id);
+        setActiveWeekId(loadedWeeks[0].id);
       }
     })();
-  }, [initialWeekId]);
+  }, [initialCompanyId, initialTeamId, initialWeekId]);
 
   const filtered = teams.filter((t) => t.company_id === company);
-  const selectedCompanyName = companies.find((c) => c.id === company)?.name;
-const teamOrder: Record<string, string[]> = {
+  const selectedCompanyName = companies.find((c) => c.id === company)?.name || "";
+  const teamOrder: Record<string, string[]> = {
     동아스틸: ["1공장 전기파트", "2공장 전기파트", "품질파트", "기타부서"],
     다인스틸: ["P5", "P9", "P10"],
     나로스틸: ["C1", "P1", "P7", "P8"],
@@ -208,7 +238,7 @@ const teamOrder: Record<string, string[]> = {
     에스로지스: ["1출하", "2출하"],
   };
   const orderedTeams = [...filtered].sort((a, b) => {
-    const order = teamOrder[selectedCompanyName || ""] || [];
+    const order = teamOrder[selectedCompanyName] || [];
     return order.indexOf(a.name) - order.indexOf(b.name);
   });
 
@@ -235,10 +265,7 @@ const teamOrder: Record<string, string[]> = {
     }
   }
 
-  const getCoords = (
-    e: React.MouseEvent | React.TouchEvent,
-    canvas: HTMLCanvasElement
-  ) => {
+  const getCoords = (e: React.MouseEvent | React.TouchEvent, canvas: HTMLCanvasElement) => {
     const rect = canvas.getBoundingClientRect();
     const scaleX = canvas.width / rect.width;
     const scaleY = canvas.height / rect.height;
@@ -255,7 +282,6 @@ const teamOrder: Record<string, string[]> = {
   };
 
   const startDrawing = (e: React.MouseEvent | React.TouchEvent) => {
-    if (individualScheduled) return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
@@ -270,7 +296,7 @@ const teamOrder: Record<string, string[]> = {
   };
 
   const draw = (e: React.MouseEvent | React.TouchEvent) => {
-    if (!isDrawing || !canvasRef.current || individualScheduled) return;
+    if (!isDrawing || !canvasRef.current) return;
     const canvas = canvasRef.current;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -288,55 +314,37 @@ const teamOrder: Record<string, string[]> = {
     setHasDrawn(false);
   };
 
-  function openBatchSignatureModal() {
-    setModalMsg("");
-    setIndividualScheduled(false);
-    setBatchModalOpen(true);
-  }
-
-  function closeBatchSignatureModal() {
-    setModalMsg("");
-    setBatchModalOpen(false);
-  }
-
   function addWorkerEntry() {
     const trimmed = workerName.trim();
     setModalMsg("");
 
     if (!trimmed) {
-      setModalMsg("근로자 이름을 입력해 주세요.");
+      setModalMsg("작업자 이름을 입력해 주세요.");
+      return;
+    }
+    if (minRequiredRules > 0 && workerSelectedRules.length < minRequiredRules) {
+      setModalMsg(`중점 안전수칙을 ${minRequiredRules}개 이상 체크해 주세요.`);
+      return;
+    }
+    if (!hasDrawn || !canvasRef.current) {
+      setModalMsg("서명란에 서명해 주세요.");
       return;
     }
 
-    if (!individualScheduled && (!hasDrawn || !canvasRef.current)) {
-      setModalMsg("서명란에 서명해 주세요. (또는 개별진행을 체크해 주세요)");
-      return;
-    }
-
-    if (!individualScheduled && minRequiredRules > 0 && workerSelectedRules.length < minRequiredRules) {
-      setModalMsg(`위험요인·안전수칙을 ${minRequiredRules}개 이상 선택해 주세요.`);
-      return;
-    }
-
-    const sig =
-      individualScheduled || !canvasRef.current
-        ? null
-        : canvasRef.current.toDataURL("image/png");
-
-    const entry: WorkerEntry = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      worker_name: trimmed,
-      individual_scheduled: individualScheduled,
-      selected_rules: individualScheduled ? [] : workerSelectedRules,
-      signature_data: sig,
-      has_drawn: !individualScheduled && hasDrawn,
-    };
-
-    setWorkerEntries((prev) => [...prev, entry]);
+    const sig = canvasRef.current.toDataURL("image/png");
+    setWorkerEntries((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        worker_name: trimmed,
+        selected_rules: workerSelectedRules,
+        signature_data: sig,
+      },
+    ]);
     setWorkerName("");
     setWorkerSelectedRules([]);
     clearCanvas();
-    setModalMsg(`${trimmed}님이 명단에 추가되었습니다.`);
+    setModalMsg(`${trimmed}님이 서명 명단에 추가되었습니다.`);
   }
 
   function removeWorkerEntry(id: string) {
@@ -389,17 +397,15 @@ const teamOrder: Record<string, string[]> = {
     });
   }
 
-function handleFilesChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFilesChange(e: React.ChangeEvent<HTMLInputElement>) {
     const picked = Array.from(e.target.files || []);
     if (picked.length === 0) return;
-
     const oversized = picked.find((f) => f.size > 20 * 1024 * 1024);
     if (oversized) {
       setNotice("사진 한 장당 20MB 이하로 올려 주세요.", true);
       setFileInputKey((k) => k + 1);
       return;
     }
-
     const newUrls = picked.map((f) => URL.createObjectURL(f));
     setFiles((prev) => [...prev, ...picked]);
     setPreviewUrls((prev) => [...prev, ...newUrls]);
@@ -422,40 +428,132 @@ function handleFilesChange(e: React.ChangeEvent<HTMLInputElement>) {
     setFileInputKey((k) => k + 1);
   }
 
+  async function resolveWeekIdForDate(targetDateYmd: string): Promise<string> {
+    if (initialWeekId && weeks.some((w) => w.id === initialWeekId)) {
+      return initialWeekId;
+    }
+    const localMatched = weeks.find(
+      (w) =>
+        w.starts_at &&
+        w.ends_at &&
+        w.starts_at <= targetDateYmd &&
+        w.ends_at >= targetDateYmd
+    );
+    if (localMatched) return localMatched.id;
+
+    const { data: dbMatched } = await supabase
+      .from("tbm_weeks")
+      .select("id")
+      .eq("is_published", true)
+      .lte("starts_at", targetDateYmd)
+      .gte("ends_at", targetDateYmd)
+      .order("starts_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (dbMatched?.id) return dbMatched.id;
+
+    const { label, startsAt, endsAt } = getWeekBounds(targetDateYmd);
+    const { data: created } = await supabase
+      .from("tbm_weeks")
+      .insert({
+        title: "현장 위험예지(TBM)",
+        topic: latestEmphasisTopic || "작업 전 위험예지 및 공정별 안전수칙 준수",
+        content: "-",
+        week_label: label,
+        starts_at: startsAt,
+        ends_at: endsAt,
+        is_published: true,
+      })
+      .select("id,week_label,topic,starts_at,ends_at")
+      .single();
+
+    if (created?.id) {
+      setWeeks((prev) => [created as Week, ...prev]);
+      return created.id;
+    }
+
+    return weeks[0]?.id || "";
+  }
+
+  async function openSharePopupForTeam(params: {
+    weekId: string;
+    companyId: string;
+    teamId: string;
+    leaderName: string;
+    dateTimeText: string;
+    hazardText: string;
+  }) {
+    const cName = companies.find((c) => c.id === params.companyId)?.name || "";
+    const tName = teams.find((t) => t.id === params.teamId)?.name || "";
+    const shareUrl = `${window.location.origin}/tbm?w=${encodeURIComponent(
+      params.weekId
+    )}&c=${encodeURIComponent(params.companyId)}&t=${encodeURIComponent(params.teamId)}`;
+
+    let qrDataUrl = "";
+    try {
+      qrDataUrl = await QRCode.toDataURL(shareUrl, { width: 220, margin: 2 });
+    } catch {
+      qrDataUrl = "";
+    }
+
+    setShareCopyMsg("");
+    setShareModal({
+      companyName: cName,
+      teamName: tName,
+      leaderName: params.leaderName,
+      dateTimeText: params.dateTimeText,
+      hazardText: params.hazardText,
+      shareUrl,
+      qrDataUrl,
+    });
+  }
+
   async function upload() {
     if (submitting) return;
     setNotice("", false);
     setCanRetry(false);
 
-if (!eduDate) {
-      setNotice("교육 일자를 선택해 주세요.", true);
+    if (!eduDate) {
+      setNotice("실시 일자를 선택해 주세요.", true);
       return;
     }
     const startTotalMin = Number(startHour) * 60 + Number(startMinute);
     const endTotalMin = Number(endHour) * 60 + Number(endMinute);
     if (endTotalMin < startTotalMin) {
-      setNotice("교육 종료 시간은 시작 시간 이후로 선택해 주세요.", true);
+      setNotice("종료 시간은 시작 시간 이후로 선택해 주세요.", true);
       return;
     }
+    if (!company || !team || !leader.trim()) {
+      setNotice("소속 회사, 소속 조, 조장 성명을 입력해 주세요.", true);
+      return;
+    }
+    if (!dailyHazard.trim()) {
+      setNotice("금일 주요 작업 및 중점 위험요인·안전대책을 입력해 주세요.", true);
+      return;
+    }
+    if (files.length === 0) {
+      setNotice("현장 TBM 실시 사진을 1장 이상 첨부해 주세요.", true);
+      return;
+    }
+
     const eduIso = buildEduIso(eduDate, startHour, startMinute);
-
-    if (!company || !team || !week || !leader.trim() || files.length === 0) {
-      setNotice("모든 항목과 사진을 1장 이상 첨부해 주세요.", true);
-      return;
-    }
-
     setSubmitting(true);
-    setNotice("사진 용량을 최적화하여 업로드 중입니다...", false);
+    setNotice("현장 TBM 등록 및 서명 공유 링크 생성 중...", false);
 
     try {
-      const uploadedPaths: string[] = [];
+      const targetWeekId = await resolveWeekIdForDate(eduDate);
+      if (!targetWeekId) {
+        throw new Error("TBM 주차 정보를 확인할 수 없습니다. 관리자에게 문의해 주세요.");
+      }
 
+      const uploadedPaths: string[] = [];
       for (let i = 0; i < files.length; i++) {
         const currentFile = files[i];
         const compressed = await compressImage(currentFile);
         const isJpeg = compressed !== currentFile;
         const ext = isJpeg ? "jpg" : currentFile.name.split(".").pop() || "jpg";
-        const path = `${week}/${team}/${Date.now()}_${i}.${ext}`;
+        const path = `${targetWeekId}/${team}/${Date.now()}_${i}.${ext}`;
         const up = await supabase.storage.from("tbm-photos").upload(path, compressed, {
           upsert: false,
           contentType: isJpeg ? "image/jpeg" : currentFile.type,
@@ -466,57 +564,62 @@ if (!eduDate) {
         uploadedPaths.push(path);
       }
 
-      const primaryPath = uploadedPaths[0];
-
+      const hazardFinal = dailyHazard.trim();
       const { error } = await supabase.from("tbm_team_submissions").upsert(
         {
-          week_id: week,
+          week_id: targetWeekId,
           company_id: company,
           team_id: team,
           leader_name: leader.trim(),
           health_status: healthStatus,
-daily_hazard: dailyHazard.trim() || "특이사항 없음",
-          photo_path: primaryPath,
+          daily_hazard: hazardFinal,
+          photo_path: uploadedPaths[0],
           photo_paths: uploadedPaths,
           submitted_at: eduIso,
         },
         { onConflict: "week_id,team_id" }
       );
       if (error) {
-        throw new Error("제출 기록 저장 실패: " + error.message);
+        throw new Error("TBM 등록 저장 실패: " + error.message);
       }
 
       if (workerEntries.length > 0) {
         const rows = workerEntries.map((entry) => ({
-          week_id: week,
+          week_id: targetWeekId,
           company_id: company,
           team_id: team,
           worker_name: entry.worker_name,
           selected_rules: entry.selected_rules || [],
-          signature_data: entry.individual_scheduled ? null : entry.signature_data,
-          status: entry.individual_scheduled ? "개별진행" : "완료",
-          is_individual_scheduled: entry.individual_scheduled,
-          acknowledged_at: entry.individual_scheduled ? null : eduIso,
+          signature_data: entry.signature_data,
+          status: "완료",
+          is_individual_scheduled: false,
+          acknowledged_at: eduIso,
         }));
         const { error: ackError } = await supabase
           .from("tbm_acknowledgements")
           .insert(rows);
         if (ackError) {
-          throw new Error(
-            "근로자 서명/개별진행 저장 실패: " + ackError.message
-          );
+          throw new Error("현장 합동 서명 저장 실패: " + ackError.message);
         }
       }
 
+      setActiveWeekId(targetWeekId);
       setWorkerEntries([]);
       setWorkerName("");
-      setIndividualScheduled(true);
       setWorkerSelectedRules([]);
       clearCanvas();
       setBatchModalOpen(false);
-      await loadSubmittedWorkers(week, company, team);
-      setSubmittedDone(true);
-      setNotice("조별 TBM 일지, 현장 사진 및 근로자 등록이 저장되었습니다.", false);
+      await loadSubmittedWorkers(targetWeekId, company, team);
+
+      setNotice("TBM 등록이 완료되었습니다. 아래 QR 또는 카톡 링크를 작업자들에게 공유해 주세요.", false);
+      await openSharePopupForTeam({
+        weekId: targetWeekId,
+        companyId: company,
+        teamId: team,
+        leaderName: leader.trim(),
+        dateTimeText: `${eduDate} (${startHour}:${startMinute} ~ ${endHour}:${endMinute})`,
+        hazardText: hazardFinal,
+      });
     } catch (err: any) {
       setNotice(
         (err?.message || "전송 중 오류가 발생했습니다.") +
@@ -529,143 +632,81 @@ daily_hazard: dailyHazard.trim() || "특이사항 없음",
     }
   }
 
-function handleContinueNextWorker() {
-    setSubmittedDone(false);
-    setNotice("", false);
-    setCanRetry(false);
-    clearPhotos();
-    setDailyHazard("");
-    setWorkerName("");
-    setWorkerSelectedRules([]);
-    clearCanvas();
-    openBatchSignatureModal();
+  async function copyShareUrl() {
+    if (!shareModal) return;
+    try {
+      await navigator.clipboard.writeText(shareModal.shareUrl);
+      setShareCopyMsg("서명 링크가 복사되었습니다! 단톡방에 붙여넣기 하세요.");
+    } catch {
+      window.prompt("아래 링크를 복사해 단톡방에 공유해 주세요:", shareModal.shareUrl);
+    }
   }
 
-  function handleResetAll() {
-    setSubmittedDone(false);
-    setNotice("", false);
-    setCanRetry(false);
-setLeader("");
-    setHealthStatus("이상없음");
-    setDailyHazard("");
-    clearPhotos();
-    setWorkerEntries([]);
-    setWorkerName("");
-    setIndividualScheduled(true);
-    setWorkerSelectedRules([]);
-    clearCanvas();
-    setBatchModalOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  async function shareToKakaoOrMobile() {
+    if (!shareModal) return;
+    const text = `[DOSCO 현장 TBM 서명 요청]\n• 소속/조: ${shareModal.companyName} / ${shareModal.teamName}\n• 일시: ${shareModal.dateTimeText}\n• 금일 위험요인: ${shareModal.hazardText}\n\n아래 링크를 눌러 공정 안전수칙 체크 및 본인 서명을 완료해 주세요.\n${shareModal.shareUrl}`;
+
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: `${shareModal.companyName} ${shareModal.teamName} TBM 서명`,
+          text,
+          url: shareModal.shareUrl,
+        });
+        return;
+      } catch {
+        // 사용자가 공유 창을 닫은 경우 클립보드 복사로 대체
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareCopyMsg("카카오톡 공유용 안내 문구와 링크가 복사되었습니다! 카톡방에 붙여넣기 하세요.");
+    } catch {
+      window.prompt("아래 문구를 복사해 카카오톡에 붙여넣어 주세요:", text);
+    }
   }
 
   return (
     <main className="mobile">
       <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-        <Link href="/tbm/regular" className="btn secondary">
-          ← 정기 TBM
-        </Link>
         <Link href="/tbm-main" className="btn secondary">
-          TBM 메뉴
+          ← TBM 메뉴
+        </Link>
+        <Link href="/tbm/status" className="btn secondary">
+          실시 현황
         </Link>
       </div>
 
       <div className="mobilehero">
-        <div style={{ fontSize: 12, opacity: 0.8 }}>DONG-A STEEL · LEADER</div>
-        <h1>조장등록 (조별 TBM 사진 제출)</h1>
-        <div style={{ fontSize: 13, opacity: 0.85 }}>
-          교육자료 확인 · 사진 첨부 · 개별진행 / 한꺼번에 진행
+        <div style={{ fontSize: 12, opacity: 0.85 }}>DONG-A STEEL · FIELD TBM</div>
+        <h1>조장 현장 TBM 실시 등록</h1>
+        <div style={{ fontSize: 13, opacity: 0.9 }}>
+          등록 즉시 QR코드 · 카톡 서명 링크 자동 생성
         </div>
       </div>
 
-      {selectedWeekObj && (
+      {latestEmphasisTopic && (
         <div
           className="card"
           style={{
             marginBottom: 12,
-            background: "#f8fafc",
-            border: "1px solid #cbd5e1",
+            padding: "10px 14px",
+            background: "#eff6ff",
+            border: "1px solid #93c5fd",
+            fontSize: 13,
+            color: "#1e3a8a",
           }}
         >
-          <div className="row between" style={{ marginBottom: 6 }}>
-            <b style={{ fontSize: 13.5, color: "#1e3a8a" }}>
-              금주 교육자료 · {selectedWeekObj.week_label}
-            </b>
-            <span className="pill ok" style={{ fontSize: 11.5 }}>
-              교육 진행용
-            </span>
-          </div>
-          <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 4 }}>
-            {selectedWeekObj.topic}{" "}
-            {selectedWeekObj.title ? `— ${selectedWeekObj.title}` : ""}
-          </div>
-{selectedWeekObj.content && (
-            <div
-              style={{
-                whiteSpace: "pre-wrap",
-                fontSize: 13,
-                lineHeight: 1.6,
-                color: "#334155",
-              }}
-            >
-              {selectedWeekObj.content}
-            </div>
-          )}
-{weekPhotoUrls.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: "#1e3a8a", marginBottom: 6 }}>
-                교육 사진
-              </div>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr",
-                  gap: 10,
-                }}
-              >
-                {weekPhotoUrls.map((url, index) => (
-                  <a key={index} href={url} target="_blank" rel="noreferrer" style={{ display: "block" }}>
-                    <img
-                      src={url}
-                      alt={`교육 사진 ${index + 1}`}
-                      style={{
-                        width: "100%",
-                        height: "auto",
-                        maxHeight: "75vh",
-                        objectFit: "contain",
-                        borderRadius: 8,
-                        border: "1px solid #cbd5e1",
-                        background: "#ffffff",
-                        display: "block",
-                      }}
-                    />
-                  </a>
-                ))}
-              </div>
-              <p className="muted" style={{ fontSize: 11.5, margin: "6px 0 0 0" }}>
-                사진을 누르면 크게 볼 수 있습니다.
-              </p>
-            </div>
-          )}
+          <b>📢 금주 현장 강조 포인트:</b> {latestEmphasisTopic}
         </div>
       )}
 
       <div className="card">
-        {!configured && (
-          <p className="muted">Supabase 연결 후 사용할 수 있습니다.</p>
-        )}
-        <div className="field">
-          <label>교육 회차</label>
-          <select value={week} onChange={(e) => setWeek(e.target.value)}>
-            <option value="">회차 선택</option>
-            {weeks.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.week_label} · {w.topic}
-              </option>
-            ))}
-          </select>
-        </div>
-<div className="field">
-          <label>교육 일시 (기본: 당일 08:00 ~ 08:30)</label>
+        {!configured && <p className="muted">Supabase 연결 후 사용할 수 있습니다.</p>}
+
+        <div className="field" style={{ marginTop: 0 }}>
+          <label>1. 실시 일자 및 TBM 시간</label>
           <input
             type="date"
             className="input"
@@ -714,7 +755,7 @@ setLeader("");
         </div>
 
         <div className="field">
-          <label>소속 회사</label>
+          <label>2. 소속 회사</label>
           <select
             value={company}
             onChange={(e) => {
@@ -731,8 +772,9 @@ setLeader("");
             ))}
           </select>
         </div>
+
         <div className="field">
-          <label>소속 조</label>
+          <label>3. 소속 조 (라인)</label>
           <select
             value={team}
             onChange={(e) => {
@@ -749,7 +791,33 @@ setLeader("");
           </select>
         </div>
 
-        {week && company && team && (
+        {/* 선택한 조의 공정별 중점 안전수칙 자동 안내 */}
+        {team && applicableRules.length > 0 && (
+          <div
+            style={{
+              background: "#f8fafc",
+              border: "1px solid #cbd5e1",
+              borderRadius: 10,
+              padding: 11,
+              marginTop: 12,
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a", marginBottom: 6 }}>
+              ⚙️ [{currentProcess} 공정] 작업자 체크용 중점 안전수칙 ({applicableRules.length}개)
+            </div>
+            <ul style={{ margin: "0 0 0 16px", padding: 0, fontSize: 12.5, color: "#334155", lineHeight: 1.5 }}>
+              {applicableRules.slice(0, 5).map((r) => (
+                <li key={r.id}>{r.rule_text}</li>
+              ))}
+            </ul>
+            <div style={{ fontSize: 11.5, color: "#2563eb", marginTop: 6, fontWeight: 600 }}>
+              ※ 공유 링크를 받은 작업자들은 위 안전수칙 중 2개 이상을 직접 체크 후 서명합니다.
+            </div>
+          </div>
+        )}
+
+        {/* 우리 조 실시간 서명 현황 및 공유 링크 다시 열기 */}
+        {company && team && (
           <div
             style={{
               background: "#f0fdf4",
@@ -757,7 +825,6 @@ setLeader("");
               borderRadius: 10,
               padding: 12,
               marginTop: 12,
-              marginBottom: 14,
             }}
           >
             <div
@@ -765,95 +832,133 @@ setLeader("");
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
+                gap: 6,
                 marginBottom: 8,
               }}
             >
               <b style={{ fontSize: 13.5, color: "#166534" }}>
-                우리 조 서명/개별진행 현황 ({submittedWorkers.length}명)
+                우리 조 작업자 서명 현황 ({submittedWorkers.length}명 완료)
               </b>
               <button
                 type="button"
                 className="btn secondary"
                 style={{ padding: "4px 10px", fontSize: 12 }}
-                onClick={() => loadSubmittedWorkers(week, company, team)}
+                onClick={() => activeWeekId && loadSubmittedWorkers(activeWeekId, company, team)}
               >
                 {loadingWorkers ? "조회중..." : "새로고침"}
               </button>
             </div>
+
             {submittedWorkers.length > 0 ? (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {submittedWorkers.map((w, idx) => {
-                  const isPending =
-                    w.is_individual_scheduled || w.status === "개별진행";
-                  return (
-                    <span
-                      key={w.id}
-                      style={{
-                        background: "#fff",
-                        border: isPending
-                          ? "1px solid #fcd34d"
-                          : "1px solid #86efac",
-                        color: isPending ? "#b45309" : "#15803d",
-                        borderRadius: 999,
-                        padding: "3px 10px",
-                        fontSize: 12.5,
-                        fontWeight: 600,
-                      }}
-                    >
-                      {idx + 1}. {w.worker_name}{" "}
-                      {isPending ? "(개별진행)" : "✓"}
-                    </span>
-                  );
-                })}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                {submittedWorkers.map((w, idx) => (
+                  <span
+                    key={w.id}
+                    style={{
+                      background: "#fff",
+                      border: "1px solid #86efac",
+                      color: "#15803d",
+                      borderRadius: 999,
+                      padding: "3px 10px",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {idx + 1}. {w.worker_name} ✓
+                  </span>
+                ))}
               </div>
             ) : (
-              <div style={{ fontSize: 12.5, color: "#4b5563" }}>
-                아직 등록된 조원 내역이 없습니다.
+              <div style={{ fontSize: 12.5, color: "#4b5563", marginBottom: 8 }}>
+                아직 서명한 작업자가 없습니다. 등록 후 공유 링크를 전달해 주세요.
               </div>
+            )}
+
+            {activeWeekId && (
+              <button
+                type="button"
+                className="btn secondary"
+                style={{
+                  width: "100%",
+                  background: "#ffffff",
+                  borderColor: "#86efac",
+                  color: "#15803d",
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                }}
+                onClick={() =>
+                  openSharePopupForTeam({
+                    weekId: activeWeekId,
+                    companyId: company,
+                    teamId: team,
+                    leaderName: leader.trim() || "조장",
+                    dateTimeText: `${eduDate} (${startHour}:${startMinute} ~ ${endHour}:${endMinute})`,
+                    hazardText: dailyHazard.trim() || "공정별 안전수칙 준수",
+                  })
+                }
+              >
+                📲 우리 조 서명 QR코드 · 카톡 링크 열기
+              </button>
             )}
           </div>
         )}
 
         <div className="field">
-          <label>제출자(조장) 이름</label>
+          <label>4. 조장(실시자) 성명</label>
           <input
             className="input"
             value={leader}
             onChange={(e) => setLeader(e.target.value)}
-            placeholder="이름 입력"
+            placeholder="조장 이름 입력"
           />
         </div>
 
         <div className="field">
-          <label>작업자 건강 및 보호구 상태 점검</label>
-          <select
-            value={healthStatus}
-            onChange={(e) => setHealthStatus(e.target.value)}
-          >
-            <option value="이상없음">
-              전원 이상없음 (보호구 착용 및 건강 양호)
-            </option>
-            <option value="보호구 보완 조치 완료">
-              보호구 미비자 보완 조치 후 작업 투입
-            </option>
-            <option value="건강 이상자 작업 조정">
-              건강 이상자(음주·피로 등) 작업 제외/조정
-            </option>
+          <label>5. 작업자 건강 및 보호구 상태 점검</label>
+          <select value={healthStatus} onChange={(e) => setHealthStatus(e.target.value)}>
+            <option value="이상없음">전원 이상없음 (보호구 착용 및 건강 양호)</option>
+            <option value="보호구 보완 조치 완료">보호구 미비자 보완 조치 후 작업 투입</option>
+            <option value="건강 이상자 작업 조정">건강 이상자(음주·피로 등) 작업 제외/조정</option>
           </select>
         </div>
 
         <div className="field">
-          <label>금주 중점 위험요인 및 안전대책 (한 줄 요약)</label>
-          <input
-            className="input"
+          <label>6. 금일 주요 작업 및 중점 위험요인·안전대책</label>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 8 }}>
+            {QUICK_HAZARD_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() =>
+                  setDailyHazard((prev) =>
+                    prev.includes(chip) ? prev : prev ? `${prev}\n- ${chip}` : `- ${chip}`
+                  )
+                }
+                style={{
+                  padding: "4px 8px",
+                  borderRadius: 999,
+                  border: "1px solid #cbd5e1",
+                  background: "#f8fafc",
+                  color: "#334155",
+                  fontSize: 11.5,
+                  cursor: "pointer",
+                  textAlign: "left",
+                }}
+              >
+                + {chip.slice(0, 18)}...
+              </button>
+            ))}
+          </div>
+          <textarea
             value={dailyHazard}
             onChange={(e) => setDailyHazard(e.target.value)}
-            placeholder="예: 크레인 인양 하부 출입 통제 및 전선 피복 점검"
+            rows={3}
+            placeholder="금일 작업 내용과 핵심 위험요인·안전대책을 입력하거나 위 버튼을 눌러 추가하세요."
           />
         </div>
 
-<div className="field">
-          <label>TBM 실시 사진 (여러 장 선택 가능)</label>
+        <div className="field">
+          <label>7. 현장 TBM 실시 사진 (1장 이상 첨부)</label>
           <div className="upload">
             <input
               key={fileInputKey}
@@ -864,8 +969,8 @@ setLeader("");
             />
             <p className="muted">
               {files.length > 0
-                ? `총 ${files.length}장 선택됨 (사진을 추가하거나 우측 상단 ×로 삭제 가능)`
-                : "현장에서 사진을 촬영하거나 여러 장 선택해 주세요."}
+                ? `총 ${files.length}장 선택됨`
+                : "현장에서 TBM 진행 모습을 촬영하거나 사진첩에서 선택해 주세요."}
             </p>
           </div>
 
@@ -893,16 +998,10 @@ setLeader("");
                   <img
                     src={url}
                     alt={`첨부 미리보기 ${idx + 1}`}
-                    style={{
-                      width: "100%",
-                      height: "100%",
-                      objectFit: "cover",
-                      display: "block",
-                    }}
+                    style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
                   />
                   <button
                     type="button"
-                    aria-label={`사진 ${idx + 1} 삭제`}
                     onClick={() => handleRemovePhoto(idx)}
                     style={{
                       position: "absolute",
@@ -916,10 +1015,7 @@ setLeader("");
                       color: "#fff",
                       fontSize: 14,
                       fontWeight: "bold",
-                      lineHeight: "24px",
-                      textAlign: "center",
                       cursor: "pointer",
-                      padding: 0,
                     }}
                   >
                     ×
@@ -930,7 +1026,7 @@ setLeader("");
           )}
         </div>
 
-        {/* 기본: 개별진행 상태 안내 + [한꺼번에 진행] 서명 창 열기 */}
+        {/* 현장 한 폰 서명 보조 기능 */}
         <div
           style={{
             marginTop: 14,
@@ -941,30 +1037,12 @@ setLeader("");
             background: "#f8fafc",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: 8,
-              flexWrap: "wrap",
-              marginBottom: 6,
-            }}
-          >
-            <div style={{ fontWeight: 700, fontSize: 14 }}>
-              근로자 진행 방식
-            </div>
-            <span className="pill ok" style={{ fontSize: 11.5 }}>
-              {workerEntries.length > 0
-                ? `합동 서명 ${workerEntries.length}명 준비됨`
-                : "기본: 개별진행"}
-            </span>
+          <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 4 }}>
+            휴대폰 미소지 작업자 현장 서명 (선택)
           </div>
-
-          <p style={{ fontSize: 12.5, color: "#475569", margin: "0 0 10px 0", lineHeight: 1.5 }}>
-            기본값은 <b>개별진행</b>이며, 근로자가 직접 접속해 확인·서명합니다. 현장에서 조원 서명을 한꺼번에 받을 때만 아래 버튼을 눌러 창을 여세요.
+          <p style={{ fontSize: 12, color: "#475569", margin: "0 0 8px 0" }}>
+            기본은 등록 후 <b>카톡·QR 공유</b>로 각자 서명하며, 현장 폰에서 바로 서명을 받을 때만 아래 버튼을 누르세요.
           </p>
-
           <button
             type="button"
             className="btn secondary"
@@ -974,71 +1052,24 @@ setLeader("");
               borderColor: "#93c5fd",
               color: "#1e3a8a",
               fontWeight: 700,
+              fontSize: 13,
             }}
-            onClick={openBatchSignatureModal}
+            onClick={() => {
+              setModalMsg("");
+              setBatchModalOpen(true);
+            }}
           >
-            한꺼번에 진행 (이름 · 안전수칙 · 서명 창 열기)
+            + 이 기기에서 작업자 서명 미리 추가 ({workerEntries.length}명)
           </button>
-
-          {workerEntries.length > 0 && (
-            <div
-              style={{
-                marginTop: 10,
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-              }}
-            >
-              {workerEntries.map((entry, idx) => (
-                <div
-                  key={entry.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    background: "#fff",
-                    border: "1px solid #e2e8f0",
-                    borderRadius: 8,
-                    padding: "8px 10px",
-                    fontSize: 13,
-                  }}
-                >
-                  <div>
-                    <b>
-                      {idx + 1}. {entry.worker_name}
-                    </b>{" "}
-                    <span
-                      className={`pill ${
-                        entry.individual_scheduled ? "wait" : "ok"
-                      }`}
-                      style={{ fontSize: 11.5, marginLeft: 4 }}
-                    >
-                      {entry.individual_scheduled
-                        ? "개별진행 예정"
-                        : `서명 완료 · 수칙 ${entry.selected_rules.length}개`}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    style={{ padding: "3px 8px", fontSize: 11.5 }}
-                    onClick={() => removeWorkerEntry(entry.id)}
-                  >
-                    삭제
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
 
         <button
           className="btn"
-          style={{ width: "100%" }}
+          style={{ width: "100%", padding: "14px", fontSize: 15, fontWeight: 800 }}
           onClick={upload}
           disabled={submitting}
         >
-          {submitting ? "제출 중..." : "사진 및 근로자 등록 제출"}
+          {submitting ? "등록 중..." : "TBM 실시 등록 및 서명 QR·카톡 공유"}
         </button>
 
         {msg && (
@@ -1046,8 +1077,8 @@ setLeader("");
             <p
               className="muted"
               style={{
-                color: isErrorMsg || canRetry ? "#dc2626" : undefined,
-                fontWeight: isErrorMsg || canRetry ? "bold" : undefined,
+                color: isErrorMsg || canRetry ? "#dc2626" : "#15803d",
+                fontWeight: 700,
                 marginBottom: canRetry ? 8 : 0,
               }}
             >
@@ -1057,51 +1088,159 @@ setLeader("");
               <button
                 type="button"
                 className="btn"
-                style={{
-                  background: "#dc2626",
-                  borderColor: "#dc2626",
-                  padding: "8px 16px",
-                }}
+                style={{ background: "#dc2626", borderColor: "#dc2626", padding: "8px 16px" }}
                 onClick={upload}
                 disabled={submitting}
               >
-                {submitting ? "재전송 중..." : "다시 시도"}
+                다시 시도
               </button>
             )}
           </div>
         )}
-
-        {submittedDone && (
-          <div
-            style={{
-              marginTop: 14,
-              paddingTop: 12,
-              borderTop: "1px solid #e2e8f0",
-              display: "flex",
-              gap: 8,
-            }}
-          >
-            <button
-              type="button"
-              className="btn secondary"
-              style={{ flex: 1 }}
-              onClick={handleContinueNextWorker}
-            >
-              다른 조원 이어서 등록
-            </button>
-            <button
-              type="button"
-              className="btn secondary"
-              style={{ flex: 1 }}
-              onClick={handleResetAll}
-            >
-              처음부터 다시
-            </button>
-          </div>
-        )}
       </div>
 
-      {/* 한꺼번에 진행 (이름 · 안전수칙 체크 · 서명) 전용 모달 */}
+      {/* ==================== 제출 후 QR 코드 · URL 복사 · 카톡 공유 팝업 ==================== */}
+      {shareModal && (
+        <div
+          onClick={() => setShareModal(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.75)",
+            zIndex: 1100,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 14,
+          }}
+        >
+          <div
+            className="card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 460,
+              maxHeight: "90vh",
+              overflowY: "auto",
+              background: "#ffffff",
+              borderRadius: 16,
+              padding: 20,
+              textAlign: "center",
+            }}
+          >
+            <span className="pill ok" style={{ fontSize: 12, marginBottom: 6 }}>
+              TBM 등록 완료 · 작업자 서명 요청
+            </span>
+            <h2 style={{ margin: "6px 0 4px", fontSize: 18 }}>
+              {shareModal.companyName} · {shareModal.teamName}
+            </h2>
+            <div className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
+              {shareModal.dateTimeText} · 조장 {shareModal.leaderName}
+            </div>
+
+            {shareModal.qrDataUrl && (
+              <div
+                style={{
+                  display: "inline-block",
+                  padding: 10,
+                  borderRadius: 12,
+                  border: "2px solid #cbd5e1",
+                  background: "#ffffff",
+                  marginBottom: 10,
+                }}
+              >
+                <img
+                  src={shareModal.qrDataUrl}
+                  alt="TBM 작업자 서명 QR코드"
+                  style={{ width: 190, height: 190, display: "block" }}
+                />
+              </div>
+            )}
+
+            <p style={{ fontSize: 12.5, color: "#334155", margin: "0 0 12px 0", lineHeight: 1.5 }}>
+              현장 작업자들이 위 <b>QR코드를 스캔</b>하거나 아래 <b>카톡·링크</b>로 접속하면 공정 안전수칙 체크 및 본인 서명을 바로 완료할 수 있습니다.
+            </p>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  width: "100%",
+                  padding: "12px",
+                  background: "#fee500",
+                  borderColor: "#eab308",
+                  color: "#191919",
+                  fontWeight: 800,
+                }}
+                onClick={shareToKakaoOrMobile}
+              >
+                💬 카카오톡 / 문자로 서명 링크 뿌리기
+              </button>
+
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  width: "100%",
+                  padding: "11px",
+                  background: "#1d4ed8",
+                  borderColor: "#1d4ed8",
+                  fontWeight: 700,
+                }}
+                onClick={copyShareUrl}
+              >
+                📋 서명 페이지 URL 복사
+              </button>
+
+              <Link
+                href={shareModal.shareUrl}
+                className="btn secondary"
+                style={{
+                  width: "100%",
+                  padding: "11px",
+                  textAlign: "center",
+                  textDecoration: "none",
+                  fontWeight: 700,
+                  background: "#f0fdf4",
+                  borderColor: "#86efac",
+                  color: "#15803d",
+                }}
+              >
+                ✍️ 이 휴대폰에서 바로 작업자 서명받기
+              </Link>
+            </div>
+
+            {shareCopyMsg && (
+              <div
+                style={{
+                  marginTop: 10,
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  background: "#f0fdf4",
+                  border: "1px solid #86efac",
+                  color: "#15803d",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                }}
+              >
+                {shareCopyMsg}
+              </div>
+            )}
+
+            <button
+              type="button"
+              className="btn secondary"
+              style={{ width: "100%", marginTop: 12 }}
+              onClick={() => setShareModal(null)}
+            >
+              닫기
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 현장 합동 서명 보조 모달 */}
       {batchModalOpen && (
         <div
           style={{
@@ -1113,15 +1252,7 @@ setLeader("");
             padding: 14,
           }}
         >
-          <div
-            className="card"
-            style={{
-              maxWidth: 480,
-              margin: "12px auto",
-              background: "#fff",
-              borderRadius: 14,
-            }}
-          >
+          <div className="card" style={{ maxWidth: 480, margin: "12px auto", background: "#fff", borderRadius: 14 }}>
             <div
               style={{
                 display: "flex",
@@ -1133,30 +1264,28 @@ setLeader("");
               }}
             >
               <div>
-                <h3 style={{ margin: 0, fontSize: 16 }}>
-                  한꺼번에 진행 (조원 서명 등록)
-                </h3>
+                <h3 style={{ margin: 0, fontSize: 16 }}>작업자 안전수칙 체크 · 서명 추가</h3>
                 <div className="muted" style={{ fontSize: 12 }}>
-                  이름 입력 → 안전수칙 {minRequiredRules}개 이상 선택 → 서명 후 명단 추가
+                  이름 입력 → 안전수칙 {minRequiredRules}개 이상 체크 → 서명
                 </div>
               </div>
               <button
                 type="button"
                 className="btn secondary"
                 style={{ padding: "5px 10px", fontSize: 12 }}
-                onClick={closeBatchSignatureModal}
+                onClick={() => setBatchModalOpen(false)}
               >
                 닫기
               </button>
             </div>
 
             <div className="field" style={{ marginTop: 0 }}>
-              <label>근로자 이름</label>
+              <label>작업자 이름</label>
               <input
                 className="input"
                 value={workerName}
                 onChange={(e) => setWorkerName(e.target.value)}
-                placeholder="근로자 이름 입력"
+                placeholder="작업자 성명 입력"
               />
             </div>
 
@@ -1171,31 +1300,12 @@ setLeader("");
                   marginBottom: 10,
                 }}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 6,
-                    marginBottom: 6,
-                  }}
-                >
-                  <b style={{ fontSize: 13, color: "#1e3a8a" }}>
-                    [{currentProcess} 공정] 위험요인·중점 안전수칙 선택
-                  </b>
-                  <span
-                    className={`pill ${
-                      workerSelectedRules.length >= minRequiredRules ? "ok" : "wait"
-                    }`}
-                    style={{ fontSize: 11 }}
-                  >
-                    {workerSelectedRules.length}개 선택 (최소 {minRequiredRules}개)
+                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 6 }}>
+                  <b style={{ fontSize: 13, color: "#1e3a8a" }}>[{currentProcess} 공정] 중점 안전수칙 체크</b>
+                  <span className={`pill ${workerSelectedRules.length >= minRequiredRules ? "ok" : "wait"}`} style={{ fontSize: 11 }}>
+                    {workerSelectedRules.length}개 선택
                   </span>
                 </div>
-                <p style={{ fontSize: 12, color: "#1d4ed8", margin: "0 0 8px 0" }}>
-                  근로자 본인이 확인한 위험요인·안전수칙을{" "}
-                  <b>{minRequiredRules}개 이상</b> 선택해 주세요.
-                </p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   {applicableRules.map((rule) => {
                     const checked = workerSelectedRules.includes(rule.rule_text);
@@ -1207,22 +1317,15 @@ setLeader("");
                           margin: 0,
                           padding: "7px 9px",
                           borderRadius: 8,
-                          border: checked
-                            ? "1.5px solid #2563eb"
-                            : "1px solid #cbd5e1",
+                          border: checked ? "1.5px solid #2563eb" : "1px solid #cbd5e1",
                           background: checked ? "#dbeafe" : "#fff",
                           fontSize: 12.5,
-                          lineHeight: 1.4,
-                          alignItems: "flex-start",
                         }}
                       >
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={(e) =>
-                            toggleWorkerRule(rule.rule_text, e.target.checked)
-                          }
-                          style={{ marginTop: 2 }}
+                          onChange={(e) => toggleWorkerRule(rule.rule_text, e.target.checked)}
                         />
                         <span>{rule.rule_text}</span>
                       </label>
@@ -1232,25 +1335,14 @@ setLeader("");
               </div>
             )}
 
-            <div className="field" style={{ marginTop: 10, marginBottom: 10 }}>
-              <label>근로자 서명</label>
-              <div
-                style={{
-                  border: "2px dashed #cbd5e1",
-                  borderRadius: 8,
-                  background: "#fff",
-                }}
-              >
+            <div className="field">
+              <label>본인 서명</label>
+              <div style={{ border: "2px dashed #cbd5e1", borderRadius: 8, background: "#fff" }}>
                 <canvas
                   ref={canvasRef}
                   width={360}
                   height={120}
-                  style={{
-                    width: "100%",
-                    height: 120,
-                    touchAction: "none",
-                    display: "block",
-                  }}
+                  style={{ width: "100%", height: 120, touchAction: "none", display: "block" }}
                   onMouseDown={startDrawing}
                   onMouseMove={draw}
                   onMouseUp={stopDrawing}
@@ -1259,66 +1351,27 @@ setLeader("");
                   onTouchMove={draw}
                   onTouchEnd={stopDrawing}
                 />
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "6px 10px",
-                    borderTop: "1px solid #e5e7eb",
-                  }}
-                >
-                  <span style={{ fontSize: 12, color: "#64748b" }}>
-                    서명란에 서명해 주세요
-                  </span>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    style={{ padding: "4px 10px", fontSize: 12 }}
-                    onClick={clearCanvas}
-                  >
+                <div style={{ display: "flex", justifyContent: "space-between", padding: "6px 10px", borderTop: "1px solid #e5e7eb" }}>
+                  <span style={{ fontSize: 12, color: "#64748b" }}>손가락으로 정자 서명</span>
+                  <button type="button" className="btn secondary" style={{ padding: "4px 10px", fontSize: 12 }} onClick={clearCanvas}>
                     지우기
                   </button>
                 </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              className="btn"
-              style={{ width: "100%" }}
-              onClick={addWorkerEntry}
-            >
-              + 근로자 명단에 추가
+            <button type="button" className="btn" style={{ width: "100%" }} onClick={addWorkerEntry}>
+              + 명단에 추가
             </button>
 
             {modalMsg && (
-              <p
-                style={{
-                  marginTop: 8,
-                  marginBottom: 0,
-                  fontSize: 12.5,
-                  textAlign: "center",
-                  color: modalMsg.includes("추가되었습니다") ? "#15803d" : "#dc2626",
-                  fontWeight: 700,
-                }}
-              >
+              <p style={{ marginTop: 8, fontSize: 12.5, textAlign: "center", color: "#15803d", fontWeight: 700 }}>
                 {modalMsg}
               </p>
             )}
 
             {workerEntries.length > 0 && (
-              <div
-                style={{
-                  marginTop: 12,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                }}
-              >
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: "#334155" }}>
-                  추가된 명단 ({workerEntries.length}명)
-                </div>
+              <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
                 {workerEntries.map((entry, idx) => (
                   <div
                     key={entry.id}
@@ -1333,20 +1386,8 @@ setLeader("");
                       fontSize: 12.5,
                     }}
                   >
-                    <div>
-                      <b>
-                        {idx + 1}. {entry.worker_name}
-                      </b>{" "}
-                      <span style={{ color: "#2563eb", fontSize: 11.5 }}>
-                        (수칙 {entry.selected_rules.length}개 · 서명완료)
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      style={{ padding: "3px 8px", fontSize: 11.5 }}
-                      onClick={() => removeWorkerEntry(entry.id)}
-                    >
+                    <b>{idx + 1}. {entry.worker_name} (서명완료)</b>
+                    <button type="button" className="btn secondary" style={{ padding: "3px 8px", fontSize: 11.5 }} onClick={() => removeWorkerEntry(entry.id)}>
                       삭제
                     </button>
                   </div>
@@ -1358,38 +1399,13 @@ setLeader("");
               type="button"
               className="btn secondary"
               style={{ width: "100%", marginTop: 12 }}
-              onClick={closeBatchSignatureModal}
+              onClick={() => setBatchModalOpen(false)}
             >
-              명단 확정 후 조장 화면으로 돌아가기
+              확인 완료
             </button>
           </div>
         </div>
       )}
-
-      <div className="card" style={{ marginTop: 12, textAlign: "center" }}>
-        <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
-          제출을 완료하셨나요?
-        </div>
-        <p className="muted" style={{ fontSize: 12.5, margin: "0 0 10px 0" }}>
-          메인 홈 화면으로 돌아가 다른 메뉴를 이용할 수 있습니다.
-        </p>
-        <Link
-          href="/"
-          className="btn secondary"
-          style={{
-            display: "block",
-            width: "100%",
-            textAlign: "center",
-            textDecoration: "none",
-          }}
-        >
-          홈으로
-        </Link>
-      </div>
-
-      <div className="footer">
-        사진에는 교육 참여 현장이 확인되도록 촬영해 주세요.
-      </div>
     </main>
   );
 }
@@ -1399,7 +1415,7 @@ export default function LeaderPage() {
     <Suspense
       fallback={
         <main className="mobile">
-          <div className="card">조장 페이지를 불러오는 중...</div>
+          <div className="card">조장 TBM 페이지를 불러오는 중...</div>
         </main>
       }
     >

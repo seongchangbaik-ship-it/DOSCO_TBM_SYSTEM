@@ -22,7 +22,7 @@ export default function TBMMainPage() {
           display: flex;
           flex-direction: column;
         }
-.tbm-main-card .btn {
+        .tbm-main-card .btn {
           margin-top: 0;
           text-align: center;
           text-decoration: none;
@@ -58,11 +58,12 @@ export default function TBMMainPage() {
       <header className="topbar no-print">
         <div className="brand">
           DOSCO TBM SYSTEM
-          <small>동아스틸 안전보건교육 관리</small>
+          <small>동아스틸 현장 위험예지(TBM) 통합 관리</small>
         </div>
         <nav className="nav">
           <Link href="/">전체 홈</Link>
-          <Link href="/tbm/regular">정기 TBM</Link>
+          <Link href="/leader">조장 TBM 등록</Link>
+          <Link href="/tbm">작업자 체크·서명</Link>
           <Link href="/tbm/spot">수시 TBM</Link>
           <Link href="/tbm/status">실시 현황</Link>
           <Link href="/admin">관리자</Link>
@@ -74,38 +75,32 @@ export default function TBMMainPage() {
           <div>
             <h1>TBM 통합 관리 시스템</h1>
             <div className="muted">
-              정기 TBM(교육자료·조장/근로자 등록), 수시 작업 TBM(R/C·정비·돌발작업) 작성 및 조별 실시 현황을 한 곳에서 관리합니다.
+              조장이 작업 전 위험예지(TBM)를 등록·공유하면 작업자가 링크로 접속해 공정 안전수칙 체크 및 서명을 완료합니다.
             </div>
           </div>
         </div>
 
-<div className="tbm-main-grid section">
+        <div className="tbm-main-grid section">
           <div className="card tbm-main-card">
             <CalendarCheck />
-            <h3>정기 TBM</h3>
-            <p className="muted">누적 교육자료 열람 현황판 및 우측 실시등록(조장등록·근로자등록)</p>
+            <h3>라인별 정기 TBM</h3>
+            <p className="muted">조장 TBM 실시 등록 · 카톡/QR 서명 링크 공유 및 라인별 실시 현황</p>
             <div className="tbm-card-actions">
-              <Link className="btn" href="/tbm/regular">
-                정기 TBM 입장
+              <Link className="btn" href="/leader">
+                조장 TBM 등록 및 공유
               </Link>
-              <button
-                type="button"
+              <Link
                 className="btn secondary"
+                href="/tbm"
                 style={{
                   background: "#eff6ff",
                   color: "#1e40af",
                   borderColor: "#bfdbfe",
                   fontWeight: 700,
                 }}
-                onClick={() =>
-                  setGuideModal({
-                    title: "정기 TBM 작성 가이드",
-                    imageSrc: "/regular-tbm-guide.png",
-                  })
-                }
               >
-                작성 가이드
-              </button>
+                작업자 안전수칙 체크·서명
+              </Link>
             </div>
           </div>
 
@@ -151,26 +146,21 @@ export default function TBMMainPage() {
           <div className="card tbm-main-card">
             <ClipboardCheck />
             <h3>TBM 실시 현황</h3>
-            <p className="muted">정기·수시 TBM 통합 현황 조회 및 A4 일지 출력</p>
+            <p className="muted">조별 정기·수시 TBM 실시 현황판 조회 및 A4 위험예지일지 출력</p>
             <div className="tbm-card-actions">
               <Link className="btn secondary" href="/tbm/status">
                 실시 현황 보기
               </Link>
-              <button
-                type="button"
-                className="btn secondary tbm-card-spacer"
-                aria-hidden="true"
-                tabIndex={-1}
-              >
-                작성 가이드
-              </button>
+              <Link className="btn secondary" href="/tbm/regular">
+                조별 바로가기 현황판
+              </Link>
             </div>
           </div>
 
           <div className="card tbm-main-card">
             <ClipboardList />
-            <h3>교육자료 및 실적 관리</h3>
-            <p className="muted">주간 교육자료 게시, 라인별 QR 액자 및 교육실적 출력</p>
+            <h3>공정 수칙 및 실적 관리</h3>
+            <p className="muted">공정별 중점 안전수칙 관리, 라인별 QR 엑셀 및 TBM 실적 다운로드</p>
             <div className="tbm-card-actions">
               <Link className="btn secondary" href="/admin">
                 관리자 대시보드
@@ -181,7 +171,7 @@ export default function TBMMainPage() {
                 aria-hidden="true"
                 tabIndex={-1}
               >
-                작성 가이드
+                여백
               </button>
             </div>
           </div>
@@ -190,17 +180,17 @@ export default function TBMMainPage() {
         <div className="section card">
           <h2>
             <QrCode size={18} style={{ verticalAlign: "middle", marginRight: 8 }} />
-            현장 라인별 QR코드 운영 안내
+            조장 등록 → 작업자 링크·QR 서명 운영 안내
           </h2>
           <p className="muted" style={{ marginBottom: 0 }}>
-            관리자 대시보드의 <b>[라인별 맞춤 QR 액자 다운로드]</b>로 출력한 QR코드를 각 라인 게시판에 부착하면 근로자가 스캔 즉시 소속 회사·조가 자동 선택된 화면에서 간편하게 서명할 수 있습니다.
+            조장이 <b>[조장 TBM 등록 및 공유]</b>에서 금일 위험요인과 현장 사진을 제출하면 <b>QR코드와 카카오톡 공유 링크</b>가 즉시 생성됩니다. 작업자는 공유된 링크 또는 라인 게시판 QR로 접속해 <b>공정 안전수칙 체크 및 서명</b>만 진행하면 TBM 일지가 자동 완성됩니다.
           </p>
         </div>
 
-<div className="footer">DOSCO TBM SYSTEM · 동아스틸(주)</div>
+        <div className="footer">DOSCO TBM SYSTEM · 동아스틸(주)</div>
       </main>
 
-{guideModal && (
+      {guideModal && (
         <div
           onClick={() => setGuideModal(null)}
           style={{
