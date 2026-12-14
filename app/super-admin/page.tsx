@@ -395,9 +395,8 @@ const { error } = await supabase.from("patrol_inspection_items").insert({
       setAfterFile(null);
       setDailyDate(formDate);
       setReportMonth(formDate.slice(0, 7));
-      setNotice(
+setNotice(
         `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항이 등록되어 해당 날짜 공장 일지에 자동 합산되었습니다.`
-      );
       );
       await loadAllPatrolItems();
     } catch (err) {
