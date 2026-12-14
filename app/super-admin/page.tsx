@@ -14,7 +14,7 @@ type PatrolItemRow = {
   inspection_date: string;
   plant: PlantKey;
   line_name: string;
-  partner: PartnerKey;
+  partner: string;
   category: string;
   check_item: string;
   finding_text: string;
@@ -186,14 +186,15 @@ export default function SuperAdminWorkspacePage() {
 // 1) 현장 즉시 지적 등록 폼 상태
   const [formDate, setFormDate] = useState(getTodayYmd());
   const [formPlant, setFormPlant] = useState<PlantKey>("광양 공장");
-  const [formPartner, setFormPartner] = useState<PartnerKey>("다인스틸");
+  const [formPartner, setFormPartner] = useState<string>("다인스틸");
+  const [formCustomPartner, setFormCustomPartner] = useState("");
   const [formLineSelect, setFormLineSelect] = useState("");
   const [formCustomLine, setFormCustomLine] = useState("");
   const [formCategory, setFormCategory] = useState<string>("작업안전");
   const [formCheckItem, setFormCheckItem] = useState<string>("보호구 착용 여부");
-  const [formFinding, setFormFinding] = useState("");
+const [formFinding, setFormFinding] = useState("");
   const [formAction, setFormAction] = useState("");
-  const [formStatus, setFormStatus] = useState<StatusKey>("미개선");
+  const [formStatus, setFormStatus] = useState<StatusKey>("개선중");
   const [beforeFile, setBeforeFile] = useState<File | null>(null);
   const [afterFile, setAfterFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -333,6 +334,13 @@ export default function SuperAdminWorkspacePage() {
       alert("점검일자를 선택해 주세요.");
       return;
     }
+    const resolvedPartner =
+      formPartner === "직접입력" ? formCustomPartner.trim() : formPartner;
+
+    if (!resolvedPartner) {
+      alert("협력사(대상 업체)명을 직접 입력해 주세요.");
+      return;
+    }
     if (!formFinding.trim()) {
       alert("지적내용을 입력해 주세요.");
       return;
@@ -350,22 +358,25 @@ export default function SuperAdminWorkspacePage() {
         afterUrl = await uploadPatrolPhoto(afterFile, "after");
       }
 
-const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
+      const currentLines =
+        formPartner === "직접입력"
+          ? []
+          : PLANT_PARTNER_LINES[formPlant]?.[formPartner as PartnerKey] || [];
       const resolvedLineName =
         formLineSelect === "직접입력"
           ? formCustomLine.trim()
           : formLineSelect.trim();
 
-      const { error } = await supabase.from("patrol_inspection_items").insert({
+const { error } = await supabase.from("patrol_inspection_items").insert({
         inspection_date: formDate,
         plant: formPlant,
         line_name: resolvedLineName,
-        partner: formPartner,
+        partner: resolvedPartner,
         category: formCategory,
         check_item: formCheckItem,
         finding_text: formFinding.trim(),
         action_text: formAction.trim(),
-        status: afterUrl && formStatus === "미개선" ? "개선완료" : formStatus,
+        status: afterUrl ? "개선완료" : formStatus,
         before_photo_url: beforeUrl,
         after_photo_url: afterUrl,
       });
@@ -374,17 +385,19 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
         throw new Error(error.message);
       }
 
+      setFormCustomPartner("");
       setFormLineSelect(currentLines.length === 0 ? "직접입력" : "");
       setFormCustomLine("");
       setFormFinding("");
       setFormAction("");
-      setFormStatus("미개선");
+      setFormStatus("개선중");
       setBeforeFile(null);
       setAfterFile(null);
       setDailyDate(formDate);
       setReportMonth(formDate.slice(0, 7));
       setNotice(
-        `[${formDate} · ${formPlant} · ${formPartner}] 지적사항이 등록되어 해당 날짜 공장 일지에 자동 합산되었습니다.`
+        `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항이 등록되어 해당 날짜 공장 일지에 자동 합산되었습니다.`
+      );
       );
       await loadAllPatrolItems();
     } catch (err) {
@@ -477,15 +490,21 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
     lines.push(`${yyyy}년 안전순찰결과 (${Number(mm)}월)`);
     lines.push("");
 
-    for (const p of PLANTS) {
+for (const p of PLANTS) {
       lines.push(p.fullTitle);
-      lines.push("분류,점검항목,다인스틸,나로스틸,세현스틸,에스로지스,합계");
       const plantItems = monthItems.filter((it) => it.plant === p.key);
-      const colTotals = [0, 0, 0, 0];
+      const csvPartners = Array.from(
+        new Set([
+          ...PARTNERS,
+          ...plantItems.map((it) => it.partner).filter(Boolean),
+        ])
+      );
+      lines.push(`분류,점검항목,${csvPartners.join(",")},합계`);
+      const colTotals = csvPartners.map(() => 0);
 
       for (const grp of CHECKLIST_GROUPS) {
         for (const cItem of grp.items) {
-          const counts = PARTNERS.map(
+          const counts = csvPartners.map(
             (pt) =>
               plantItems.filter(
                 (it) => it.check_item === cItem && it.partner === pt
@@ -850,7 +869,7 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                   />
                 </div>
 
-                <div className="field">
+<div className="field">
                   <label>공장 선택</label>
                   <select
                     className="input"
@@ -859,7 +878,11 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                       const nextPlant = e.target.value as PlantKey;
                       setFormPlant(nextPlant);
                       const nextLines =
-                        PLANT_PARTNER_LINES[nextPlant]?.[formPartner] || [];
+                        formPartner === "직접입력"
+                          ? []
+                          : PLANT_PARTNER_LINES[nextPlant]?.[
+                              formPartner as PartnerKey
+                            ] || [];
                       setFormLineSelect(
                         nextLines.length === 0 ? "직접입력" : ""
                       );
@@ -877,10 +900,17 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                     className="input"
                     value={formPartner}
                     onChange={(e) => {
-                      const nextPartner = e.target.value as PartnerKey;
+                      const nextPartner = e.target.value;
                       setFormPartner(nextPartner);
+                      if (nextPartner !== "직접입력") {
+                        setFormCustomPartner("");
+                      }
                       const nextLines =
-                        PLANT_PARTNER_LINES[formPlant]?.[nextPartner] || [];
+                        nextPartner === "직접입력"
+                          ? []
+                          : PLANT_PARTNER_LINES[formPlant]?.[
+                              nextPartner as PartnerKey
+                            ] || [];
                       setFormLineSelect(
                         nextLines.length === 0 ? "직접입력" : ""
                       );
@@ -896,7 +926,18 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                         </option>
                       );
                     })}
+                    <option value="직접입력">직접입력</option>
                   </select>
+
+                  {formPartner === "직접입력" && (
+                    <input
+                      className="input"
+                      style={{ marginTop: 6 }}
+                      placeholder="협력사(업체명)를 직접 입력하세요"
+                      value={formCustomPartner}
+                      onChange={(e) => setFormCustomPartner(e.target.value)}
+                    />
+                  )}
                 </div>
 
                 <div className="field">
@@ -912,13 +953,16 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                     }}
                   >
                     <option value="">세부라인 / 위치 선택 (선택사항)</option>
-                    {(PLANT_PARTNER_LINES[formPlant]?.[formPartner] || []).map(
-                      (line) => (
-                        <option key={line} value={line}>
-                          {line}
-                        </option>
-                      )
-                    )}
+                    {(formPartner === "직접입력"
+                      ? []
+                      : PLANT_PARTNER_LINES[formPlant]?.[
+                          formPartner as PartnerKey
+                        ] || []
+                    ).map((line) => (
+                      <option key={line} value={line}>
+                        {line}
+                      </option>
+                    ))}
                     <option value="직접입력">직접입력</option>
                   </select>
 
@@ -1083,14 +1127,19 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                     <option value="광양 공장">광양 공장</option>
                     <option value="광양 제2공장">광양 제2공장</option>
                   </select>
-                  <select
+<select
                     className="input"
                     style={{ width: 115, padding: "5px 8px", fontSize: 12.5 }}
                     value={filterPartner}
                     onChange={(e) => setFilterPartner(e.target.value)}
                   >
                     <option value="전체">전체 업체</option>
-                    {PARTNERS.map((pt) => (
+                    {Array.from(
+                      new Set([
+                        ...PARTNERS,
+                        ...items.map((it) => it.partner).filter(Boolean),
+                      ])
+                    ).map((pt) => (
                       <option key={pt} value={pt}>
                         {pt}
                       </option>
@@ -1383,11 +1432,17 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
             {PLANTS.filter(
               (p) => dailyPrintTarget === "all" || dailyPrintTarget === p.key
             ).map((plantObj, pIdx) => {
-              const dayPlantItems = items.filter(
+const dayPlantItems = items.filter(
                 (it) =>
                   it.inspection_date === dailyDate && it.plant === plantObj.key
               );
-              const colTotals = [0, 0, 0, 0];
+              const dayPartners = Array.from(
+                new Set([
+                  ...PARTNERS,
+                  ...dayPlantItems.map((it) => it.partner).filter(Boolean),
+                ])
+              );
+              const colTotals = dayPartners.map(() => 0);
 
               return (
                 <div
@@ -1444,8 +1499,8 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                         >
                           점검항목
                         </th>
-                        <th
-                          colSpan={5}
+<th
+                          colSpan={dayPartners.length + 1}
                           style={{
                             border: "1px solid #334155",
                             padding: "4px 6px",
@@ -1456,7 +1511,7 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                         </th>
                       </tr>
                       <tr style={{ background: "#f8fafc" }}>
-                        {PARTNERS.map((pt) => (
+                        {dayPartners.map((pt) => (
                           <th
                             key={pt}
                             style={{
@@ -1484,7 +1539,7 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                     <tbody>
                       {CHECKLIST_GROUPS.map((grp) =>
                         grp.items.map((cItem, itemIdx) => {
-                          const counts = PARTNERS.map(
+                          const counts = dayPartners.map(
                             (pt) =>
                               dayPlantItems.filter(
                                 (it) =>
@@ -1768,10 +1823,16 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
               </h1>
 
               {PLANTS.map((plantObj, pIdx) => {
-                const plantMonthItems = monthlyItems.filter(
+const plantMonthItems = monthlyItems.filter(
                   (it) => it.plant === plantObj.key
                 );
-                const colTotals = [0, 0, 0, 0];
+                const monthPartners = Array.from(
+                  new Set([
+                    ...PARTNERS,
+                    ...plantMonthItems.map((it) => it.partner).filter(Boolean),
+                  ])
+                );
+                const colTotals = monthPartners.map(() => 0);
 
                 return (
                   <div
@@ -1810,7 +1871,7 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                             점검항목
                           </th>
                           <th
-                            colSpan={5}
+                            colSpan={monthPartners.length + 1}
                             style={{
                               border: "1px solid #334155",
                               padding: "4px 6px",
@@ -1821,7 +1882,7 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                           </th>
                         </tr>
                         <tr style={{ background: "#f8fafc" }}>
-                          {PARTNERS.map((pt) => (
+                          {monthPartners.map((pt) => (
                             <th
                               key={pt}
                               style={{
@@ -1849,7 +1910,7 @@ const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
                       <tbody>
                         {CHECKLIST_GROUPS.map((grp) =>
                           grp.items.map((cItem, itemIdx) => {
-                            const counts = PARTNERS.map(
+                            const counts = monthPartners.map(
                               (pt) =>
                                 plantMonthItems.filter(
                                   (it) =>
