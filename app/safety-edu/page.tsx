@@ -1880,14 +1880,13 @@ const [writeMaterialWarn, setWriteMaterialWarn] = useState<string>("");
           .maybeSingle(),
       ]);
 
-      if (tbmRes.data || hazRes.data) {
+if (tbmRes.data || hazRes.data) {
         setCanManage(true);
         setAdminLabel(
           tbmRes.data ? "통합 관리자" : hazRes.data?.manager_name || "관리자"
         );
       } else {
         setCanManage(false);
-        setLoginErr("현재 구축 중인 메뉴로 관리자 계정만 접근할 수 있습니다.");
       }
       setCheckingAuth(false);
     }
@@ -2039,11 +2038,9 @@ const [writeMaterialWarn, setWriteMaterialWarn] = useState<string>("");
     setLoadingLogs(false);
   }
 
-  useEffect(() => {
-    if (canManage) {
-      loadTemplatesAndLogs();
-    }
-  }, [canManage]);
+useEffect(() => {
+    loadTemplatesAndLogs();
+  }, []);
 
   // 현재 일지 작성 화면에서 연결된 교육자료 파일 목록 계산
   const activeEduType: EduTypeKey = selectedEduType || "신규";
@@ -2270,6 +2267,9 @@ async function handleLogout() {
     await supabase.auth.signOut();
     setCanManage(false);
     setAdminLabel("");
+    if (activeTab === "manage") {
+      setActiveTab("write");
+    }
   }
 
 function resetEducationForm() {
@@ -3138,82 +3138,7 @@ const returnTarget = editReturnTab;
     );
   }
 
-  if (checkingAuth) {
-    return (
-      <main className="shell">
-        <div className="card">안전보건 법정교육 관리자 권한 확인 중...</div>
-      </main>
-    );
-  }
-
-  if (!canManage) {
-    return (
-      <main className="shell" style={{ maxWidth: 460, paddingTop: 60 }}>
-        <div className="card">
-          <div className="brand">DOSCO SAFETY EDUCATION</div>
-          <h1>안전보건 법정교육 (관리자 전용)</h1>
-          <p className="muted" style={{ fontSize: 13.5, marginBottom: 16 }}>
-            현재 시스템 구축·검수 단계로 관리자 계정 로그인 후 이용하실 수 있습니다.
-          </p>
-
-          <div className="field">
-            <label>관리자 아이디 (또는 이메일)</label>
-            <input
-              className="input"
-              placeholder="아이디 또는 이메일 입력"
-              value={loginId}
-              onChange={(e) => setLoginId(e.target.value)}
-              autoFocus
-            />
-          </div>
-
-          <div className="field">
-            <label>비밀번호</label>
-            <input
-              className="input"
-              type="password"
-              placeholder="비밀번호 입력"
-              value={loginPw}
-              onChange={(e) => setLoginPw(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleLogin();
-              }}
-            />
-          </div>
-
-          <button
-            type="button"
-            className="btn"
-            style={{ width: "100%", marginTop: 6 }}
-            onClick={handleLogin}
-            disabled={loggingIn}
-          >
-            {loggingIn ? "로그인 확인 중..." : "관리자 로그인"}
-          </button>
-
-          <Link
-            href="/"
-            className="btn secondary"
-            style={{
-              display: "block",
-              width: "100%",
-              marginTop: 10,
-              textAlign: "center",
-              textDecoration: "none",
-            }}
-          >
-            홈으로 돌아가기
-          </Link>
-
-          {loginErr && (
-            <p style={{ color: "#dc2626", fontSize: 13, marginTop: 10 }}>
-              {loginErr}
-            </p>
-          )}
-        </div>
-      </main>
-    );
-  }
+// 일반 사용자 개방: 관리자 인증은 '관리자 대시보드' 탭 진입 시에만 확인합니다.
 
   const baseFontScale = largeFont ? 1.12 : 1;
 
@@ -3639,20 +3564,22 @@ const resolvedCompanyName =
                 ← 전체 메뉴로 돌아가기
               </button>
             )}
-            <b style={{ fontSize: 16 }}>안전보건 법정·월별 교육 통합 시스템</b>
-            <span
-              style={{
-                fontSize: 11.5,
-                fontWeight: 700,
-                padding: "2px 9px",
-                borderRadius: 999,
-                background: "#1e3a8a",
-                color: "#93c5fd",
-                border: "1px solid #3b82f6",
-              }}
-            >
-              관리자 모드 ({adminLabel})
-            </span>
+<b style={{ fontSize: 16 }}>안전보건 법정·월별 교육 통합 시스템</b>
+            {canManage && (
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  padding: "2px 9px",
+                  borderRadius: 999,
+                  background: "#1e3a8a",
+                  color: "#93c5fd",
+                  border: "1px solid #3b82f6",
+                }}
+              >
+                관리자 모드 ({adminLabel})
+              </span>
+            )}
           </div>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -3683,19 +3610,21 @@ const resolvedCompanyName =
             >
               전체 홈
             </Link>
-            <button
-              type="button"
-              className="btn secondary"
-              style={{
-                background: "#1e293b",
-                color: "#fca5a5",
-                borderColor: "#334155",
-                fontSize: 12.5,
-              }}
-              onClick={handleLogout}
-            >
-              로그아웃
-            </button>
+            {canManage && (
+              <button
+                type="button"
+                className="btn secondary"
+                style={{
+                  background: "#1e293b",
+                  color: "#fca5a5",
+                  borderColor: "#334155",
+                  fontSize: 12.5,
+                }}
+                onClick={handleLogout}
+              >
+                로그아웃
+              </button>
+            )}
           </div>
         </header>
 
@@ -4013,8 +3942,8 @@ const resolvedCompanyName =
                     "0 6px 18px rgba(15, 118, 110, 0.22)";
                 }}
               >
-                <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: "0.02em" }}>
-                  관리자 대시보드
+<div style={{ fontSize: 22, fontWeight: 800, letterSpacing: "0.02em" }}>
+                  🔒 관리자 대시보드
                 </div>
                 <div style={{ fontSize: 13.5, color: "#ccfbf1", lineHeight: 1.45 }}>
                   교육 종류별 내용 관리, 교안 PDF 업로드 및 MSDS 제품별 PDF 매칭 관리
@@ -5725,8 +5654,82 @@ onClick={() => {
           </main>
         )}
 
-        {/* ==================== 탭 3: 관리자 대시보드 (교육 내용/PDF 관리 + 교육 실시 현황 통합 관리) ==================== */}
-        {activeTab === "manage" && (
+{/* ==================== 탭 3: 관리자 대시보드 (관리자 전용 로그인 보호) ==================== */}
+        {activeTab === "manage" && checkingAuth && (
+          <main className="shell" style={{ maxWidth: 460, paddingTop: 48 }}>
+            <div className="card" style={{ textAlign: "center", padding: 24 }}>
+              관리자 권한 확인 중...
+            </div>
+          </main>
+        )}
+
+        {activeTab === "manage" && !checkingAuth && !canManage && (
+          <main className="shell" style={{ maxWidth: 460, paddingTop: 48, paddingBottom: 48 }}>
+            <div className="card">
+              <div className="brand">DOSCO SAFETY EDUCATION</div>
+              <h1>🔒 관리자 대시보드 로그인</h1>
+              <p className="muted" style={{ fontSize: 13.5, marginBottom: 16 }}>
+                교육 내용·교안 PDF 관리 및 교육일지 삭제는 관리자 계정 로그인 후 이용할 수 있습니다.
+              </p>
+
+              <div className="field">
+                <label>관리자 아이디 (또는 이메일)</label>
+                <input
+                  className="input"
+                  placeholder="아이디 또는 이메일 입력"
+                  value={loginId}
+                  onChange={(e) => setLoginId(e.target.value)}
+                  autoFocus
+                />
+              </div>
+
+              <div className="field">
+                <label>비밀번호</label>
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="비밀번호 입력"
+                  value={loginPw}
+                  onChange={(e) => setLoginPw(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") handleLogin();
+                  }}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="btn"
+                style={{ width: "100%", marginTop: 6 }}
+                onClick={handleLogin}
+                disabled={loggingIn}
+              >
+                {loggingIn ? "로그인 확인 중..." : "관리자 로그인"}
+              </button>
+
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ width: "100%", marginTop: 10 }}
+                onClick={() => {
+                  setActiveTab("write");
+                  setSelectedEduType(null);
+                  setLoginErr("");
+                }}
+              >
+                ← 교육 구분 선택으로 돌아가기
+              </button>
+
+              {loginErr && (
+                <p style={{ color: "#dc2626", fontSize: 13, marginTop: 10 }}>
+                  {loginErr}
+                </p>
+              )}
+            </div>
+          </main>
+        )}
+
+        {activeTab === "manage" && !checkingAuth && canManage && (
           <main className="shell" style={{ maxWidth: 1320, paddingTop: 22, paddingBottom: 48 }}>
             <div className="card section">
               <div

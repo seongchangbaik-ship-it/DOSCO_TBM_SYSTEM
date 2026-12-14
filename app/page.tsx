@@ -230,32 +230,11 @@ export default function Home() {
             </Link>
           </div>
 
-          <div
+<div
             className="card"
             style={{ padding: 22, display: "flex", flexDirection: "column" }}
           >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <GraduationCap size={28} />
-              <span
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  padding: "3px 8px",
-                  borderRadius: 999,
-                  background: "#fef3c7",
-                  color: "#b45309",
-                  border: "1px solid #fcd34d",
-                }}
-              >
-                관리자 전용 (구축중)
-              </span>
-            </div>
+            <GraduationCap size={28} />
             <h2 style={{ marginTop: 12, marginBottom: 6, fontSize: 19 }}>
               안전보건 법정교육
             </h2>
