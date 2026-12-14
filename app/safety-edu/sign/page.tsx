@@ -9,6 +9,12 @@ type AttendeeItem = {
   signDataUrl: string;
 };
 
+type AttachedMaterialFile = {
+  name: string;
+  url: string;
+  label?: string;
+};
+
 type EduContentSection = {
   heading: string;
   subHeading?: string;
@@ -26,8 +32,104 @@ type SafetyEduSignRow = {
   edu_type: string;
   doc_subject: string;
   edu_sections: EduContentSection[];
+  material_files?: AttachedMaterialFile[];
   attendees: AttendeeItem[];
 };
+
+async function renderMaterialForMobilePreview(
+  file: AttachedMaterialFile
+): Promise<{ pages: string[]; unsupportedMsg?: string }> {
+  const cleanUrl = (file.url || "").split("?")[0].toLowerCase();
+  const cleanName = (file.name || "").toLowerCase();
+
+  if (
+    cleanUrl.endsWith(".png") ||
+    cleanUrl.endsWith(".jpg") ||
+    cleanUrl.endsWith(".jpeg") ||
+    cleanUrl.endsWith(".webp") ||
+    cleanName.endsWith(".png") ||
+    cleanName.endsWith(".jpg") ||
+    cleanName.endsWith(".jpeg") ||
+    cleanName.endsWith(".webp")
+  ) {
+    return { pages: [file.url] };
+  }
+
+  if (!cleanUrl.endsWith(".pdf") && !cleanName.endsWith(".pdf")) {
+    return {
+      pages: [],
+      unsupportedMsg:
+        "PDF·이미지 외 형식의 파일입니다. 아래 [새 창으로 원본 열기] 버튼을 눌러 확인해 주세요.",
+    };
+  }
+
+  const w = window as unknown as {
+    pdfjsLib?: {
+      GlobalWorkerOptions: { workerSrc: string };
+      getDocument: (src: string) => {
+        promise: Promise<{
+          numPages: number;
+          getPage: (n: number) => Promise<{
+            getViewport: (opts: { scale: number }) => { width: number; height: number };
+            render: (opts: {
+              canvasContext: CanvasRenderingContext2D;
+              viewport: { width: number; height: number };
+            }) => { promise: Promise<void> };
+          }>;
+        }>;
+      };
+    };
+  };
+
+  if (!w.pdfjsLib) {
+    await new Promise<void>((resolve, reject) => {
+      const existing = document.querySelector('script[data-pdfjs="true"]');
+      if (existing) {
+        existing.addEventListener("load", () => resolve());
+        existing.addEventListener("error", () =>
+          reject(new Error("PDF 뷰어 로드 실패"))
+        );
+        return;
+      }
+      const script = document.createElement("script");
+      script.src =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+      script.async = true;
+      script.setAttribute("data-pdfjs", "true");
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error("PDF 뷰어 로드 실패"));
+      document.head.appendChild(script);
+    });
+  }
+
+  if (!w.pdfjsLib) {
+    return {
+      pages: [],
+      unsupportedMsg: "미리보기 뷰어를 불러오지 못했습니다. 원본 열기를 이용해 주세요.",
+    };
+  }
+
+  w.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  const pdfDoc = await w.pdfjsLib.getDocument(file.url).promise;
+  const maxPages = Math.min(pdfDoc.numPages, 40);
+  const rendered: string[] = [];
+
+  for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
+    const page = await pdfDoc.getPage(pageNo);
+    const viewport = page.getViewport({ scale: 1.5 });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) continue;
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    rendered.push(canvas.toDataURL("image/jpeg", 0.88));
+  }
+
+  return { pages: rendered };
+}
 
 function WorkerSignaturePad({
   value,
@@ -210,6 +312,42 @@ const [submitting, setSubmitting] = useState<boolean>(false);
   const [showContents, setShowContents] = useState<boolean>(false);
   const [isClosed, setIsClosed] = useState<boolean>(false);
 
+  // 교육자료 미리보기 팝업 전용 상태 (닫기 시 팝업만 닫힘)
+  const [previewModalOpen, setPreviewModalOpen] = useState<boolean>(false);
+  const [previewFileIdx, setPreviewFileIdx] = useState<number>(0);
+  const [previewPages, setPreviewPages] = useState<string[]>([]);
+  const [renderingPreview, setRenderingPreview] = useState<boolean>(false);
+  const [previewError, setPreviewError] = useState<string>("");
+
+  async function loadMaterialPreviewFile(idx: number) {
+    const files = Array.isArray(eduLog?.material_files) ? eduLog!.material_files : [];
+    const target = files[idx];
+    setPreviewFileIdx(idx);
+    setPreviewPages([]);
+    setPreviewError("");
+    if (!target) return;
+
+    setRenderingPreview(true);
+    try {
+      const res = await renderMaterialForMobilePreview(target);
+      setPreviewPages(res.pages);
+      if (res.unsupportedMsg) {
+        setPreviewError(res.unsupportedMsg);
+      }
+    } catch {
+      setPreviewError(
+        "교육자료를 불러오는 중 오류가 발생했습니다. 아래 [새 창으로 원본 열기] 버튼을 이용해 주세요."
+      );
+    } finally {
+      setRenderingPreview(false);
+    }
+  }
+
+  function openMaterialPreviewModal(idx = 0) {
+    setPreviewModalOpen(true);
+    loadMaterialPreviewFile(idx);
+  }
+
   function handleClosePage() {
     setIsClosed(true);
     try {
@@ -231,10 +369,10 @@ const [submitting, setSubmitting] = useState<boolean>(false);
   async function fetchEduLog(targetId: string) {
     setLoading(true);
     setErrorMsg("");
-    const { data, error } = await supabase
+const { data, error } = await supabase
       .from("safety_edu_logs")
       .select(
-        "id, partner_name, edu_date, edu_duration, edu_place, instructor_name, instructor_role, edu_type, doc_subject, edu_sections, attendees"
+        "id, partner_name, edu_date, edu_duration, edu_place, instructor_name, instructor_role, edu_type, doc_subject, edu_sections, material_files, attendees"
       )
       .eq("id", targetId)
       .maybeSingle();
@@ -249,7 +387,8 @@ const [submitting, setSubmitting] = useState<boolean>(false);
 
     const row = data as SafetyEduSignRow;
     const list = Array.isArray(row.attendees) ? row.attendees : [];
-    setEduLog({ ...row, attendees: list });
+    const files = Array.isArray(row.material_files) ? row.material_files : [];
+    setEduLog({ ...row, material_files: files, attendees: list });
 
     if (list.length === 0) {
       setIsDirectInput(true);
@@ -432,8 +571,12 @@ if (errorMsg || !eduLog) {
     );
   }
 
-  const attendees = eduLog.attendees || [];
+const attendees = eduLog.attendees || [];
   const signedCount = attendees.filter((a) => !!a.signDataUrl).length;
+  const materialFiles = Array.isArray(eduLog.material_files)
+    ? eduLog.material_files
+    : [];
+  const currentPreviewFile = materialFiles[previewFileIdx] || materialFiles[0];
 
   return (
     <div style={{ background: "#f1f5f9", minHeight: "100vh", paddingBottom: 40 }}>
@@ -538,7 +681,7 @@ if (errorMsg || !eduLog) {
                     color: "#1e293b",
                   }}
                 >
-                  {eduLog.edu_sections.map((sec, idx) => (
+{eduLog.edu_sections.map((sec, idx) => (
                     <div
                       key={idx}
                       style={{
@@ -555,6 +698,27 @@ if (errorMsg || !eduLog) {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {materialFiles.length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{
+                  width: "100%",
+                  fontSize: 13,
+                  fontWeight: 700,
+                  padding: "8px 12px",
+                  background: "#eff6ff",
+                  borderColor: "#93c5fd",
+                  color: "#1d4ed8",
+                }}
+                onClick={() => openMaterialPreviewModal(0)}
+              >
+                📄 교육자료 미리보기 ({materialFiles.length}건)
+              </button>
             </div>
           )}
         </div>
@@ -766,7 +930,7 @@ if (errorMsg || !eduLog) {
           </button>
         </div>
 
-        <div style={{ textAlign: "center", marginTop: 10 }}>
+<div style={{ textAlign: "center", marginTop: 10 }}>
           <button
             type="button"
             className="btn secondary"
@@ -777,6 +941,261 @@ if (errorMsg || !eduLog) {
           </button>
         </div>
       </main>
+
+      {/* ==================== 교육자료 미리보기 팝업 (닫기 시 팝업만 닫힘) ==================== */}
+      {previewModalOpen && currentPreviewFile && (
+        <div
+          onClick={() => setPreviewModalOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.78)",
+            zIndex: 1200,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 10,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: 760,
+              maxHeight: "92vh",
+              background: "#ffffff",
+              borderRadius: 14,
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              boxShadow: "0 20px 40px rgba(0, 0, 0, 0.35)",
+            }}
+          >
+            {/* 팝업 상단 헤더 */}
+            <div
+              style={{
+                padding: "12px 14px",
+                background: "#0f172a",
+                color: "#ffffff",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 8,
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 14.5, fontWeight: 800 }}>
+                  📄 교육자료 미리보기
+                </div>
+                <div
+                  style={{
+                    fontSize: 11.5,
+                    color: "#cbd5e1",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    marginTop: 2,
+                  }}
+                >
+                  {currentPreviewFile.label || currentPreviewFile.name}
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                <a
+                  href={currentPreviewFile.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn secondary"
+                  style={{
+                    padding: "6px 10px",
+                    fontSize: 12,
+                    background: "#1e293b",
+                    color: "#93c5fd",
+                    borderColor: "#334155",
+                    textDecoration: "none",
+                    fontWeight: 700,
+                  }}
+                >
+                  새 창 열기
+                </a>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    padding: "6px 13px",
+                    fontSize: 12.5,
+                    background: "#ef4444",
+                    borderColor: "#ef4444",
+                    fontWeight: 800,
+                  }}
+                  onClick={() => setPreviewModalOpen(false)}
+                >
+                  ✕ 닫기
+                </button>
+              </div>
+            </div>
+
+            {/* 첨부 자료가 2건 이상일 때 파일 선택 탭 */}
+            {materialFiles.length > 1 && (
+              <div
+                style={{
+                  padding: "8px 12px",
+                  background: "#f1f5f9",
+                  borderBottom: "1px solid #cbd5e1",
+                  display: "flex",
+                  gap: 6,
+                  overflowX: "auto",
+                  flexShrink: 0,
+                }}
+              >
+                {materialFiles.map((f, idx) => {
+                  const active = idx === previewFileIdx;
+                  return (
+                    <button
+                      key={`${f.url}-${idx}`}
+                      type="button"
+                      onClick={() => loadMaterialPreviewFile(idx)}
+                      style={{
+                        padding: "5px 10px",
+                        borderRadius: 999,
+                        border: active
+                          ? "1.5px solid #1d4ed8"
+                          : "1px solid #cbd5e1",
+                        background: active ? "#1d4ed8" : "#ffffff",
+                        color: active ? "#ffffff" : "#334155",
+                        fontSize: 12,
+                        fontWeight: 700,
+                        whiteSpace: "nowrap",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {idx + 1}. {f.label || f.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* 팝업 본문 (페이지 스크롤 영역) */}
+            <div
+              style={{
+                flex: 1,
+                overflowY: "auto",
+                WebkitOverflowScrolling: "touch",
+                background: "#e2e8f0",
+                padding: 12,
+              }}
+            >
+              {renderingPreview ? (
+                <div
+                  style={{
+                    background: "#ffffff",
+                    borderRadius: 10,
+                    padding: "36px 16px",
+                    textAlign: "center",
+                    fontSize: 13.5,
+                    color: "#334155",
+                    fontWeight: 700,
+                  }}
+                >
+                  교육자료 페이지를 불러오는 중입니다...
+                </div>
+              ) : previewError ? (
+                <div
+                  style={{
+                    background: "#ffffff",
+                    borderRadius: 10,
+                    padding: "24px 16px",
+                    textAlign: "center",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 13.5,
+                      color: "#b45309",
+                      fontWeight: 700,
+                      marginBottom: 12,
+                    }}
+                  >
+                    {previewError}
+                  </div>
+                  <a
+                    href={currentPreviewFile.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn"
+                    style={{ textDecoration: "none", display: "inline-block" }}
+                  >
+                    📥 새 창으로 원본 열기 / 다운로드
+                  </a>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {previewPages.map((pageSrc, pIdx) => (
+                    <div
+                      key={pIdx}
+                      style={{
+                        background: "#ffffff",
+                        borderRadius: 8,
+                        padding: 4,
+                        boxShadow: "0 2px 8px rgba(15, 23, 42, 0.12)",
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: "#64748b",
+                          textAlign: "right",
+                          padding: "2px 6px 4px",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {pIdx + 1} / {previewPages.length} 페이지
+                      </div>
+                      <img
+                        src={pageSrc}
+                        alt={`교육자료 ${pIdx + 1}페이지`}
+                        style={{
+                          width: "100%",
+                          height: "auto",
+                          display: "block",
+                          borderRadius: 4,
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 팝업 하단 닫기 버튼 */}
+            <div
+              style={{
+                padding: "10px 14px",
+                background: "#ffffff",
+                borderTop: "1px solid #e2e8f0",
+                flexShrink: 0,
+              }}
+            >
+              <button
+                type="button"
+                className="btn secondary"
+                style={{
+                  width: "100%",
+                  padding: "10px",
+                  fontSize: 14,
+                  fontWeight: 800,
+                }}
+                onClick={() => setPreviewModalOpen(false)}
+              >
+                닫기 (서명 화면으로 돌아가기)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
