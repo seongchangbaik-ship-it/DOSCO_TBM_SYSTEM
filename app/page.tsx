@@ -96,7 +96,10 @@ export default function Home() {
           DOSCO SAFETY SYSTEM
           <small>동아스틸 안전보건 통합 관리</small>
         </div>
-        <nav className="nav">
+<nav
+          className="nav"
+          style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}
+        >
           <Link
             href="/hazmat"
             style={{
@@ -112,6 +115,22 @@ export default function Home() {
             }}
           >
             🔒 위험물 재고 관리
+          </Link>
+<Link
+            href="/super-admin"
+            style={{
+              fontSize: 12.5,
+              padding: "6px 11px",
+              borderRadius: 8,
+              background: "rgba(251, 191, 36, 0.18)",
+              border: "1px solid rgba(251, 191, 36, 0.45)",
+              color: "#fde68a",
+              textDecoration: "none",
+              fontWeight: 700,
+              whiteSpace: "nowrap",
+            }}
+          >
+            🔒 관리자용
           </Link>
         </nav>
       </header>
