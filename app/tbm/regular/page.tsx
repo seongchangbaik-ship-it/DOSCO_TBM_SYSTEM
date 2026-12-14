@@ -243,7 +243,7 @@ const NIGHT_SHIFT_LINES = [
 <div>
             <h1>라인별 정기 TBM</h1>
             <div className="muted">
-              소속 업체 및 라인(조)의 <b>[주간조/야간조 실시하기(조장용)]</b>을 눌러 현장 TBM을 등록하고, 등록 후에는 <b>[수정하기(조장용)]</b>으로 내용을 수정할 수 있습니다.
+              소속 업체 및 라인(조)의 <b>[주간조/야간조 실시하기(조장용)]</b>을 눌러 현장 TBM을 등록하고, 등록 후에는 <b>[제출완료(수정하기)]</b>로 내용을 수정할 수 있습니다.
             </div>
           </div>
           <div className="row" style={{ gap: 8 }}>
@@ -481,7 +481,7 @@ const NIGHT_SHIFT_LINES = [
                               )}
                             </div>
 
-                            <div
+<div
                               style={{
                                 display: "flex",
                                 flexDirection: "column",
@@ -508,7 +508,7 @@ const NIGHT_SHIFT_LINES = [
                                     : {}),
                                 }}
                               >
-                                {daySub ? "주간조 수정하기(조장용)" : "주간조 실시하기(조장용)"}
+                                {daySub ? "제출완료(수정하기)" : "주간조 실시하기(조장용)"}
                               </Link>
 
                               {hasNight && (
@@ -534,7 +534,7 @@ const NIGHT_SHIFT_LINES = [
                                         }),
                                   }}
                                 >
-                                  {nightSub ? "야간조 수정하기(조장용)" : "야간조 실시하기(조장용)"}
+                                  {nightSub ? "제출완료(수정하기)" : "야간조 실시하기(조장용)"}
                                 </Link>
                               )}
                             </div>
