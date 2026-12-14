@@ -1867,24 +1867,15 @@ const [writeMaterialWarn, setWriteMaterialWarn] = useState<string>("");
         return;
       }
 
-      const [tbmRes, hazRes] = await Promise.all([
-        supabase
-          .from("tbm_admins")
-          .select("user_id")
-          .eq("user_id", session.user.id)
-          .maybeSingle(),
-        supabase
-          .from("hazmat_admins")
-          .select("user_id, manager_name")
-          .eq("user_id", session.user.id)
-          .maybeSingle(),
-      ]);
+const { data: tbmAdmin } = await supabase
+        .from("tbm_admins")
+        .select("user_id")
+        .eq("user_id", session.user.id)
+        .maybeSingle();
 
-if (tbmRes.data || hazRes.data) {
+      if (tbmAdmin) {
         setCanManage(true);
-        setAdminLabel(
-          tbmRes.data ? "통합 관리자" : hazRes.data?.manager_name || "관리자"
-        );
+        setAdminLabel("통합 관리자");
       } else {
         setCanManage(false);
       }
@@ -2235,30 +2226,21 @@ useEffect(() => {
       return;
     }
 
-    const [tbmRes, hazRes] = await Promise.all([
-      supabase
-        .from("tbm_admins")
-        .select("user_id")
-        .eq("user_id", data.user.id)
-        .maybeSingle(),
-      supabase
-        .from("hazmat_admins")
-        .select("user_id, manager_name")
-        .eq("user_id", data.user.id)
-        .maybeSingle(),
-    ]);
+const { data: tbmAdmin } = await supabase
+      .from("tbm_admins")
+      .select("user_id")
+      .eq("user_id", data.user.id)
+      .maybeSingle();
 
     setLoggingIn(false);
-    if (!tbmRes.data && !hazRes.data) {
+    if (!tbmAdmin) {
       await supabase.auth.signOut();
-      setLoginErr("관리자 권한이 등록되지 않은 계정입니다.");
+      setLoginErr("통합 관리자 계정만 접근할 수 있습니다.");
       return;
     }
 
     setCanManage(true);
-    setAdminLabel(
-      tbmRes.data ? "통합 관리자" : hazRes.data?.manager_name || "관리자"
-    );
+    setAdminLabel("통합 관리자");
     setLoginId("");
     setLoginPw("");
   }
