@@ -121,8 +121,8 @@ const EDU_TYPE_META: Record<
     badge: "법정 8대 항목",
     legalBasis:
       "산업안전보건법 제29조 제2항 · 시행규칙 별표 5 (채용 시 / 일용근로자 교육)",
-    recommendedHours: "일용근로자 1시간 이상 / 상용·채용 시 8시간 이상",
-    defaultDuration: "08:00 ~ 09:00 (1시간)",
+recommendedHours: "일용근로자 1시간 이상 / 상용·채용 시 8시간 이상",
+    defaultDuration: "08:00 ~ 17:00 (8시간)",
     baseContents: [
       "산업안전 및 사고 예방에 관한 사항 (코일·강관 협착 주의, 크레인 하부 출입금지 등 현장 핵심 안전수칙)",
       "산업보건 및 직업병 예방에 관한 사항 (소음·분진·유기용제 노출 예방 및 보호구 착용법)",
@@ -158,9 +158,9 @@ const EDU_TYPE_META: Record<
     badge: "별표 5 작업선택",
     legalBasis:
       "산업안전보건법 제29조 제3항 · 시행규칙 별표 5 (유해·위험작업 특별교육)",
-    recommendedHours:
+recommendedHours:
       "일반 16시간 (최초 4H 이상 실시 후 3개월 내 분할), 1일 8시간 2회 권장",
-    defaultDuration: "08:00 ~ 10:00 (2시간)",
+    defaultDuration: "08:00 ~ 17:00 (8시간)",
     baseContents: [
       "산업안전 및 산업재해 예방에 관한 사항(화재·폭발 사고 발생 시 대피에 관한 사항 포함)",
       "산업보건 및 건강장해 예방에 관한 사항",
@@ -184,7 +184,7 @@ const EDU_TYPE_META: Record<
     legalBasis:
       "산업안전보건법 제29조 제1항 · 시행규칙 별표 5 (관리감독자 정기교육)",
 recommendedHours: "연간 16시간 이상, 1일 8시간 2회 권장",
-    defaultDuration: "13:00 ~ 17:00 (4시간)",
+    defaultDuration: "08:00 ~ 17:00 (8시간)",
     baseContents: [
       "공정안전관리 및 유해·위험 방지계획에 관한 사항 (관리감독자의 법적 직무와 현장 안전책임)",
       "산업안전·보건법령 및 표준안전작업지도에 관한 사항 (작업 전 TBM 주도 및 위험요인 전파 요령)",
@@ -560,11 +560,29 @@ function formatEduDuration(start: string, end: string): string {
   }
   const hours = Math.floor(diff / 60);
   const mins = diff % 60;
-  let durLabel = "";
+let durLabel = "";
   if (hours > 0 && mins > 0) durLabel = `${hours}시간 ${mins}분`;
   else if (hours > 0) durLabel = `${hours}시간`;
   else durLabel = `${mins}분`;
   return `${start} ~ ${end} (${durLabel})`;
+}
+
+function getDefaultEduTimeRange(typeKey?: EduTypeKey | null): {
+  start: string;
+  end: string;
+} {
+  switch (typeKey) {
+    case "신규":
+    case "특별":
+    case "관리감독자":
+      return { start: "08:00", end: "17:00" };
+    case "월별":
+    case "정기":
+      return { start: "08:00", end: "10:00" };
+    case "MSDS":
+    default:
+      return { start: "08:00", end: "09:00" };
+  }
 }
 
 async function uploadMaterialToStorage(
@@ -2254,14 +2272,15 @@ async function handleLogout() {
     }
   }
 
-function resetEducationForm() {
+function resetEducationForm(targetType?: EduTypeKey) {
     const today = getTodayYmd();
     setEditingLogId(null);
     setPartnerSelect("");
     setCustomPartnerName("");
+const defaultTime = getDefaultEduTimeRange(targetType ?? selectedEduType);
     setEduDate(today);
-    setEduStartTime("08:00");
-    setEduEndTime("09:00");
+    setEduStartTime(defaultTime.start);
+    setEduEndTime(defaultTime.end);
     setEduPlace("");
     setInstructorName("");
     setInstructorRole("");
@@ -2284,9 +2303,9 @@ function resetEducationForm() {
     setPrintIncludeMaterial(false);
   }
 
-  function enterEducationEditor(typeKey: EduTypeKey) {
+function enterEducationEditor(typeKey: EduTypeKey) {
     setNoticeMsg("");
-    resetEducationForm();
+    resetEducationForm(typeKey);
     setSelectedEduType(typeKey);
   }
 
