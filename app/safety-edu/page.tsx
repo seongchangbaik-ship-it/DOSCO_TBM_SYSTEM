@@ -1805,9 +1805,9 @@ const [viewingSavedLog, setViewingSavedLog] = useState<SafetyEduLogRow | null>(
   const [modalMaterialWarn, setModalMaterialWarn] = useState<string>("");
   const [renderingModalPdf, setRenderingModalPdf] = useState<boolean>(false);
 
-  // ==================== [일지 작성 화면 상태] ====================
+// ==================== [일지 작성 화면 상태] ====================
   const [selectedEduType, setSelectedEduType] = useState<EduTypeKey | null>(null);
-  const [partnerSelect, setPartnerSelect] = useState<string>("다인스틸");
+  const [partnerSelect, setPartnerSelect] = useState<string>("");
   const [customPartnerName, setCustomPartnerName] = useState<string>("");
 const [eduDate, setEduDate] = useState<string>(() => getTodayYmd());
   const [eduStartTime, setEduStartTime] = useState<string>("08:00");
@@ -2257,7 +2257,7 @@ async function handleLogout() {
 function resetEducationForm() {
     const today = getTodayYmd();
     setEditingLogId(null);
-    setPartnerSelect("다인스틸");
+    setPartnerSelect("");
     setCustomPartnerName("");
     setEduDate(today);
     setEduStartTime("08:00");
@@ -2987,8 +2987,12 @@ function addAttendee() {
     eduSections: EduContentSection[];
   }) {
 if (savingEduLog) return;
-if (!params.resolvedCompanyName.trim()) {
-      alert("업체명을 입력해 주세요.");
+    if (
+      !partnerSelect ||
+      (partnerSelect === "직접입력" && !customPartnerName.trim()) ||
+      !params.resolvedCompanyName.trim()
+    ) {
+      alert("업체명을 선택하거나 직접 입력해 주세요.");
       return;
     }
     if (!eduDate) {
@@ -3124,11 +3128,11 @@ const returnTarget = editReturnTab;
 
   const baseFontScale = largeFont ? 1.12 : 1;
 
-  // 현재 일지 작성용 파생 데이터 계산
-const resolvedCompanyName =
+// 현재 일지 작성용 파생 데이터 계산
+  const resolvedCompanyName =
     partnerSelect === "직접입력"
       ? customPartnerName.trim() || "업체명 미입력"
-      : partnerSelect;
+      : partnerSelect || "업체를 선택하세요";
 
   const currentMeta = EDU_TYPE_META[activeEduType];
 
@@ -4336,7 +4340,7 @@ onClick={() => {
                     {activeEduType === "월별" ? "2. 교육 기본정보" : "1. 교육 기본정보"}
                   </h2>
 
-                  <div className="formgrid">
+<div className="formgrid">
                     <div className="field">
                       <label>업체 선택</label>
                       <select
@@ -4349,6 +4353,7 @@ onClick={() => {
                           }
                         }}
                       >
+                        <option value="">업체를 선택하세요</option>
                         {PARTNER_SELECT_OPTIONS.map((company) => (
                           <option key={company} value={company}>
                             {company}
