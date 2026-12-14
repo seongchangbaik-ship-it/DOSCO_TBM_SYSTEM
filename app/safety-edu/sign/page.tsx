@@ -30,6 +30,7 @@ type SafetyEduSignRow = {
   instructor_name: string;
   instructor_role: string;
   edu_type: string;
+  sub_code?: string;
   doc_subject: string;
   edu_sections: EduContentSection[];
   material_files?: AttachedMaterialFile[];
@@ -372,13 +373,13 @@ const [submitting, setSubmitting] = useState<boolean>(false);
 const { data, error } = await supabase
       .from("safety_edu_logs")
       .select(
-        "id, partner_name, edu_date, edu_duration, edu_place, instructor_name, instructor_role, edu_type, doc_subject, edu_sections, material_files, attendees"
+        "id, partner_name, edu_date, edu_duration, edu_place, instructor_name, instructor_role, edu_type, sub_code, doc_subject, edu_sections, material_files, attendees"
       )
       .eq("id", targetId)
       .maybeSingle();
 
-    setLoading(false);
     if (error || !data) {
+      setLoading(false);
       setErrorMsg(
         "교육일지 정보를 찾을 수 없습니다. 관리자에게 최신 서명 링크(QR)를 다시 요청해 주세요."
       );
@@ -387,7 +388,35 @@ const { data, error } = await supabase
 
     const row = data as SafetyEduSignRow;
     const list = Array.isArray(row.attendees) ? row.attendees : [];
-    const files = Array.isArray(row.material_files) ? row.material_files : [];
+    let files = Array.isArray(row.material_files)
+      ? row.material_files.filter((f) => Boolean(f?.url))
+      : [];
+
+    // 기존 저장 일지에 첨부파일이 비어 있으면 관리자 대시보드에 등록된 교육자료를 자동 조회
+    if (files.length === 0 && row.edu_type) {
+      const { data: tplRows } = await supabase
+        .from("safety_edu_templates")
+        .select("sub_key, sub_title, file_url, file_name")
+        .eq("edu_type", row.edu_type);
+
+      if (tplRows && tplRows.length > 0) {
+        const cleanSub = (row.sub_code || "").replace("월", "").trim();
+        const matched = tplRows.filter((t: any) => {
+          if (!t.file_url) return false;
+          if (cleanSub && t.sub_key === cleanSub) return true;
+          if (t.sub_key === "default") return true;
+          return !cleanSub;
+        });
+
+        files = matched.map((t: any) => ({
+          name: t.file_name || `${row.edu_type}_교육자료.pdf`,
+          url: t.file_url,
+          label: t.sub_title || t.file_name || `${row.edu_type} 교육자료`,
+        }));
+      }
+    }
+
+    setLoading(false);
     setEduLog({ ...row, material_files: files, attendees: list });
 
     if (list.length === 0) {
@@ -701,26 +730,34 @@ const attendees = eduLog.attendees || [];
             </div>
           )}
 
-          {materialFiles.length > 0 && (
-            <div style={{ marginTop: 8 }}>
-              <button
-                type="button"
-                className="btn secondary"
-                style={{
-                  width: "100%",
-                  fontSize: 13,
-                  fontWeight: 700,
-                  padding: "8px 12px",
-                  background: "#eff6ff",
-                  borderColor: "#93c5fd",
-                  color: "#1d4ed8",
-                }}
-                onClick={() => openMaterialPreviewModal(0)}
-              >
-                📄 교육자료 미리보기 ({materialFiles.length}건)
-              </button>
-            </div>
-          )}
+<div style={{ marginTop: 8 }}>
+            <button
+              type="button"
+              className="btn secondary"
+              style={{
+                width: "100%",
+                fontSize: 13,
+                fontWeight: 700,
+                padding: "8px 12px",
+                background: materialFiles.length > 0 ? "#eff6ff" : "#f8fafc",
+                borderColor: materialFiles.length > 0 ? "#93c5fd" : "#cbd5e1",
+                color: materialFiles.length > 0 ? "#1d4ed8" : "#64748b",
+              }}
+              onClick={() => {
+                if (materialFiles.length === 0) {
+                  alert(
+                    "현재 이 교육에 등록된 교육자료(PDF)가 없습니다.\n관리자 대시보드에서 교육자료를 업로드하면 바로 미리보기가 가능합니다."
+                  );
+                  return;
+                }
+                openMaterialPreviewModal(0);
+              }}
+            >
+              {materialFiles.length > 0
+                ? `📄 교육자료 미리보기 (${materialFiles.length}건)`
+                : "📄 교육자료 미리보기 (등록된 자료 없음)"}
+            </button>
+          </div>
         </div>
 
         {/* 서명 완료 안내 배너 */}
