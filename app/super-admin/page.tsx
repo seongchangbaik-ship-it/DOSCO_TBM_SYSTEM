@@ -37,6 +37,21 @@ const PARTNERS: PartnerKey[] = [
   "에스로지스",
 ];
 
+const PLANT_PARTNER_LINES: Record<PlantKey, Record<PartnerKey, string[]>> = {
+  "광양 공장": {
+    다인스틸: ["P5"],
+    세현스틸: ["SL2", "SCP1", "1공무", "1품질"],
+    나로스틸: [],
+    에스로지스: ["1출하", "지게차"],
+  },
+  "광양 제2공장": {
+    다인스틸: ["P9", "P10"],
+    나로스틸: ["P1", "P7", "P8"],
+    세현스틸: ["SL5", "SCP2", "2공무", "2품질"],
+    에스로지스: ["2출하", "지게차"],
+  },
+};
+
 const CHECKLIST_GROUPS: { category: string; items: string[] }[] = [
   {
     category: "안전위생",
@@ -168,11 +183,12 @@ export default function SuperAdminWorkspacePage() {
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
 
-  // 1) 현장 즉시 지적 등록 폼 상태
+// 1) 현장 즉시 지적 등록 폼 상태
   const [formDate, setFormDate] = useState(getTodayYmd());
   const [formPlant, setFormPlant] = useState<PlantKey>("광양 공장");
-  const [formLine, setFormLine] = useState("");
   const [formPartner, setFormPartner] = useState<PartnerKey>("다인스틸");
+  const [formLineSelect, setFormLineSelect] = useState("");
+  const [formCustomLine, setFormCustomLine] = useState("");
   const [formCategory, setFormCategory] = useState<string>("작업안전");
   const [formCheckItem, setFormCheckItem] = useState<string>("보호구 착용 여부");
   const [formFinding, setFormFinding] = useState("");
@@ -334,10 +350,16 @@ export default function SuperAdminWorkspacePage() {
         afterUrl = await uploadPatrolPhoto(afterFile, "after");
       }
 
+const currentLines = PLANT_PARTNER_LINES[formPlant]?.[formPartner] || [];
+      const resolvedLineName =
+        formLineSelect === "직접입력"
+          ? formCustomLine.trim()
+          : formLineSelect.trim();
+
       const { error } = await supabase.from("patrol_inspection_items").insert({
         inspection_date: formDate,
         plant: formPlant,
-        line_name: formLine.trim(),
+        line_name: resolvedLineName,
         partner: formPartner,
         category: formCategory,
         check_item: formCheckItem,
@@ -352,7 +374,8 @@ export default function SuperAdminWorkspacePage() {
         throw new Error(error.message);
       }
 
-      setFormLine("");
+      setFormLineSelect(currentLines.length === 0 ? "직접입력" : "");
+      setFormCustomLine("");
       setFormFinding("");
       setFormAction("");
       setFormStatus("미개선");
@@ -816,7 +839,7 @@ export default function SuperAdminWorkspacePage() {
                 라인별로 순회하며 건별로 등록해도, 같은 날짜·같은 공장 내역은 자동으로 <b>공장별 1장의 점검일지</b>로 합산됩니다.
               </p>
 
-              <div className="formgrid">
+<div className="formgrid">
                 <div className="field">
                   <label>점검 일자</label>
                   <input
@@ -832,7 +855,16 @@ export default function SuperAdminWorkspacePage() {
                   <select
                     className="input"
                     value={formPlant}
-                    onChange={(e) => setFormPlant(e.target.value as PlantKey)}
+                    onChange={(e) => {
+                      const nextPlant = e.target.value as PlantKey;
+                      setFormPlant(nextPlant);
+                      const nextLines =
+                        PLANT_PARTNER_LINES[nextPlant]?.[formPartner] || [];
+                      setFormLineSelect(
+                        nextLines.length === 0 ? "직접입력" : ""
+                      );
+                      setFormCustomLine("");
+                    }}
                   >
                     <option value="광양 공장">동아스틸(주) 광양 공장</option>
                     <option value="광양 제2공장">동아스틸(주) 광양 제2공장</option>
@@ -844,24 +876,61 @@ export default function SuperAdminWorkspacePage() {
                   <select
                     className="input"
                     value={formPartner}
-                    onChange={(e) => setFormPartner(e.target.value as PartnerKey)}
+                    onChange={(e) => {
+                      const nextPartner = e.target.value as PartnerKey;
+                      setFormPartner(nextPartner);
+                      const nextLines =
+                        PLANT_PARTNER_LINES[formPlant]?.[nextPartner] || [];
+                      setFormLineSelect(
+                        nextLines.length === 0 ? "직접입력" : ""
+                      );
+                      setFormCustomLine("");
+                    }}
                   >
-                    {PARTNERS.map((pt) => (
-                      <option key={pt} value={pt}>
-                        {pt}
-                      </option>
-                    ))}
+                    {PARTNERS.map((pt) => {
+                      const hasLines =
+                        (PLANT_PARTNER_LINES[formPlant]?.[pt] || []).length > 0;
+                      return (
+                        <option key={pt} value={pt}>
+                          {hasLines ? pt : `${pt} (배치없음 · 직접입력)`}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
                 <div className="field">
-                  <label>세부 라인 / 위치 (선택)</label>
-                  <input
+                  <label>세부 라인 / 위치</label>
+                  <select
                     className="input"
-                    placeholder="예: P5 라인, C1, 1공장 전기 등"
-                    value={formLine}
-                    onChange={(e) => setFormLine(e.target.value)}
-                  />
+                    value={formLineSelect}
+                    onChange={(e) => {
+                      setFormLineSelect(e.target.value);
+                      if (e.target.value !== "직접입력") {
+                        setFormCustomLine("");
+                      }
+                    }}
+                  >
+                    <option value="">세부라인 / 위치 선택 (선택사항)</option>
+                    {(PLANT_PARTNER_LINES[formPlant]?.[formPartner] || []).map(
+                      (line) => (
+                        <option key={line} value={line}>
+                          {line}
+                        </option>
+                      )
+                    )}
+                    <option value="직접입력">직접입력</option>
+                  </select>
+
+                  {formLineSelect === "직접입력" && (
+                    <input
+                      className="input"
+                      style={{ marginTop: 6 }}
+                      placeholder="세부라인 또는 위치를 직접 입력하세요"
+                      value={formCustomLine}
+                      onChange={(e) => setFormCustomLine(e.target.value)}
+                    />
+                  )}
                 </div>
               </div>
 
