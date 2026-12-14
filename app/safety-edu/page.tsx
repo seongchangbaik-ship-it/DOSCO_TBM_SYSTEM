@@ -4354,9 +4354,136 @@ onClick={() => {
                   </div>
                 )}
 
+{activeEduType === "특별" && (
+                  <div
+                    className="card"
+                    style={{
+                      margin: 0,
+                      border: "1.5px solid #fcd34d",
+                      background: "#fffbeb",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                        flexWrap: "wrap",
+                        marginBottom: 8,
+                      }}
+                    >
+                      <h2 style={{ margin: 0, fontSize: 16, color: "#78350f" }}>
+                        1. 특별교육 대상 작업(교육 내용) 선택
+                      </h2>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{
+                          padding: "4px 9px",
+                          fontSize: 12,
+                          background: onlyMajorSpecial ? "#fef3c7" : "#fff",
+                          borderColor: "#f59e0b",
+                          fontWeight: 700,
+                        }}
+                        onClick={() => setOnlyMajorSpecial((v) => !v)}
+                      >
+                        {onlyMajorSpecial ? "전체 항목 보기" : "주요 공종만 필터"}
+                      </button>
+                    </div>
+
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "6px 0 10px" }}>
+                      {specialWorks
+                        .filter((i) => i.isMajor)
+                        .map((item) => {
+                          const active = item.code === selectedSpecialCode;
+                          return (
+                            <button
+                              key={item.code}
+                              type="button"
+                              onClick={() => setSelectedSpecialCode(item.code)}
+                              style={{
+                                padding: "5px 10px",
+                                borderRadius: 999,
+                                border: active
+                                  ? "1.5px solid #d97706"
+                                  : "1px solid #cbd5e1",
+                                background: active ? "#fef3c7" : "#fff",
+                                color: active ? "#92400e" : "#334155",
+                                fontWeight: 700,
+                                fontSize: 12,
+                                cursor: "pointer",
+                              }}
+                            >
+                              {item.shortTag}
+                            </button>
+                          );
+                        })}
+                    </div>
+
+                    <input
+                      className="input"
+                      style={{ background: "#fff", marginBottom: 8, fontSize: 13 }}
+                      placeholder="🔍 호수 또는 작업명 검색 (예: 14, 크레인, 화기, 용접, 밀폐)"
+                      value={specialSearch}
+                      onChange={(e) => setSpecialSearch(e.target.value)}
+                    />
+
+                    <select
+                      className="input"
+                      style={{
+                        background: "#fff",
+                        borderColor: "#f59e0b",
+                        fontWeight: 700,
+                        fontSize: 13,
+                      }}
+                      value={selectedSpecialCode}
+                      onChange={(e) => setSelectedSpecialCode(e.target.value)}
+                    >
+                      {filteredSpecialList.map((item) => (
+                        <option key={item.code} value={item.code}>
+                          [{item.code}] {item.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    {selectedSpecialItem && (
+                      <div
+                        style={{
+                          marginTop: 9,
+                          padding: "8px 11px",
+                          borderRadius: 8,
+                          background: "#ffffff",
+                          border: "1px solid #fde68a",
+                          fontSize: 12.5,
+                          color: "#92400e",
+                          fontWeight: 700,
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        ⚠️ [{selectedSpecialItem.code}] {selectedSpecialItem.workDesc}
+                        {selectedSpecialItem.fileName && (
+                          <div
+                            style={{
+                              marginTop: 4,
+                              fontSize: 12,
+                              color: "#1d4ed8",
+                              fontWeight: 700,
+                            }}
+                          >
+                            📎 연결된 교육자료: {selectedSpecialItem.fileName}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="card" style={{ margin: 0 }}>
                   <h2 style={{ margin: "0 0 12px 0", fontSize: 16 }}>
-                    {activeEduType === "월별" ? "2. 교육 기본정보" : "1. 교육 기본정보"}
+                    {activeEduType === "월별" || activeEduType === "특별"
+                      ? "2. 교육 기본정보"
+                      : "1. 교육 기본정보"}
                   </h2>
 
 <div className="formgrid">
@@ -4593,106 +4720,10 @@ onClick={() => {
 
 <div className="card" style={{ margin: 0 }}>
                   <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
-                    {activeEduType === "월별"
+                    {activeEduType === "월별" || activeEduType === "특별"
                       ? "3. 추가 전달사항 / 특이사항 (선택)"
                       : `2. 세부 교육 내용 설정 (${currentMeta.title})`}
                   </h2>
-
-                  {activeEduType === "특별" && (
-                    <div
-                      style={{
-                        marginTop: 12,
-                        background: "#fffbeb",
-                        border: "1.5px solid #fcd34d",
-                        borderRadius: 12,
-                        padding: 12,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          gap: 8,
-                          flexWrap: "wrap",
-                          marginBottom: 6,
-                        }}
-                      >
-                        <b style={{ fontSize: 14, color: "#0f172a" }}>
-                          특별교육 대상 작업 선택 (시행규칙 별표 5)
-                        </b>
-                        <button
-                          type="button"
-                          className="btn secondary"
-                          style={{
-                            padding: "4px 9px",
-                            fontSize: 12,
-                            background: onlyMajorSpecial ? "#fef3c7" : "#fff",
-                            borderColor: "#f59e0b",
-                            fontWeight: 700,
-                          }}
-                          onClick={() => setOnlyMajorSpecial((v) => !v)}
-                        >
-                          {onlyMajorSpecial ? "전체 항목 보기" : "주요 공종만 필터"}
-                        </button>
-                      </div>
-
-                      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, margin: "8px 0 10px" }}>
-                        {specialWorks
-                          .filter((i) => i.isMajor)
-                          .map((item) => {
-                            const active = item.code === selectedSpecialCode;
-                            return (
-                              <button
-                                key={item.code}
-                                type="button"
-                                onClick={() => setSelectedSpecialCode(item.code)}
-                                style={{
-                                  padding: "5px 10px",
-                                  borderRadius: 999,
-                                  border: active
-                                    ? "1.5px solid #d97706"
-                                    : "1px solid #cbd5e1",
-                                  background: active ? "#fef3c7" : "#fff",
-                                  color: active ? "#92400e" : "#334155",
-                                  fontWeight: 700,
-                                  fontSize: 12,
-                                  cursor: "pointer",
-                                }}
-                              >
-                                {item.shortTag}
-                              </button>
-                            );
-                          })}
-                      </div>
-
-                      <input
-                        className="input"
-                        style={{ background: "#fff", marginBottom: 8, fontSize: 13 }}
-                        placeholder="🔍 호수 또는 작업명 검색 (예: 14, 크레인, 화기, 용접, 밀폐)"
-                        value={specialSearch}
-                        onChange={(e) => setSpecialSearch(e.target.value)}
-                      />
-
-                      <select
-                        className="input"
-                        style={{
-                          background: "#fff",
-                          borderColor: "#f59e0b",
-                          fontWeight: 700,
-                          fontSize: 13,
-                        }}
-                        value={selectedSpecialCode}
-                        onChange={(e) => setSelectedSpecialCode(e.target.value)}
-                      >
-                        {filteredSpecialList.map((item) => (
-                          <option key={item.code} value={item.code}>
-                            [{item.code}] {item.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
 
                   {/* MSDS 교육: 제품종류 클릭 -> 제품명 복수 체크 + PDF 연동 */}
                   {activeEduType === "MSDS" && (
@@ -4944,7 +4975,7 @@ onClick={() => {
                 {/* 사진 첨부 */}
                 <div className="card" style={{ margin: 0 }}>
 <h2 style={{ margin: "0 0 10px 0", fontSize: 16 }}>
-                    {activeEduType === "월별"
+                    {activeEduType === "월별" || activeEduType === "특별"
                       ? "4. 현장 안전보건교육 실시 사진 첨부 (2매)"
                       : "3. 현장 안전보건교육 실시 사진 첨부 (2매)"}
                   </h2>
@@ -5046,7 +5077,7 @@ onClick={() => {
                     }}
                   >
 <h2 style={{ margin: 0, fontSize: 16 }}>
-                      {activeEduType === "월별"
+                      {activeEduType === "월별" || activeEduType === "특별"
                         ? `5. 교육 참석 근로자 명단 (${attendees.length}명)`
                         : `4. 교육 참석 근로자 명단 (${attendees.length}명)`}
                     </h2>
