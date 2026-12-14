@@ -197,6 +197,10 @@ const [formFinding, setFormFinding] = useState("");
   const [formStatus, setFormStatus] = useState<StatusKey>("개선중");
   const [beforeFile, setBeforeFile] = useState<File | null>(null);
   const [afterFile, setAfterFile] = useState<File | null>(null);
+  const [fileInputKey, setFileInputKey] = useState(0);
+  const [editingItem, setEditingItem] = useState<PatrolItemRow | null>(null);
+  const [removeExistingBefore, setRemoveExistingBefore] = useState(false);
+  const [removeExistingAfter, setRemoveExistingAfter] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // 목록 필터 상태
@@ -327,6 +331,73 @@ const [formFinding, setFormFinding] = useState("");
     }
   }
 
+function startEditPatrolItem(row: PatrolItemRow) {
+    setEditingItem(row);
+    setFormDate(row.inspection_date || getTodayYmd());
+    setFormPlant(row.plant || "광양 공장");
+
+    const isKnownPartner = PARTNERS.includes(row.partner as PartnerKey);
+    if (isKnownPartner) {
+      setFormPartner(row.partner);
+      setFormCustomPartner("");
+    } else {
+      setFormPartner("직접입력");
+      setFormCustomPartner(row.partner || "");
+    }
+
+    const plantLines = isKnownPartner
+      ? PLANT_PARTNER_LINES[row.plant]?.[row.partner as PartnerKey] || []
+      : [];
+    if (!row.line_name) {
+      setFormLineSelect(plantLines.length === 0 ? "직접입력" : "");
+      setFormCustomLine("");
+    } else if (plantLines.includes(row.line_name)) {
+      setFormLineSelect(row.line_name);
+      setFormCustomLine("");
+    } else {
+      setFormLineSelect("직접입력");
+      setFormCustomLine(row.line_name);
+    }
+
+    setFormCheckItem(row.check_item || "보호구 착용 여부");
+    const foundGroup = CHECKLIST_GROUPS.find((g) =>
+      g.items.includes(row.check_item)
+    );
+    setFormCategory(foundGroup ? foundGroup.category : row.category || "작업안전");
+
+    setFormFinding(row.finding_text || "");
+    setFormAction(row.action_text || "");
+    setFormStatus(row.status || "개선중");
+    setBeforeFile(null);
+    setAfterFile(null);
+    setRemoveExistingBefore(false);
+    setRemoveExistingAfter(false);
+    setFileInputKey((k) => k + 1);
+
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function cancelEditPatrolItem() {
+    const currentLines =
+      formPartner === "직접입력"
+        ? []
+        : PLANT_PARTNER_LINES[formPlant]?.[formPartner as PartnerKey] || [];
+    setEditingItem(null);
+    setFormCustomPartner("");
+    setFormLineSelect(currentLines.length === 0 ? "직접입력" : "");
+    setFormCustomLine("");
+    setFormFinding("");
+    setFormAction("");
+    setFormStatus("개선중");
+    setBeforeFile(null);
+    setAfterFile(null);
+    setRemoveExistingBefore(false);
+    setRemoveExistingAfter(false);
+    setFileInputKey((k) => k + 1);
+  }
+
   async function handleAddPatrolItem(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;
@@ -348,6 +419,66 @@ const [formFinding, setFormFinding] = useState("");
 
     setSubmitting(true);
     try {
+      const currentLines =
+        formPartner === "직접입력"
+          ? []
+          : PLANT_PARTNER_LINES[formPlant]?.[formPartner as PartnerKey] || [];
+      const resolvedLineName =
+        formLineSelect === "직접입력"
+          ? formCustomLine.trim()
+          : formLineSelect.trim();
+
+      if (editingItem) {
+        let beforeUrl = editingItem.before_photo_url || "";
+        let afterUrl = editingItem.after_photo_url || "";
+
+        if (beforeFile) {
+          if (beforeUrl) await removePatrolPhotoByUrl(beforeUrl);
+          beforeUrl = await uploadPatrolPhoto(beforeFile, "before");
+        } else if (removeExistingBefore && beforeUrl) {
+          await removePatrolPhotoByUrl(beforeUrl);
+          beforeUrl = "";
+        }
+
+        if (afterFile) {
+          if (afterUrl) await removePatrolPhotoByUrl(afterUrl);
+          afterUrl = await uploadPatrolPhoto(afterFile, "after");
+        } else if (removeExistingAfter && afterUrl) {
+          await removePatrolPhotoByUrl(afterUrl);
+          afterUrl = "";
+        }
+
+        const { error } = await supabase
+          .from("patrol_inspection_items")
+          .update({
+            inspection_date: formDate,
+            plant: formPlant,
+            line_name: resolvedLineName,
+            partner: resolvedPartner,
+            category: formCategory,
+            check_item: formCheckItem,
+            finding_text: formFinding.trim(),
+            action_text: formAction.trim(),
+            status: afterFile ? "개선완료" : formStatus,
+            before_photo_url: beforeUrl,
+            after_photo_url: afterUrl,
+          })
+          .eq("id", editingItem.id);
+
+        if (error) {
+          throw new Error(error.message);
+        }
+
+        cancelEditPatrolItem();
+        setDailyDate(formDate);
+        setReportMonth(formDate.slice(0, 7));
+        setNotice(
+          `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항 수정 내용이 저장되었습니다.`
+        );
+        await loadAllPatrolItems();
+        return;
+      }
+
       let beforeUrl = "";
       let afterUrl = "";
 
@@ -358,16 +489,7 @@ const [formFinding, setFormFinding] = useState("");
         afterUrl = await uploadPatrolPhoto(afterFile, "after");
       }
 
-      const currentLines =
-        formPartner === "직접입력"
-          ? []
-          : PLANT_PARTNER_LINES[formPlant]?.[formPartner as PartnerKey] || [];
-      const resolvedLineName =
-        formLineSelect === "직접입력"
-          ? formCustomLine.trim()
-          : formLineSelect.trim();
-
-const { error } = await supabase.from("patrol_inspection_items").insert({
+      const { error } = await supabase.from("patrol_inspection_items").insert({
         inspection_date: formDate,
         plant: formPlant,
         line_name: resolvedLineName,
@@ -393,14 +515,15 @@ const { error } = await supabase.from("patrol_inspection_items").insert({
       setFormStatus("개선중");
       setBeforeFile(null);
       setAfterFile(null);
+      setFileInputKey((k) => k + 1);
       setDailyDate(formDate);
       setReportMonth(formDate.slice(0, 7));
-setNotice(
+      setNotice(
         `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항이 등록되어 해당 날짜 공장 일지에 자동 합산되었습니다.`
       );
       await loadAllPatrolItems();
     } catch (err) {
-      alert(err instanceof Error ? err.message : "등록 중 오류가 발생했습니다.");
+      alert(err instanceof Error ? err.message : "저장 중 오류가 발생했습니다.");
     } finally {
       setSubmitting(false);
     }
@@ -471,9 +594,12 @@ setNotice(
       .delete()
       .eq("id", row.id);
 
-    if (error) {
+if (error) {
       alert("삭제 실패: " + error.message);
       return;
+    }
+    if (editingItem?.id === row.id) {
+      cancelEditPatrolItem();
     }
     setItems((prev) => prev.filter((it) => it.id !== row.id));
   }
@@ -846,15 +972,62 @@ for (const p of PLANTS) {
           </button>
         </div>
 
-        {/* ==================== 탭 1: 현장 즉시 지적 등록 & 개선상태 관리 ==================== */}
+{/* ==================== 탭 1: 현장 즉시 지적 등록 & 개선상태 관리 ==================== */}
         {activeTab === "register" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <form className="card" onSubmit={handleAddPatrolItem}>
-              <h2 style={{ margin: "0 0 4px 0", fontSize: 17 }}>
-                ➕ 현장 순회점검 지적사항 즉시 등록
-              </h2>
+            <form
+              className="card"
+              onSubmit={handleAddPatrolItem}
+              style={
+                editingItem
+                  ? {
+                      border: "2px solid #f59e0b",
+                      background: "#fffbeb",
+                    }
+                  : undefined
+              }
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                  flexWrap: "wrap",
+                  marginBottom: 4,
+                }}
+              >
+                <h2 style={{ margin: 0, fontSize: 17 }}>
+                  {editingItem
+                    ? `✏️ 순회점검 지적사항 수정 (${editingItem.inspection_date} · ${editingItem.partner})`
+                    : "➕ 현장 순회점검 지적사항 즉시 등록"}
+                </h2>
+                {editingItem && (
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{
+                      padding: "5px 11px",
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      background: "#ffffff",
+                      borderColor: "#f59e0b",
+                      color: "#b45309",
+                    }}
+                    onClick={cancelEditPatrolItem}
+                  >
+                    ✕ 수정 취소
+                  </button>
+                )}
+              </div>
               <p className="muted" style={{ fontSize: 12.5, marginBottom: 14 }}>
-                라인별로 순회하며 건별로 등록해도, 같은 날짜·같은 공장 내역은 자동으로 <b>공장별 1장의 점검일지</b>로 합산됩니다.
+                {editingItem
+                  ? "점검일자, 공장, 협력사, 세부라인, 점검항목, 지적·조치내용, 진행상태 및 사진을 수정한 뒤 [수정 내용 저장하기]를 눌러 주세요."
+                  : (
+                    <>
+                      라인별로 순회하며 건별로 등록해도, 같은 날짜·같은 공장 내역은 자동으로 <b>공장별 1장의 점검일지</b>로 합산됩니다.
+                    </>
+                  )}
               </p>
 
 <div className="formgrid">
@@ -1018,24 +1191,154 @@ for (const p of PLANTS) {
                 </div>
               </div>
 
-              <div className="formgrid" style={{ marginTop: 8 }}>
+<div className="formgrid" style={{ marginTop: 8 }}>
                 <div className="field">
-                  <label>개선 전(Before) 사진 (자동 900px 압축)</label>
+                  <label>
+                    개선 전(Before) 사진 {editingItem ? "(새 파일 선택 시 교체)" : "(자동 900px 압축)"}
+                  </label>
+                  {editingItem?.before_photo_url && !beforeFile && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        marginBottom: 6,
+                        padding: "6px 8px",
+                        borderRadius: 8,
+                        background: "#ffffff",
+                        border: "1px solid #cbd5e1",
+                      }}
+                    >
+                      {!removeExistingBefore ? (
+                        <>
+                          <img
+                            src={editingItem.before_photo_url}
+                            alt="기존 개선 전 사진"
+                            style={{
+                              width: 56,
+                              height: 44,
+                              objectFit: "cover",
+                              borderRadius: 5,
+                              border: "1px solid #e2e8f0",
+                            }}
+                          />
+                          <span style={{ fontSize: 12, color: "#334155", flex: 1 }}>
+                            기존 개선 전 사진 등록됨
+                          </span>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{
+                              padding: "4px 8px",
+                              fontSize: 11.5,
+                              color: "#dc2626",
+                            }}
+                            onClick={() => setRemoveExistingBefore(true)}
+                          >
+                            사진 삭제
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ fontSize: 12, color: "#dc2626", flex: 1 }}>
+                            기존 개선 전 사진 삭제 예정
+                          </span>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{ padding: "4px 8px", fontSize: 11.5 }}
+                            onClick={() => setRemoveExistingBefore(false)}
+                          >
+                            취소
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                   <input
+                    key={`before-${fileInputKey}`}
                     type="file"
                     accept="image/*"
                     className="input"
-                    onChange={(e) => setBeforeFile(e.target.files?.[0] || null)}
+                    onChange={(e) => {
+                      setBeforeFile(e.target.files?.[0] || null);
+                      setRemoveExistingBefore(false);
+                    }}
                   />
                 </div>
 
                 <div className="field">
-                  <label>개선 후(After) 사진 (조치 완료 시 첨부)</label>
+                  <label>
+                    개선 후(After) 사진 {editingItem ? "(새 파일 선택 시 교체)" : "(조치 완료 시 첨부)"}
+                  </label>
+                  {editingItem?.after_photo_url && !afterFile && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        marginBottom: 6,
+                        padding: "6px 8px",
+                        borderRadius: 8,
+                        background: "#ffffff",
+                        border: "1px solid #cbd5e1",
+                      }}
+                    >
+                      {!removeExistingAfter ? (
+                        <>
+                          <img
+                            src={editingItem.after_photo_url}
+                            alt="기존 개선 후 사진"
+                            style={{
+                              width: 56,
+                              height: 44,
+                              objectFit: "cover",
+                              borderRadius: 5,
+                              border: "1px solid #e2e8f0",
+                            }}
+                          />
+                          <span style={{ fontSize: 12, color: "#334155", flex: 1 }}>
+                            기존 개선 후 사진 등록됨
+                          </span>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{
+                              padding: "4px 8px",
+                              fontSize: 11.5,
+                              color: "#dc2626",
+                            }}
+                            onClick={() => setRemoveExistingAfter(true)}
+                          >
+                            사진 삭제
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ fontSize: 12, color: "#dc2626", flex: 1 }}>
+                            기존 개선 후 사진 삭제 예정
+                          </span>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{ padding: "4px 8px", fontSize: 11.5 }}
+                            onClick={() => setRemoveExistingAfter(false)}
+                          >
+                            취소
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                   <input
+                    key={`after-${fileInputKey}`}
                     type="file"
                     accept="image/*"
                     className="input"
-                    onChange={(e) => setAfterFile(e.target.files?.[0] || null)}
+                    onChange={(e) => {
+                      setAfterFile(e.target.files?.[0] || null);
+                      setRemoveExistingAfter(false);
+                    }}
                   />
                 </div>
               </div>
@@ -1082,14 +1385,41 @@ for (const p of PLANTS) {
                   ))}
                 </div>
 
-                <button
-                  type="submit"
-                  className="btn"
-                  disabled={submitting}
-                  style={{ padding: "10px 20px", fontSize: 14, fontWeight: 800 }}
-                >
-                  {submitting ? "사진 압축 및 저장 중..." : "+ 지적사항 등록하기"}
-                </button>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {editingItem && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      style={{
+                        padding: "10px 14px",
+                        fontSize: 13.5,
+                        fontWeight: 700,
+                        background: "#ffffff",
+                      }}
+                      onClick={cancelEditPatrolItem}
+                    >
+                      수정 취소
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="btn"
+                    disabled={submitting}
+                    style={{
+                      padding: "10px 20px",
+                      fontSize: 14,
+                      fontWeight: 800,
+                      background: editingItem ? "#d97706" : undefined,
+                      borderColor: editingItem ? "#d97706" : undefined,
+                    }}
+                  >
+                    {submitting
+                      ? "사진 압축 및 저장 중..."
+                      : editingItem
+                      ? "💾 수정 내용 저장하기"
+                      : "+ 지적사항 등록하기"}
+                  </button>
+                </div>
               </div>
             </form>
 
@@ -1256,6 +1586,22 @@ for (const p of PLANTS) {
                                 onChange={(e) => handleUploadAfterPhoto(row, e)}
                               />
                             </label>
+
+<button
+                              type="button"
+                              className="btn secondary"
+                              style={{
+                                padding: "5px 9px",
+                                fontSize: 12,
+                                background: "#fffbeb",
+                                color: "#b45309",
+                                borderColor: "#fcd34d",
+                                fontWeight: 700,
+                              }}
+                              onClick={() => startEditPatrolItem(row)}
+                            >
+                              ✏️ 수정
+                            </button>
 
                             <button
                               type="button"
