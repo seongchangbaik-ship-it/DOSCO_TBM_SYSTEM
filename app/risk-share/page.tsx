@@ -464,8 +464,34 @@ const isPlant1 = selectedPlant === "광양 1공장";
     ? currentCampaign.plant2_result_name
     : "";
 
-  const isClosed = currentCampaign.active_stage === "closed";
+const isClosed = currentCampaign.active_stage === "closed";
   const isCombined = currentCampaign.sign_mode === "combined";
+
+  if (isClosed) {
+    return (
+      <>
+        <header className="topbar">
+          <div className="brand">
+            DOSCO SAFETY SYSTEM
+            <small>동아스틸 위험성평가 및 개선결과 근로자 공유·서명</small>
+          </div>
+        </header>
+        <main className="shell" style={{ maxWidth: 640, paddingTop: 40 }}>
+          <div className="card" style={{ textAlign: "center", padding: 32 }}>
+            <div style={{ fontSize: 34, marginBottom: 8 }}>🔒</div>
+            <h2 style={{ margin: "0 0 8px 0", color: "#0f172a" }}>
+              서명이 마감된 위험성평가 회차입니다
+            </h2>
+            <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
+              <b>[{currentCampaign.title}]</b>의 근로자 열람 및 전자서명 기간이 종료되어 더 이상 접속할 수 없습니다.
+              <br />
+              추가 확인이 필요한 경우 안전관리자에게 문의해 주세요.
+            </p>
+          </div>
+        </main>
+      </>
+    );
+  }
   const needEvalView =
     Boolean(selectedPlant) &&
     !isClosed &&
