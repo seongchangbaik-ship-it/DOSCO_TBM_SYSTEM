@@ -1,8 +1,36 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { supabase } from "@/lib/supabase";
+
+const ADMIN_COMPANIES = [
+  "동아스틸",
+  "다인스틸",
+  "나로스틸",
+  "세현스틸",
+  "에스로지스",
+];
+
+const ADMIN_PLANT_LINES: Record<
+  "광양 1공장" | "광양 2공장",
+  Record<string, string[]>
+> = {
+  "광양 1공장": {
+    동아스틸: ["전기파트", "품질파트", "기타부서"],
+    다인스틸: ["P5"],
+    나로스틸: [],
+    세현스틸: ["SL2", "SCP1", "1공무", "1품질"],
+    에스로지스: ["1출하", "지게차"],
+  },
+  "광양 2공장": {
+    동아스틸: ["전기파트", "품질파트", "기타부서"],
+    다인스틸: ["P9", "P10"],
+    나로스틸: ["C1", "P1", "P7", "P8"],
+    세현스틸: ["SL5", "SCP2", "2공무", "2품질"],
+    에스로지스: ["2출하", "지게차"],
+  },
+};
 
 type RiskCampaign = {
   id: string;
@@ -86,65 +114,245 @@ export default function RiskAssessmentAdminTab() {
   const [qrPlant1, setQrPlant1] = useState("");
   const [qrPlant2, setQrPlant2] = useState("");
 
-// 서명 목록 필터 & 확인 일자 수정 & A4 출력 모달
+// 서명 목록 필터 & 전체 항목 수정 모달 & A4 출력 모달
   const [filterPlant, setFilterPlant] = useState("전체");
   const [filterCompany, setFilterCompany] = useState("전체");
   const [searchWorker, setSearchWorker] = useState("");
-  const [editingSigId, setEditingSigId] = useState<string | null>(null);
+  const [editingSigRow, setEditingSigRow] = useState<RiskSignatureRow | null>(
+    null
+  );
+  const [editSigPlant, setEditSigPlant] = useState<"광양 1공장" | "광양 2공장">(
+    "광양 1공장"
+  );
+  const [editSigCompany, setEditSigCompany] = useState<string>("동아스틸");
+  const [editSigCustomCompany, setEditSigCustomCompany] = useState<string>("");
+  const [editSigLine, setEditSigLine] = useState<string>("");
+  const [editSigCustomLine, setEditSigCustomLine] = useState<string>("");
+  const [editSigWorkerName, setEditSigWorkerName] = useState<string>("");
   const [editEvalDate, setEditEvalDate] = useState<string>("");
   const [editResultDate, setEditResultDate] = useState<string>("");
-  const [savingSigDate, setSavingSigDate] = useState<boolean>(false);
+  const [editSigAction, setEditSigAction] = useState<
+    "keep" | "redraw" | "clear"
+  >("keep");
+  const [hasEditStroke, setHasEditStroke] = useState<boolean>(false);
+  const editCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isEditDrawingRef = useRef<boolean>(false);
+  const [savingSigEdit, setSavingSigEdit] = useState<boolean>(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
 
-  function startEditSignatureDate(row: RiskSignatureRow) {
-    setEditingSigId(row.id);
-    setEditEvalDate(toInputDateYmd(row.eval_signed_at));
-    setEditResultDate(toInputDateYmd(row.result_signed_at));
+  useEffect(() => {
+    if (!editingSigRow || editSigAction !== "redraw") return;
+    const canvas = editCanvasRef.current;
+    if (!canvas) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      canvas.width = rect.width * ratio;
+      canvas.height = rect.height * ratio;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.scale(ratio, ratio);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "#0f172a";
+      }
+    }
+  }, [editingSigRow, editSigAction]);
+
+  function getEditCanvasPos(
+    e:
+      | React.MouseEvent<HTMLCanvasElement>
+      | React.TouchEvent<HTMLCanvasElement>
+  ) {
+    const canvas = editCanvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    if ("touches" in e && e.touches.length > 0) {
+      return {
+        x: e.touches[0].clientX - rect.left,
+        y: e.touches[0].clientY - rect.top,
+      };
+    }
+    const me = e as React.MouseEvent<HTMLCanvasElement>;
+    return {
+      x: me.clientX - rect.left,
+      y: me.clientY - rect.top,
+    };
   }
 
-  async function handleSaveSignatureDate(row: RiskSignatureRow) {
-    if (savingSigDate) return;
-    setSavingSigDate(true);
-    try {
-      const nextEvalIso = buildIsoFromDateYmd(editEvalDate);
-      const nextResultIso = buildIsoFromDateYmd(editResultDate);
-      const fallbackSig =
-        row.result_signature_data || row.eval_signature_data || "";
+  function startEditDraw(
+    e:
+      | React.MouseEvent<HTMLCanvasElement>
+      | React.TouchEvent<HTMLCanvasElement>
+  ) {
+    const canvas = editCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    isEditDrawingRef.current = true;
+    const { x, y } = getEditCanvasPos(e);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  }
 
+  function moveEditDraw(
+    e:
+      | React.MouseEvent<HTMLCanvasElement>
+      | React.TouchEvent<HTMLCanvasElement>
+  ) {
+    if (!isEditDrawingRef.current) return;
+    const canvas = editCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const { x, y } = getEditCanvasPos(e);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    setHasEditStroke(true);
+  }
+
+  function endEditDraw() {
+    isEditDrawingRef.current = false;
+  }
+
+  function clearEditCanvas() {
+    const canvas = editCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    setHasEditStroke(false);
+  }
+
+  function openEditSignatureModal(row: RiskSignatureRow) {
+    setEditingSigRow(row);
+    const targetPlant =
+      row.plant === "광양 2공장" ? "광양 2공장" : "광양 1공장";
+    setEditSigPlant(targetPlant);
+
+    const isKnownCompany = ADMIN_COMPANIES.includes(row.company_name);
+    if (isKnownCompany) {
+      setEditSigCompany(row.company_name);
+      setEditSigCustomCompany("");
+    } else {
+      setEditSigCompany("직접입력");
+      setEditSigCustomCompany(row.company_name || "");
+    }
+
+    const lines = isKnownCompany
+      ? ADMIN_PLANT_LINES[targetPlant]?.[row.company_name] || []
+      : [];
+    if (!row.line_name) {
+      setEditSigLine("");
+      setEditSigCustomLine("");
+    } else if (lines.includes(row.line_name)) {
+      setEditSigLine(row.line_name);
+      setEditSigCustomLine("");
+    } else {
+      setEditSigLine("직접입력");
+      setEditSigCustomLine(row.line_name);
+    }
+
+    setEditSigWorkerName(row.worker_name || "");
+    setEditEvalDate(toInputDateYmd(row.eval_signed_at));
+    setEditResultDate(toInputDateYmd(row.result_signed_at));
+    setEditSigAction("keep");
+    setHasEditStroke(false);
+  }
+
+  async function handleSaveSignatureEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingSigRow || savingSigEdit) return;
+
+    const resolvedCompany =
+      editSigCompany === "직접입력"
+        ? editSigCustomCompany.trim()
+        : editSigCompany;
+    if (!resolvedCompany) {
+      alert("소속 업체명을 선택하거나 입력해 주세요.");
+      return;
+    }
+
+    const resolvedLine =
+      editSigLine === "직접입력"
+        ? editSigCustomLine.trim()
+        : editSigLine.trim();
+
+    const trimmedWorker = editSigWorkerName.trim();
+    if (!trimmedWorker) {
+      alert("근로자 성명을 입력해 주세요.");
+      return;
+    }
+
+    const existingSig =
+      editingSigRow.result_signature_data ||
+      editingSigRow.eval_signature_data ||
+      "";
+    let finalSigData = existingSig;
+
+    if (editSigAction === "redraw") {
+      if (!hasEditStroke || !editCanvasRef.current) {
+        alert("새 서명을 그리거나 [기존 서명 유지]를 선택해 주세요.");
+        return;
+      }
+      finalSigData = editCanvasRef.current.toDataURL("image/png");
+    } else if (editSigAction === "clear") {
+      finalSigData = "";
+    }
+
+    const nextEvalIso = buildIsoFromDateYmd(editEvalDate);
+    const nextResultIso = buildIsoFromDateYmd(editResultDate);
+
+    setSavingSigEdit(true);
+    try {
       const updatePayload = {
+        plant: editSigPlant,
+        company_name: resolvedCompany,
+        line_name: resolvedLine,
+        worker_name: trimmedWorker,
         eval_signed_at: nextEvalIso,
         eval_viewed: Boolean(nextEvalIso),
-        eval_signature_data: nextEvalIso
-          ? row.eval_signature_data || fallbackSig
-          : "",
+        eval_signature_data: nextEvalIso ? finalSigData : "",
         result_signed_at: nextResultIso,
         result_viewed: Boolean(nextResultIso),
-        result_signature_data: nextResultIso
-          ? row.result_signature_data || fallbackSig
-          : "",
+        result_signature_data: nextResultIso ? finalSigData : "",
         updated_at: new Date().toISOString(),
       };
 
       const { error } = await supabase
         .from("risk_assessment_signatures")
         .update(updatePayload)
-        .eq("id", row.id);
+        .eq("id", editingSigRow.id);
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (
+          error.code === "23505" ||
+          error.message.includes("duplicate key")
+        ) {
+          throw new Error(
+            "이미 동일한 공장·소속 업체·성명으로 등록된 서명 내역이 있습니다."
+          );
+        }
+        throw new Error(error.message);
+      }
 
       setSignatures((prev) =>
-        prev.map((s) => (s.id === row.id ? { ...s, ...updatePayload } : s))
+        prev.map((s) =>
+          s.id === editingSigRow.id ? { ...s, ...updatePayload } : s
+        )
       );
-      setEditingSigId(null);
-      setNotice(`[${row.worker_name}] 확인 일자가 수정되었습니다.`);
+      setEditingSigRow(null);
+      setNotice(
+        `[${editSigPlant} · ${resolvedCompany} · ${trimmedWorker}] 서명 내역이 수정되었습니다.`
+      );
     } catch (err) {
       alert(
         err instanceof Error
-          ? "확인 일자 수정 실패: " + err.message
-          : "수정 중 오류가 발생했습니다."
+          ? "수정 실패: " + err.message
+          : "저장 중 오류가 발생했습니다."
       );
     } finally {
-      setSavingSigDate(false);
+      setSavingSigEdit(false);
     }
   }
 
@@ -1018,11 +1226,10 @@ export default function RiskAssessmentAdminTab() {
                     <th>관리</th>
                   </tr>
                 </thead>
-                <tbody>
+<tbody>
                   {filteredSignatures.map((row) => {
                     const sigImg =
                       row.result_signature_data || row.eval_signature_data;
-                    const isEditingRow = editingSigId === row.id;
 
                     return (
                       <tr key={row.id}>
@@ -1051,15 +1258,7 @@ export default function RiskAssessmentAdminTab() {
                           <b>{row.worker_name}</b>
                         </td>
                         <td style={{ fontSize: 12 }}>
-                          {isEditingRow ? (
-                            <input
-                              type="date"
-                              className="input"
-                              style={{ padding: "4px 6px", fontSize: 12, width: 130 }}
-                              value={editEvalDate}
-                              onChange={(e) => setEditEvalDate(e.target.value)}
-                            />
-                          ) : row.eval_signed_at ? (
+                          {row.eval_signed_at ? (
                             <span className="pill ok">
                               {formatDateOnlyKo(row.eval_signed_at)}
                             </span>
@@ -1068,15 +1267,7 @@ export default function RiskAssessmentAdminTab() {
                           )}
                         </td>
                         <td style={{ fontSize: 12 }}>
-                          {isEditingRow ? (
-                            <input
-                              type="date"
-                              className="input"
-                              style={{ padding: "4px 6px", fontSize: 12, width: 130 }}
-                              value={editResultDate}
-                              onChange={(e) => setEditResultDate(e.target.value)}
-                            />
-                          ) : row.result_signed_at ? (
+                          {row.result_signed_at ? (
                             <span className="pill ok">
                               {formatDateOnlyKo(row.result_signed_at)}
                             </span>
@@ -1102,58 +1293,35 @@ export default function RiskAssessmentAdminTab() {
                           )}
                         </td>
                         <td>
-                          {isEditingRow ? (
-                            <div style={{ display: "flex", gap: 4 }}>
-                              <button
-                                type="button"
-                                className="btn"
-                                disabled={savingSigDate}
-                                style={{ padding: "4px 8px", fontSize: 11.5 }}
-                                onClick={() => handleSaveSignatureDate(row)}
-                              >
-                                {savingSigDate ? "저장중" : "저장"}
-                              </button>
-                              <button
-                                type="button"
-                                className="btn secondary"
-                                disabled={savingSigDate}
-                                style={{ padding: "4px 8px", fontSize: 11.5 }}
-                                onClick={() => setEditingSigId(null)}
-                              >
-                                취소
-                              </button>
-                            </div>
-                          ) : (
-                            <div style={{ display: "flex", gap: 4 }}>
-                              <button
-                                type="button"
-                                className="btn secondary"
-                                style={{
-                                  padding: "4px 8px",
-                                  fontSize: 11.5,
-                                  background: "#fffbeb",
-                                  color: "#b45309",
-                                  borderColor: "#fcd34d",
-                                  fontWeight: 700,
-                                }}
-                                onClick={() => startEditSignatureDate(row)}
-                              >
-                                ✏️ 수정
-                              </button>
-                              <button
-                                type="button"
-                                className="btn secondary"
-                                style={{
-                                  padding: "4px 8px",
-                                  fontSize: 11.5,
-                                  color: "#dc2626",
-                                }}
-                                onClick={() => handleDeleteSignature(row)}
-                              >
-                                삭제
-                              </button>
-                            </div>
-                          )}
+                          <div style={{ display: "flex", gap: 4 }}>
+                            <button
+                              type="button"
+                              className="btn secondary"
+                              style={{
+                                padding: "4px 8px",
+                                fontSize: 11.5,
+                                background: "#fffbeb",
+                                color: "#b45309",
+                                borderColor: "#fcd34d",
+                                fontWeight: 700,
+                              }}
+                              onClick={() => openEditSignatureModal(row)}
+                            >
+                              ✏️ 수정
+                            </button>
+                            <button
+                              type="button"
+                              className="btn secondary"
+                              style={{
+                                padding: "4px 8px",
+                                fontSize: 11.5,
+                                color: "#dc2626",
+                              }}
+                              onClick={() => handleDeleteSignature(row)}
+                            >
+                              삭제
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1169,6 +1337,409 @@ export default function RiskAssessmentAdminTab() {
               </table>
             </div>
           </div>
+
+          {/* 3-2. 근로자 서명 내역 전체 수정 모달 */}
+          {editingSigRow && (
+            <div
+              className="no-print"
+              onClick={() => setEditingSigRow(null)}
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(15, 23, 42, 0.65)",
+                zIndex: 1250,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 16,
+                overflowY: "auto",
+              }}
+            >
+              <form
+                className="card"
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={handleSaveSignatureEdit}
+                style={{
+                  maxWidth: 540,
+                  width: "100%",
+                  background: "#ffffff",
+                  borderRadius: 14,
+                  padding: 20,
+                  maxHeight: "92vh",
+                  overflowY: "auto",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    paddingBottom: 10,
+                    marginBottom: 14,
+                    borderBottom: "1px solid #e2e8f0",
+                  }}
+                >
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: 16.5 }}>
+                      ✏️ 근로자 위험성평가 서명 내역 수정
+                    </h3>
+                    <div className="muted" style={{ fontSize: 12.5 }}>
+                      공장, 소속 업체, 라인/파트, 성명, 확인일자 및 서명을 모두 수정할 수 있습니다.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{ padding: "5px 10px", fontSize: 12 }}
+                    onClick={() => setEditingSigRow(null)}
+                  >
+                    닫기
+                  </button>
+                </div>
+
+                <div className="formgrid">
+                  <div className="field">
+                    <label>대상 공장 *</label>
+                    <select
+                      className="input"
+                      value={editSigPlant}
+                      onChange={(e) => {
+                        const nextPlant = e.target.value as
+                          | "광양 1공장"
+                          | "광양 2공장";
+                        setEditSigPlant(nextPlant);
+                        setEditSigLine("");
+                        setEditSigCustomLine("");
+                      }}
+                    >
+                      <option value="광양 1공장">광양 1공장</option>
+                      <option value="광양 2공장">광양 2공장</option>
+                    </select>
+                  </div>
+
+                  <div className="field">
+                    <label>근로자 성명 *</label>
+                    <input
+                      className="input"
+                      value={editSigWorkerName}
+                      onChange={(e) => setEditSigWorkerName(e.target.value)}
+                      placeholder="근로자 성명"
+                    />
+                  </div>
+                </div>
+
+                <div className="formgrid" style={{ marginTop: 8 }}>
+                  <div className="field">
+                    <label>소속 업체 *</label>
+                    <select
+                      className="input"
+                      value={editSigCompany}
+                      onChange={(e) => {
+                        setEditSigCompany(e.target.value);
+                        setEditSigLine("");
+                        setEditSigCustomLine("");
+                      }}
+                    >
+                      {ADMIN_COMPANIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                      <option value="직접입력">직접입력</option>
+                    </select>
+                    {editSigCompany === "직접입력" && (
+                      <input
+                        className="input"
+                        style={{ marginTop: 6 }}
+                        placeholder="업체명 직접 입력"
+                        value={editSigCustomCompany}
+                        onChange={(e) =>
+                          setEditSigCustomCompany(e.target.value)
+                        }
+                      />
+                    )}
+                  </div>
+
+                  <div className="field">
+                    <label>세부 라인 / 파트</label>
+                    <select
+                      className="input"
+                      value={editSigLine}
+                      onChange={(e) => {
+                        setEditSigLine(e.target.value);
+                        if (e.target.value !== "직접입력") {
+                          setEditSigCustomLine("");
+                        }
+                      }}
+                    >
+                      <option value="">선택안함</option>
+                      {(editSigCompany === "직접입력"
+                        ? []
+                        : ADMIN_PLANT_LINES[editSigPlant]?.[editSigCompany] ||
+                          []
+                      ).map((ln) => (
+                        <option key={ln} value={ln}>
+                          {ln}
+                        </option>
+                      ))}
+                      <option value="직접입력">직접입력</option>
+                    </select>
+                    {editSigLine === "직접입력" && (
+                      <input
+                        className="input"
+                        style={{ marginTop: 6 }}
+                        placeholder="라인 또는 부서명 직접 입력"
+                        value={editSigCustomLine}
+                        onChange={(e) => setEditSigCustomLine(e.target.value)}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="formgrid" style={{ marginTop: 8 }}>
+                  <div className="field">
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: 4,
+                      }}
+                    >
+                      <label style={{ margin: 0 }}>위험성평가 확인일자</label>
+                      {editEvalDate && (
+                        <button
+                          type="button"
+                          onClick={() => setEditEvalDate("")}
+                          style={{
+                            fontSize: 11,
+                            color: "#dc2626",
+                            background: "none",
+                            border: "none",
+                            cursor: "pointer",
+                            fontWeight: 700,
+                          }}
+                        >
+                          미서명으로 비우기
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="date"
+                      className="input"
+                      value={editEvalDate}
+                      onChange={(e) => setEditEvalDate(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: 4,
+                      }}
+                    >
+                      <label style={{ margin: 0 }}>개선결과 확인일자</label>
+                      {editResultDate && (
+                        <button
+                          type="button"
+                          onClick={() => setEditResultDate("")}
+                          style={{
+                            fontSize: 11,
+                            color: "#dc2626",
+                            background: "none",
+                            border: "none",
+                            cursor: "pointer",
+                            fontWeight: 700,
+                          }}
+                        >
+                          미서명으로 비우기
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="date"
+                      className="input"
+                      value={editResultDate}
+                      onChange={(e) => setEditResultDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {/* 전자서명 유지 / 다시 그리기 / 삭제 */}
+                <div className="field" style={{ marginTop: 10 }}>
+                  <label>전자서명 관리</label>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 6,
+                      flexWrap: "wrap",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className={
+                        editSigAction === "keep" ? "btn" : "btn secondary"
+                      }
+                      style={{ padding: "5px 10px", fontSize: 12 }}
+                      onClick={() => setEditSigAction("keep")}
+                    >
+                      기존 서명 유지
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        editSigAction === "redraw" ? "btn" : "btn secondary"
+                      }
+                      style={{ padding: "5px 10px", fontSize: 12 }}
+                      onClick={() => {
+                        setEditSigAction("redraw");
+                        setHasEditStroke(false);
+                      }}
+                    >
+                      ✍️ 서명 다시 그리기
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        editSigAction === "clear" ? "btn" : "btn secondary"
+                      }
+                      style={{
+                        padding: "5px 10px",
+                        fontSize: 12,
+                        background:
+                          editSigAction === "clear" ? "#dc2626" : undefined,
+                        borderColor:
+                          editSigAction === "clear" ? "#dc2626" : undefined,
+                      }}
+                      onClick={() => setEditSigAction("clear")}
+                    >
+                      서명 지우기
+                    </button>
+                  </div>
+
+                  {editSigAction === "keep" && (
+                    <div
+                      style={{
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 8,
+                        padding: 10,
+                        background: "#f8fafc",
+                        textAlign: "center",
+                      }}
+                    >
+                      {editingSigRow.result_signature_data ||
+                      editingSigRow.eval_signature_data ? (
+                        <img
+                          src={
+                            editingSigRow.result_signature_data ||
+                            editingSigRow.eval_signature_data
+                          }
+                          alt="기존 서명"
+                          style={{
+                            maxHeight: 60,
+                            objectFit: "contain",
+                            background: "#ffffff",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 6,
+                            padding: 4,
+                          }}
+                        />
+                      ) : (
+                        <span className="muted" style={{ fontSize: 12.5 }}>
+                          등록된 서명 이미지가 없습니다.
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {editSigAction === "redraw" && (
+                    <div>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "flex-end",
+                          marginBottom: 4,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          style={{ padding: "3px 8px", fontSize: 11.5 }}
+                          onClick={clearEditCanvas}
+                        >
+                          캔버스 지우기
+                        </button>
+                      </div>
+                      <div
+                        style={{
+                          border: "1.5px solid #94a3b8",
+                          borderRadius: 8,
+                          background: "#ffffff",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <canvas
+                          ref={editCanvasRef}
+                          style={{
+                            width: "100%",
+                            height: 120,
+                            display: "block",
+                            touchAction: "none",
+                            cursor: "crosshair",
+                          }}
+                          onMouseDown={startEditDraw}
+                          onMouseMove={moveEditDraw}
+                          onMouseUp={endEditDraw}
+                          onMouseLeave={endEditDraw}
+                          onTouchStart={startEditDraw}
+                          onTouchMove={moveEditDraw}
+                          onTouchEnd={endEditDraw}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {editSigAction === "clear" && (
+                    <div
+                      style={{
+                        border: "1px solid #fecaca",
+                        borderRadius: 8,
+                        padding: 10,
+                        background: "#fef2f2",
+                        color: "#b91c1c",
+                        fontSize: 12.5,
+                        textAlign: "center",
+                      }}
+                    >
+                      저장 시 기존 서명 이미지가 삭제됩니다.
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+                  <button
+                    type="submit"
+                    className="btn"
+                    style={{ flex: 1, fontWeight: 800 }}
+                    disabled={savingSigEdit}
+                  >
+                    {savingSigEdit ? "저장 중..." : "💾 수정 내용 저장"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => setEditingSigRow(null)}
+                  >
+                    취소
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
 
           {/* 4. A4 감독 제출용 주지·공유 확인서 인쇄 모달 */}
           {showPrintModal && (
