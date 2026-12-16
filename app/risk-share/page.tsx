@@ -39,13 +39,38 @@ const PLANT_COMPANY_LINES: Record<PlantOption, Record<string, string[]>> = {
     세현스틸: ["SL2", "SCP1", "1공무", "1품질"],
     에스로지스: ["1출하", "지게차"],
   },
-  "광양 2공장": {
+"광양 2공장": {
     동아스틸: ["전기파트", "품질파트", "기타부서"],
     다인스틸: ["P9", "P10"],
     나로스틸: ["C1", "P1", "P7", "P8"],
     세현스틸: ["SL5", "SCP2", "2공무", "2품질"],
     에스로지스: ["2출하", "지게차"],
   },
+};
+
+const PLANT_EVAL_BOOKMARKS: Record<
+  PlantOption,
+  { label: string; page: number }[]
+> = {
+  "광양 1공장": [
+    { label: "P5", page: 1 },
+    { label: "SL2", page: 6 },
+    { label: "SCP1", page: 10 },
+    { label: "1출하", page: 13 },
+    { label: "품질", page: 16 },
+    { label: "지게차", page: 18 },
+    { label: "1공무", page: 20 },
+  ],
+  "광양 2공장": [
+    { label: "P9,P10", page: 1 },
+    { label: "P1,P7,P8,C1", page: 6 },
+    { label: "SL5", page: 11 },
+    { label: "SCP2", page: 14 },
+    { label: "2출하", page: 16 },
+    { label: "지게차", page: 19 },
+    { label: "품질", page: 21 },
+    { label: "2공무", page: 23 },
+  ],
 };
 
 declare global {
@@ -107,18 +132,38 @@ export default function RiskShareWorkerPage() {
   // 열람 확인 상태 (공장별 관리)
   const [viewedDocs, setViewedDocs] = useState<Record<string, boolean>>({});
 
-  // PDF 미리보기 팝업 상태
+// PDF 미리보기 팝업 상태
   const [previewModal, setPreviewModal] = useState<{
     docKey: string;
     title: string;
     fileName: string;
     url: string;
+    docType: "eval" | "result";
+    plant: PlantOption;
   } | null>(null);
   const [pdfZoom, setPdfZoom] = useState<number>(1);
   const [pdfRendering, setPdfRendering] = useState<boolean>(false);
   const [pdfPageInfo, setPdfPageInfo] = useState<string>("");
   const [pdfRenderError, setPdfRenderError] = useState<string>("");
+  const [activeBookmarkPage, setActiveBookmarkPage] = useState<number | null>(
+    null
+  );
+  const pendingTargetPageRef = useRef<number | null>(null);
   const pdfContainerRef = useRef<HTMLDivElement | null>(null);
+
+  function jumpToPdfPage(targetPage: number) {
+    setActiveBookmarkPage(targetPage);
+    pendingTargetPageRef.current = targetPage;
+    const container = pdfContainerRef.current;
+    if (!container) return;
+    const targetEl = container.querySelector(
+      `[data-page-number="${targetPage}"]`
+    ) as HTMLElement | null;
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      pendingTargetPageRef.current = null;
+    }
+  }
 
   // 전자서명 캔버스 상태
   const signCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -207,7 +252,8 @@ export default function RiskShareWorkerPage() {
           const scale = (baseWidth / unscaledViewport.width) * pdfZoom;
           const viewport = page.getViewport({ scale });
 
-          const pageWrapper = document.createElement("div");
+const pageWrapper = document.createElement("div");
+          pageWrapper.dataset.pageNumber = String(pageNum);
           pageWrapper.style.marginBottom = "12px";
           pageWrapper.style.background = "#ffffff";
           pageWrapper.style.borderRadius = "6px";
@@ -231,9 +277,14 @@ export default function RiskShareWorkerPage() {
           label.style.padding = "4px 8px";
           label.style.textAlign = "center";
 
-          pageWrapper.appendChild(canvas);
+pageWrapper.appendChild(canvas);
           pageWrapper.appendChild(label);
           container.appendChild(pageWrapper);
+
+          if (pendingTargetPageRef.current === pageNum) {
+            pageWrapper.scrollIntoView({ behavior: "smooth", block: "start" });
+            pendingTargetPageRef.current = null;
+          }
 
           if (ctx) {
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -779,13 +830,17 @@ export default function RiskShareWorkerPage() {
                       fontWeight: 800,
                       whiteSpace: "nowrap",
                     }}
-                    onClick={() => {
+onClick={() => {
                       setPdfZoom(1);
+                      setActiveBookmarkPage(null);
+                      pendingTargetPageRef.current = null;
                       setPreviewModal({
                         docKey: evalDocKey,
                         title: `${selectedPlant} 위험성평가 내용`,
                         fileName: evalName || "위험성평가서.pdf",
                         url: evalUrl,
+                        docType: "eval",
+                        plant: selectedPlant,
                       });
                     }}
                   >
@@ -858,13 +913,17 @@ export default function RiskShareWorkerPage() {
                       fontWeight: 800,
                       whiteSpace: "nowrap",
                     }}
-                    onClick={() => {
+onClick={() => {
                       setPdfZoom(1);
+                      setActiveBookmarkPage(null);
+                      pendingTargetPageRef.current = null;
                       setPreviewModal({
                         docKey: resultDocKey,
                         title: `${selectedPlant} 위험성평가 개선결과`,
                         fileName: resultName || "위험성평가_개선결과.pdf",
                         url: resultUrl,
+                        docType: "result",
+                        plant: selectedPlant,
                       });
                     }}
                   >
@@ -1153,6 +1212,61 @@ export default function RiskShareWorkerPage() {
               </a>
             </div>
           </div>
+
+{/* 위험성평가 공정·라인별 페이지 바로가기 바 */}
+          {previewModal.docType === "eval" && (
+            <div
+              style={{
+                background: "#1e293b",
+                padding: "8px 12px",
+                borderBottom: "1px solid #334155",
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                flexWrap: "wrap",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 800,
+                  color: "#93c5fd",
+                  marginRight: 2,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                📍 공정 바로가기:
+              </span>
+              {(PLANT_EVAL_BOOKMARKS[previewModal.plant] || []).map((bm) => {
+                const isSelected = activeBookmarkPage === bm.page;
+                return (
+                  <button
+                    key={`${bm.label}-${bm.page}`}
+                    type="button"
+                    onClick={() => jumpToPdfPage(bm.page)}
+                    style={{
+                      padding: "5px 9px",
+                      borderRadius: 999,
+                      border: isSelected
+                        ? "1.5px solid #38bdf8"
+                        : "1px solid #475569",
+                      background: isSelected ? "#0284c7" : "#0f172a",
+                      color: "#f8fafc",
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {bm.label}{" "}
+                    <span style={{ color: "#bae6fd", fontSize: 11 }}>
+                      ({bm.page}p)
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* PDF 페이지 스크롤 영역 */}
           <div
