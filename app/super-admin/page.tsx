@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
+import RiskAssessmentAdminTab from "@/components/RiskAssessmentAdminTab";
 
 type PlantKey = "광양 공장" | "광양 제2공장";
 type PartnerKey = "다인스틸" | "나로스틸" | "세현스틸" | "에스로지스";
@@ -178,7 +179,9 @@ export default function SuperAdminWorkspacePage() {
   const [loggingIn, setLoggingIn] = useState(false);
 
   // 탭 및 데이터 상태
-  const [activeTab, setActiveTab] = useState<TabKey>("register");
+const [activeTab, setActiveTab] = useState<
+    "register" | "daily" | "monthly" | "risk"
+  >("register");
   const [items, setItems] = useState<PatrolItemRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
@@ -901,12 +904,12 @@ for (const p of PLANTS) {
           </div>
         )}
 
-        {/* 상단 3개 탭 메뉴 */}
+{/* 상단 4개 탭 메뉴 */}
         <div
           className="no-print"
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
+            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
             gap: 8,
             marginBottom: 16,
           }}
@@ -959,16 +962,36 @@ for (const p of PLANTS) {
               borderRadius: 10,
               border:
                 activeTab === "monthly"
-                  ? "2px solid #b45309"
+                  ? "2px solid #1e40af"
                   : "1px solid #cbd5e1",
-              background: activeTab === "monthly" ? "#b45309" : "#ffffff",
+              background: activeTab === "monthly" ? "#1e40af" : "#ffffff",
               color: activeTab === "monthly" ? "#ffffff" : "#1e293b",
               fontWeight: 800,
               fontSize: 13.5,
               cursor: "pointer",
             }}
           >
-            📊 월별 협의체 집계표 · 엑셀
+            📊 월별 협의체 집계표 (엑셀/인쇄)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("risk")}
+            style={{
+              padding: "12px 10px",
+              borderRadius: 10,
+              border:
+                activeTab === "risk"
+                  ? "2px solid #b45309"
+                  : "1px solid #cbd5e1",
+              background: activeTab === "risk" ? "#b45309" : "#ffffff",
+              color: activeTab === "risk" ? "#ffffff" : "#1e293b",
+              fontWeight: 800,
+              fontSize: 13.5,
+              cursor: "pointer",
+            }}
+          >
+            📋 위험성평가 공유·서명 관리
           </button>
         </div>
 
@@ -2354,11 +2377,14 @@ const plantMonthItems = monthlyItems.filter(
                       </tbody>
                     </table>
                   </div>
-                );
+);
               })}
             </div>
           </div>
         )}
+
+        {/* ==================== 탭 4: 위험성평가 공유·서명 관리 ==================== */}
+        {activeTab === "risk" && <RiskAssessmentAdminTab />}
       </main>
     </div>
   );
