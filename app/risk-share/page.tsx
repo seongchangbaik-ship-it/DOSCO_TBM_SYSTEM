@@ -122,8 +122,8 @@ export default function RiskShareWorkerPage() {
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>("");
   const [loading, setLoading] = useState(true);
 
-  const [selectedPlant, setSelectedPlant] = useState<PlantOption>("광양 1공장");
-  const [companySelect, setCompanySelect] = useState<string>("동아스틸");
+const [lockedPlant, setLockedPlant] = useState<PlantOption | null>(null);
+  const [selectedPlant, setSelectedPlant] = useState<PlantOption | null>(null);  const [companySelect, setCompanySelect] = useState<string>("동아스틸");
   const [customCompany, setCustomCompany] = useState<string>("");
   const [lineSelect, setLineSelect] = useState<string>("");
   const [customLine, setCustomLine] = useState<string>("");
@@ -191,10 +191,15 @@ export default function RiskShareWorkerPage() {
       const qId = params.get("id") || "";
       const qPlant = params.get("plant") || "";
 
-      if (qPlant === "2" || qPlant === "광양 2공장") {
+if (qPlant === "2" || qPlant === "광양 2공장") {
+        setLockedPlant("광양 2공장");
         setSelectedPlant("광양 2공장");
       } else if (qPlant === "1" || qPlant === "광양 1공장") {
+        setLockedPlant("광양 1공장");
         setSelectedPlant("광양 1공장");
+      } else {
+        setLockedPlant(null);
+        setSelectedPlant(null);
       }
 
       const { data } = await supabase
@@ -436,45 +441,63 @@ pageWrapper.appendChild(canvas);
     );
   }
 
-  const isPlant1 = selectedPlant === "광양 1공장";
+const isPlant1 = selectedPlant === "광양 1공장";
+  const isPlant2 = selectedPlant === "광양 2공장";
   const evalUrl = isPlant1
     ? currentCampaign.plant1_eval_url
-    : currentCampaign.plant2_eval_url;
+    : isPlant2
+    ? currentCampaign.plant2_eval_url
+    : "";
   const evalName = isPlant1
     ? currentCampaign.plant1_eval_name
-    : currentCampaign.plant2_eval_name;
+    : isPlant2
+    ? currentCampaign.plant2_eval_name
+    : "";
   const resultUrl = isPlant1
     ? currentCampaign.plant1_result_url
-    : currentCampaign.plant2_result_url;
+    : isPlant2
+    ? currentCampaign.plant2_result_url
+    : "";
   const resultName = isPlant1
     ? currentCampaign.plant1_result_name
-    : currentCampaign.plant2_result_name;
+    : isPlant2
+    ? currentCampaign.plant2_result_name
+    : "";
 
   const isClosed = currentCampaign.active_stage === "closed";
   const isCombined = currentCampaign.sign_mode === "combined";
   const needEvalView =
+    Boolean(selectedPlant) &&
     !isClosed &&
     Boolean(evalUrl) &&
     (isCombined || currentCampaign.active_stage === "eval");
   const needResultView =
+    Boolean(selectedPlant) &&
     !isClosed &&
     Boolean(resultUrl) &&
     (isCombined || currentCampaign.active_stage === "result");
 
-  const evalDocKey = `${currentCampaign.id}_${selectedPlant}_eval`;
-  const resultDocKey = `${currentCampaign.id}_${selectedPlant}_result`;
+  const evalDocKey = `${currentCampaign.id}_${selectedPlant || "none"}_eval`;
+  const resultDocKey = `${currentCampaign.id}_${selectedPlant || "none"}_result`;
   const isEvalViewed = Boolean(viewedDocs[evalDocKey]);
   const isResultViewed = Boolean(viewedDocs[resultDocKey]);
 
-  const plantPrefix = isPlant1 ? "p1" : "p2";
+  const plantPrefix = isPlant1 ? "p1" : isPlant2 ? "p2" : "none";
   const availableLines =
-    companySelect === "직접입력"
+    !selectedPlant || companySelect === "직접입력"
       ? []
       : PLANT_COMPANY_LINES[selectedPlant]?.[companySelect] || [];
 
   async function handleSubmitSignature(e: React.FormEvent) {
     e.preventDefault();
     if (!currentCampaign || submitting) return;
+
+    if (!selectedPlant) {
+      alert(
+        "먼저 1단계에서 작업 공장(광양 1공장 또는 광양 2공장)을 선택해 주세요."
+      );
+      return;
+    }
 
     if (isClosed) {
       alert("현재 마감된 위험성평가 공유 회차입니다.");
@@ -700,7 +723,7 @@ pageWrapper.appendChild(canvas);
           </p>
         </div>
 
-        {/* 1. 공장 선택 (광양 1공장 / 광양 2공장) */}
+{/* 1. 공장 선택 (통합 링크: 1·2공장 미체크 표시 / 전용 링크: 해당 공장만 표시·자동 선택) */}
         <div className="card" style={{ marginBottom: 14 }}>
           <div style={{ fontSize: 14.5, fontWeight: 800, marginBottom: 10 }}>
             1단계. 작업 공장 선택
@@ -708,11 +731,14 @@ pageWrapper.appendChild(canvas);
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "1fr 1fr",
+              gridTemplateColumns: lockedPlant ? "1fr" : "1fr 1fr",
               gap: 10,
             }}
           >
-            {(["광양 1공장", "광양 2공장"] as PlantOption[]).map((pl) => {
+            {(lockedPlant
+              ? [lockedPlant]
+              : (["광양 1공장", "광양 2공장"] as PlantOption[])
+            ).map((pl) => {
               const active = selectedPlant === pl;
               return (
                 <button
@@ -744,9 +770,9 @@ pageWrapper.appendChild(canvas);
                   <span>🏭 {pl}</span>
                   <span
                     style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      color: active ? "#2563eb" : "#64748b",
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: active ? "#2563eb" : "#dc2626",
                     }}
                   >
                     {active ? "✓ 선택됨" : "터치하여 선택"}
@@ -760,13 +786,33 @@ pageWrapper.appendChild(canvas);
         {/* 2. 선택한 공장의 위험성평가 / 개선결과 PDF 미리보기 팝업 */}
         <div className="card" style={{ marginBottom: 14 }}>
           <div style={{ fontSize: 14.5, fontWeight: 800, marginBottom: 4 }}>
-            2단계. [{selectedPlant}] 자료 열람 확인 (필수)
+            2단계.{" "}
+            {selectedPlant
+              ? `[${selectedPlant}] 자료 열람 확인 (필수)`
+              : "자료 열람 확인 (공장 선택 후 표시)"}
           </div>
           <p className="muted" style={{ fontSize: 12.5, marginBottom: 12 }}>
-            버튼을 누르면 별도 다운로드 없이 스마트폰 화면에 PDF 미리보기 팝업이 열립니다.
+            {selectedPlant
+              ? "버튼을 누르면 별도 다운로드 없이 스마트폰 화면에 PDF 미리보기 팝업이 열립니다."
+              : "위 1단계에서 작업 공장을 먼저 선택해 주세요."}
           </p>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {!selectedPlant ? (
+            <div
+              style={{
+                padding: "18px 12px",
+                borderRadius: 10,
+                border: "1px dashed #cbd5e1",
+                background: "#f8fafc",
+                textAlign: "center",
+                fontSize: 13,
+                color: "#64748b",
+              }}
+            >
+              공장을 선택하시면 해당 공장의 위험성평가 PDF가 표시됩니다.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {/* 위험성평가 내용 PDF 카드 */}
             {(isCombined || currentCampaign.active_stage === "eval" || Boolean(evalUrl)) && (
               <div
@@ -929,10 +975,11 @@ onClick={() => {
                   >
                     {isResultViewed ? "다시 보기" : "미리보기 팝업 열기"}
                   </button>
-                )}
+)}
               </div>
             )}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* 완료 영수증 카드 또는 서명 폼 */}
@@ -982,23 +1029,29 @@ onClick={() => {
                 <b>서명 일시:</b> {completedReceipt.signedAt}
               </div>
             </div>
-            <button
+<button
               type="button"
               className="btn secondary"
               style={{ width: "100%", fontWeight: 700 }}
               onClick={() => {
+                if (!lockedPlant) {
+                  setSelectedPlant(null);
+                }
                 setWorkerName("");
                 clearSignature();
                 setCompletedReceipt(null);
               }}
             >
-              다른 근로자 또는 다른 공장(1·2공장) 추가 서명하기
+              {lockedPlant
+                ? `다른 근로자 (${lockedPlant}) 추가 서명하기`
+                : "다른 근로자 또는 다른 공장(1·2공장) 추가 서명하기"}
             </button>
           </div>
         ) : (
           <form className="card" onSubmit={handleSubmitSignature}>
             <div style={{ fontSize: 14.5, fontWeight: 800, marginBottom: 10 }}>
-              3단계. 소속 입력 및 열람 확인 서명 ({selectedPlant})
+              3단계. 소속 입력 및 열람 확인 서명{" "}
+              {selectedPlant ? `(${selectedPlant})` : ""}
             </div>
 
             <div className="formgrid">
@@ -1117,15 +1170,15 @@ onClick={() => {
                   onTouchEnd={endDraw}
                 />
               </div>
-              <div className="muted" style={{ fontSize: 12, marginTop: 5 }}>
-                ※ 본인은 <b>{selectedPlant}</b>의 위험성평가 및 감소대책(개선결과) 내용을 열람·숙지하였음을 확인합니다.
+<div className="muted" style={{ fontSize: 12, marginTop: 5 }}>
+                ※ 본인은 <b>{selectedPlant || "선택한 공장"}</b>의 위험성평가 및 감소대책(개선결과) 내용을 열람·숙지하였음을 확인합니다.
               </div>
             </div>
 
             <button
               type="submit"
               className="btn"
-              disabled={submitting || isClosed}
+              disabled={submitting || isClosed || !selectedPlant}
               style={{
                 width: "100%",
                 padding: "13px 16px",
@@ -1136,7 +1189,9 @@ onClick={() => {
             >
               {submitting
                 ? "서명 저장 중..."
-                : `✍️ ${selectedPlant} 내용 확인 및 서명 제출`}
+                : selectedPlant
+                ? `✍️ ${selectedPlant} 내용 확인 및 서명 제출`
+                : "먼저 1단계에서 작업 공장을 선택해 주세요"}
             </button>
           </form>
         )}
