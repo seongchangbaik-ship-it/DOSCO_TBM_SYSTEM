@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
 import RiskAssessmentAdminTab from "@/components/RiskAssessmentAdminTab";
+import WorkEnvAdminTab from "@/components/WorkEnvAdminTab";
 
 type PlantKey = "광양 공장" | "광양 제2공장";
 type PartnerKey = "다인스틸" | "나로스틸" | "세현스틸" | "에스로지스";
@@ -178,9 +179,9 @@ export default function SuperAdminWorkspacePage() {
   const [loginErr, setLoginErr] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
-  // 탭 및 데이터 상태
-const [activeTab, setActiveTab] = useState<
-    "register" | "daily" | "monthly" | "risk"
+// 탭 및 데이터 상태
+  const [activeTab, setActiveTab] = useState<
+    "register" | "daily" | "monthly" | "risk" | "work_env"
   >("register");
   const [items, setItems] = useState<PatrolItemRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -904,12 +905,12 @@ for (const p of PLANTS) {
           </div>
         )}
 
-{/* 상단 4개 탭 메뉴 */}
+{/* 상단 5개 탭 메뉴 */}
         <div
           className="no-print"
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))",
             gap: 8,
             marginBottom: 16,
           }}
@@ -974,7 +975,7 @@ for (const p of PLANTS) {
             📊 월별 협의체 집계표 (엑셀/인쇄)
           </button>
 
-          <button
+<button
             type="button"
             onClick={() => setActiveTab("risk")}
             style={{
@@ -992,6 +993,26 @@ for (const p of PLANTS) {
             }}
           >
             📋 위험성평가 공유·서명 관리
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("work_env")}
+            style={{
+              padding: "12px 10px",
+              borderRadius: 10,
+              border:
+                activeTab === "work_env"
+                  ? "2px solid #0f766e"
+                  : "1px solid #cbd5e1",
+              background: activeTab === "work_env" ? "#0f766e" : "#ffffff",
+              color: activeTab === "work_env" ? "#ffffff" : "#1e293b",
+              fontWeight: 800,
+              fontSize: 13.5,
+              cursor: "pointer",
+            }}
+          >
+            🧪 작업환경측정 공유·서명
           </button>
         </div>
 
@@ -2383,8 +2404,11 @@ const plantMonthItems = monthlyItems.filter(
           </div>
         )}
 
-        {/* ==================== 탭 4: 위험성평가 공유·서명 관리 ==================== */}
+{/* ==================== 탭 4: 위험성평가 공유·서명 관리 ==================== */}
         {activeTab === "risk" && <RiskAssessmentAdminTab />}
+
+        {/* ==================== 탭 5: 작업환경측정 결과 공유·서명 관리 ==================== */}
+        {activeTab === "work_env" && <WorkEnvAdminTab />}
       </main>
     </div>
   );

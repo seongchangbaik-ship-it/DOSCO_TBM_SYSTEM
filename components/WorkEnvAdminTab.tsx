@@ -1,0 +1,1901 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
+import { supabase } from "@/lib/supabase";
+
+const ADMIN_COMPANIES = [
+  "동아스틸",
+  "다인스틸",
+  "나로스틸",
+  "세현스틸",
+  "에스로지스",
+];
+
+const ADMIN_PLANT_LINES: Record<
+  "광양 1공장" | "광양 2공장",
+  Record<string, string[]>
+> = {
+  "광양 1공장": {
+    동아스틸: ["전기파트", "품질파트", "기타부서"],
+    다인스틸: ["P5"],
+    나로스틸: [],
+    세현스틸: ["SL2", "SCP1", "1공무", "1품질"],
+    에스로지스: ["1출하", "지게차"],
+  },
+  "광양 2공장": {
+    동아스틸: ["전기파트", "품질파트", "기타부서"],
+    다인스틸: ["P9", "P10"],
+    나로스틸: ["C1", "P1", "P7", "P8"],
+    세현스틸: ["SL5", "SCP2", "2공무", "2품질"],
+    에스로지스: ["2출하", "지게차"],
+  },
+};
+
+type WorkEnvCampaign = {
+  id: string;
+  title: string;
+  measure_type: string;
+  plant1_result_url: string;
+  plant1_result_name: string;
+  plant1_action_url: string;
+  plant1_action_name: string;
+  plant2_result_url: string;
+  plant2_result_name: string;
+  plant2_action_url: string;
+  plant2_action_name: string;
+  is_active: boolean;
+  is_closed: boolean;
+  created_at: string;
+};
+
+type WorkEnvSignatureRow = {
+  id: string;
+  campaign_id: string;
+  plant: "광양 1공장" | "광양 2공장";
+  company_name: string;
+  line_name: string;
+  worker_name: string;
+  result_viewed: boolean;
+  action_viewed: boolean;
+  signed_at: string | null;
+  signature_data: string;
+  created_at: string;
+};
+
+function formatDateOnlyKo(iso?: string | null): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "-";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function toInputDateYmd(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function buildIsoFromDateYmd(ymd: string): string | null {
+  if (!ymd) return null;
+  const [y, m, d] = ymd.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d, 9, 0, 0, 0).toISOString();
+}
+
+export default function WorkEnvAdminTab() {
+  const [campaigns, setCampaigns] = useState<WorkEnvCampaign[]>([]);
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string>("");
+  const [signatures, setSignatures] = useState<WorkEnvSignatureRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState("");
+
+  // 새 회차 등록 폼 상태
+  const [newTitle, setNewTitle] = useState("");
+  const [newMeasureType, setNewMeasureType] = useState("상반기 정기");
+  const [p1ResultFile, setP1ResultFile] = useState<File | null>(null);
+  const [p2ResultFile, setP2ResultFile] = useState<File | null>(null);
+  const [p1ActionFile, setP1ActionFile] = useState<File | null>(null);
+  const [p2ActionFile, setP2ActionFile] = useState<File | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  // PDF 추가/교체 상태
+  const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
+
+  // QR 코드 Data URL 상태
+  const [qrUnified, setQrUnified] = useState("");
+  const [qrPlant1, setQrPlant1] = useState("");
+  const [qrPlant2, setQrPlant2] = useState("");
+
+  // 서명 목록 필터 & 전체 항목 수정 모달 & A4 출력 모달
+  const [filterPlant, setFilterPlant] = useState("전체");
+  const [filterCompany, setFilterCompany] = useState("전체");
+  const [searchWorker, setSearchWorker] = useState("");
+  const [editingSigRow, setEditingSigRow] =
+    useState<WorkEnvSignatureRow | null>(null);
+  const [editSigPlant, setEditSigPlant] = useState<"광양 1공장" | "광양 2공장">(
+    "광양 1공장"
+  );
+  const [editSigCompany, setEditSigCompany] = useState<string>("동아스틸");
+  const [editSigCustomCompany, setEditSigCustomCompany] = useState<string>("");
+  const [editSigLine, setEditSigLine] = useState<string>("");
+  const [editSigCustomLine, setEditSigCustomLine] = useState<string>("");
+  const [editSigWorkerName, setEditSigWorkerName] = useState<string>("");
+  const [editSignedDate, setEditSignedDate] = useState<string>("");
+  const [editSigAction, setEditSigAction] = useState<
+    "keep" | "redraw" | "clear"
+  >("keep");
+  const [hasEditStroke, setHasEditStroke] = useState<boolean>(false);
+  const editCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const isEditDrawingRef = useRef<boolean>(false);
+  const [savingSigEdit, setSavingSigEdit] = useState<boolean>(false);
+  const [showPrintModal, setShowPrintModal] = useState(false);
+
+  async function loadCampaigns() {
+    setLoading(true);
+    const { data } = await supabase
+      .from("work_env_campaigns")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    const list = (data || []) as WorkEnvCampaign[];
+    setCampaigns(list);
+    if (list.length > 0 && !list.some((c) => c.id === selectedCampaignId)) {
+      setSelectedCampaignId(list[0].id);
+    }
+    setLoading(false);
+  }
+
+  async function loadSignatures(campaignId: string) {
+    if (!campaignId) {
+      setSignatures([]);
+      return;
+    }
+    const { data } = await supabase
+      .from("work_env_signatures")
+      .select("*")
+      .eq("campaign_id", campaignId)
+      .order("plant", { ascending: true })
+      .order("company_name", { ascending: true })
+      .order("created_at", { ascending: true });
+
+    setSignatures((data || []) as WorkEnvSignatureRow[]);
+  }
+
+  useEffect(() => {
+    loadCampaigns();
+  }, []);
+
+  useEffect(() => {
+    if (!selectedCampaignId) return;
+    loadSignatures(selectedCampaignId);
+
+    if (typeof window !== "undefined") {
+      const origin = window.location.origin;
+      const urlAll = `${origin}/work-env-share?id=${selectedCampaignId}`;
+      const urlP1 = `${origin}/work-env-share?id=${selectedCampaignId}&plant=1`;
+      const urlP2 = `${origin}/work-env-share?id=${selectedCampaignId}&plant=2`;
+
+      Promise.all([
+        QRCode.toDataURL(urlAll, { width: 220, margin: 1 }),
+        QRCode.toDataURL(urlP1, { width: 220, margin: 1 }),
+        QRCode.toDataURL(urlP2, { width: 220, margin: 1 }),
+      ]).then(([uAll, uP1, uP2]) => {
+        setQrUnified(uAll);
+        setQrPlant1(uP1);
+        setQrPlant2(uP2);
+      });
+    }
+  }, [selectedCampaignId]);
+
+  useEffect(() => {
+    if (!editingSigRow || editSigAction !== "redraw") return;
+    const canvas = editCanvasRef.current;
+    if (!canvas) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      canvas.width = rect.width * ratio;
+      canvas.height = rect.height * ratio;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.scale(ratio, ratio);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "#0f172a";
+      }
+    }
+  }, [editingSigRow, editSigAction]);
+
+  const currentCampaign =
+    campaigns.find((c) => c.id === selectedCampaignId) || null;
+
+  async function uploadPdfToStorage(
+    folderPrefix: string,
+    slotKey: string,
+    file: File
+  ): Promise<string> {
+    const safePath = `${folderPrefix}/${slotKey}_${Date.now()}.pdf`;
+    const { error } = await supabase.storage
+      .from("work-env-pdfs")
+      .upload(safePath, file, {
+        contentType: "application/pdf",
+        upsert: true,
+      });
+
+    if (error) {
+      throw new Error("PDF 업로드 실패: " + error.message);
+    }
+
+    const { data } = supabase.storage
+      .from("work-env-pdfs")
+      .getPublicUrl(safePath);
+    return data.publicUrl;
+  }
+
+  async function handleCreateCampaign(e: React.FormEvent) {
+    e.preventDefault();
+    if (creating) return;
+    if (!newTitle.trim()) {
+      alert(
+        "작업환경측정 회차명을 입력해 주세요. (예: 2026년 하반기 정기 작업환경측정 결과)"
+      );
+      return;
+    }
+
+    setCreating(true);
+    setNotice("");
+    try {
+      const folder = `workenv_${Date.now()}`;
+      const p1ResultUrl = p1ResultFile
+        ? await uploadPdfToStorage(folder, "p1_result", p1ResultFile)
+        : "";
+      const p2ResultUrl = p2ResultFile
+        ? await uploadPdfToStorage(folder, "p2_result", p2ResultFile)
+        : "";
+      const p1ActionUrl = p1ActionFile
+        ? await uploadPdfToStorage(folder, "p1_action", p1ActionFile)
+        : "";
+      const p2ActionUrl = p2ActionFile
+        ? await uploadPdfToStorage(folder, "p2_action", p2ActionFile)
+        : "";
+
+      const { data, error } = await supabase
+        .from("work_env_campaigns")
+        .insert({
+          title: newTitle.trim(),
+          measure_type: newMeasureType,
+          plant1_result_url: p1ResultUrl,
+          plant1_result_name: p1ResultFile?.name || "",
+          plant1_action_url: p1ActionUrl,
+          plant1_action_name: p1ActionFile?.name || "",
+          plant2_result_url: p2ResultUrl,
+          plant2_result_name: p2ResultFile?.name || "",
+          plant2_action_url: p2ActionUrl,
+          plant2_action_name: p2ActionFile?.name || "",
+          is_active: true,
+          is_closed: false,
+        })
+        .select("*")
+        .single();
+
+      if (error) throw new Error(error.message);
+
+      setNewTitle("");
+      setP1ResultFile(null);
+      setP2ResultFile(null);
+      setP1ActionFile(null);
+      setP2ActionFile(null);
+      await loadCampaigns();
+      if (data?.id) {
+        setSelectedCampaignId(data.id);
+      }
+      setNotice(
+        `[${data?.title}] 작업환경측정 결과 공유 회차가 등록되고 근로자 전용 QR·링크가 생성되었습니다.`
+      );
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "등록 중 오류가 발생했습니다.");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleReplacePdf(
+    slot:
+      | "plant1_result"
+      | "plant1_action"
+      | "plant2_result"
+      | "plant2_action",
+    file: File | null
+  ) {
+    if (!currentCampaign || !file) return;
+    setUploadingSlot(slot);
+    setNotice("");
+    try {
+      const uploadedUrl = await uploadPdfToStorage(
+        currentCampaign.id,
+        slot,
+        file
+      );
+      const { error } = await supabase
+        .from("work_env_campaigns")
+        .update({
+          [`${slot}_url`]: uploadedUrl,
+          [`${slot}_name`]: file.name,
+        })
+        .eq("id", currentCampaign.id);
+
+      if (error) throw new Error(error.message);
+
+      await loadCampaigns();
+      setNotice(
+        `PDF 파일(${file.name})이 업로드·교체되었습니다. 기존 QR과 링크가 그대로 유지됩니다.`
+      );
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "파일 교체 중 오류가 발생했습니다.");
+    } finally {
+      setUploadingSlot(null);
+    }
+  }
+
+  async function handleToggleClosed(nextClosed: boolean) {
+    if (!currentCampaign) return;
+    const { error } = await supabase
+      .from("work_env_campaigns")
+      .update({ is_closed: nextClosed })
+      .eq("id", currentCampaign.id);
+
+    if (error) {
+      alert("상태 변경 실패: " + error.message);
+      return;
+    }
+    await loadCampaigns();
+    setNotice(
+      nextClosed
+        ? "작업환경측정 결과 서명이 마감 처리되었습니다."
+        : "작업환경측정 결과 서명이 진행중으로 재개되었습니다."
+    );
+  }
+
+  async function handleDeleteCampaign() {
+    if (!currentCampaign) return;
+    if (
+      !window.confirm(
+        `[${currentCampaign.title}] 회차와 누적된 서명 내역(${signatures.length}건)을 모두 삭제하시겠습니까?`
+      )
+    ) {
+      return;
+    }
+    const { error } = await supabase
+      .from("work_env_campaigns")
+      .delete()
+      .eq("id", currentCampaign.id);
+
+    if (error) {
+      alert("삭제 실패: " + error.message);
+      return;
+    }
+    setSelectedCampaignId("");
+    await loadCampaigns();
+    setNotice("작업환경측정 결과 공유 회차가 삭제되었습니다.");
+  }
+
+  async function handleDeleteSignature(row: WorkEnvSignatureRow) {
+    if (
+      !window.confirm(
+        `[${row.plant} · ${row.company_name} · ${row.worker_name}] 서명 기록을 삭제하시겠습니까?`
+      )
+    ) {
+      return;
+    }
+    const { error } = await supabase
+      .from("work_env_signatures")
+      .delete()
+      .eq("id", row.id);
+    if (error) {
+      alert("삭제 실패: " + error.message);
+      return;
+    }
+    setSignatures((prev) => prev.filter((s) => s.id !== row.id));
+  }
+
+  function getEditCanvasPos(
+    e:
+      | React.MouseEvent<HTMLCanvasElement>
+      | React.TouchEvent<HTMLCanvasElement>
+  ) {
+    const canvas = editCanvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    if ("touches" in e && e.touches.length > 0) {
+      return {
+        x: e.touches[0].clientX - rect.left,
+        y: e.touches[0].clientY - rect.top,
+      };
+    }
+    const me = e as React.MouseEvent<HTMLCanvasElement>;
+    return {
+      x: me.clientX - rect.left,
+      y: me.clientY - rect.top,
+    };
+  }
+
+  function startEditDraw(
+    e:
+      | React.MouseEvent<HTMLCanvasElement>
+      | React.TouchEvent<HTMLCanvasElement>
+  ) {
+    const canvas = editCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    isEditDrawingRef.current = true;
+    const { x, y } = getEditCanvasPos(e);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  }
+
+  function moveEditDraw(
+    e:
+      | React.MouseEvent<HTMLCanvasElement>
+      | React.TouchEvent<HTMLCanvasElement>
+  ) {
+    if (!isEditDrawingRef.current) return;
+    const canvas = editCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const { x, y } = getEditCanvasPos(e);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    setHasEditStroke(true);
+  }
+
+  function endEditDraw() {
+    isEditDrawingRef.current = false;
+  }
+
+  function clearEditCanvas() {
+    const canvas = editCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    setHasEditStroke(false);
+  }
+
+  function openEditSignatureModal(row: WorkEnvSignatureRow) {
+    setEditingSigRow(row);
+    const targetPlant =
+      row.plant === "광양 2공장" ? "광양 2공장" : "광양 1공장";
+    setEditSigPlant(targetPlant);
+
+    const isKnownCompany = ADMIN_COMPANIES.includes(row.company_name);
+    if (isKnownCompany) {
+      setEditSigCompany(row.company_name);
+      setEditSigCustomCompany("");
+    } else {
+      setEditSigCompany("직접입력");
+      setEditSigCustomCompany(row.company_name || "");
+    }
+
+    const lines = isKnownCompany
+      ? ADMIN_PLANT_LINES[targetPlant]?.[row.company_name] || []
+      : [];
+    if (!row.line_name) {
+      setEditSigLine("");
+      setEditSigCustomLine("");
+    } else if (lines.includes(row.line_name)) {
+      setEditSigLine(row.line_name);
+      setEditSigCustomLine("");
+    } else {
+      setEditSigLine("직접입력");
+      setEditSigCustomLine(row.line_name);
+    }
+
+    setEditSigWorkerName(row.worker_name || "");
+    setEditSignedDate(toInputDateYmd(row.signed_at));
+    setEditSigAction("keep");
+    setHasEditStroke(false);
+  }
+
+  async function handleSaveSignatureEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingSigRow || savingSigEdit) return;
+
+    const resolvedCompany =
+      editSigCompany === "직접입력"
+        ? editSigCustomCompany.trim()
+        : editSigCompany;
+    if (!resolvedCompany) {
+      alert("소속 업체명을 선택하거나 입력해 주세요.");
+      return;
+    }
+
+    const resolvedLine =
+      editSigLine === "직접입력"
+        ? editSigCustomLine.trim()
+        : editSigLine.trim();
+
+    const trimmedWorker = editSigWorkerName.trim();
+    if (!trimmedWorker) {
+      alert("근로자 성명을 입력해 주세요.");
+      return;
+    }
+
+    let finalSigData = editingSigRow.signature_data || "";
+
+    if (editSigAction === "redraw") {
+      if (!hasEditStroke || !editCanvasRef.current) {
+        alert("새 서명을 그리거나 [기존 서명 유지]를 선택해 주세요.");
+        return;
+      }
+      finalSigData = editCanvasRef.current.toDataURL("image/png");
+    } else if (editSigAction === "clear") {
+      finalSigData = "";
+    }
+
+    const nextSignedIso = buildIsoFromDateYmd(editSignedDate);
+
+    setSavingSigEdit(true);
+    try {
+      const updatePayload = {
+        plant: editSigPlant,
+        company_name: resolvedCompany,
+        line_name: resolvedLine,
+        worker_name: trimmedWorker,
+        signed_at: nextSignedIso,
+        result_viewed: Boolean(nextSignedIso),
+        signature_data: nextSignedIso ? finalSigData : "",
+        updated_at: new Date().toISOString(),
+      };
+
+      const { error } = await supabase
+        .from("work_env_signatures")
+        .update(updatePayload)
+        .eq("id", editingSigRow.id);
+
+      if (error) {
+        if (
+          error.code === "23505" ||
+          error.message.includes("duplicate key")
+        ) {
+          throw new Error(
+            "이미 동일한 공장·소속 업체·성명으로 등록된 서명 내역이 있습니다."
+          );
+        }
+        throw new Error(error.message);
+      }
+
+      setSignatures((prev) =>
+        prev.map((s) =>
+          s.id === editingSigRow.id ? { ...s, ...updatePayload } : s
+        )
+      );
+      setEditingSigRow(null);
+      setNotice(
+        `[${editSigPlant} · ${resolvedCompany} · ${trimmedWorker}] 서명 내역이 수정되었습니다.`
+      );
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? "수정 실패: " + err.message
+          : "저장 중 오류가 발생했습니다."
+      );
+    } finally {
+      setSavingSigEdit(false);
+    }
+  }
+
+  function copyLink(url: string, label: string) {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(url);
+      setNotice(
+        `[${label}] 공유 링크가 복사되었습니다. 카카오톡 등에 붙여넣어 전달하세요.`
+      );
+    }
+  }
+
+  const originUrl =
+    typeof window !== "undefined" ? window.location.origin : "";
+  const unifiedLink = currentCampaign
+    ? `${originUrl}/work-env-share?id=${currentCampaign.id}`
+    : "";
+  const plant1Link = currentCampaign
+    ? `${originUrl}/work-env-share?id=${currentCampaign.id}&plant=1`
+    : "";
+  const plant2Link = currentCampaign
+    ? `${originUrl}/work-env-share?id=${currentCampaign.id}&plant=2`
+    : "";
+
+  const filteredSignatures = signatures.filter((s) => {
+    if (filterPlant !== "전체" && s.plant !== filterPlant) return false;
+    if (filterCompany !== "전체" && s.company_name !== filterCompany)
+      return false;
+    if (
+      searchWorker.trim() &&
+      !s.worker_name.includes(searchWorker.trim()) &&
+      !(s.line_name || "").includes(searchWorker.trim())
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const p1Count = signatures.filter((s) => s.plant === "광양 1공장").length;
+  const p2Count = signatures.filter((s) => s.plant === "광양 2공장").length;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {notice && (
+        <div
+          className="no-print"
+          style={{
+            background: "#f0fdf4",
+            border: "1px solid #86efac",
+            color: "#15803d",
+            padding: "10px 14px",
+            borderRadius: 10,
+            fontSize: 13.5,
+            fontWeight: 700,
+          }}
+        >
+          {notice}
+        </div>
+      )}
+
+      {/* 1. 새 작업환경측정 결과 공유 회차 등록 폼 */}
+      <form className="card no-print" onSubmit={handleCreateCampaign}>
+        <h2 style={{ margin: "0 0 4px 0", fontSize: 17 }}>
+          ➕ 새 작업환경측정 결과 근로자 공유·서명 회차 등록
+        </h2>
+        <p className="muted" style={{ fontSize: 12.5, marginBottom: 14 }}>
+          1공장·2공장 작업환경측정 결과 PDF를 등록하면{" "}
+          <b>로그인 없이 모바일 미리보기 팝업 열람·서명 가능한 전용 링크와 QR코드</b>가 자동 생성됩니다.
+        </p>
+
+        <div className="formgrid">
+          <div className="field">
+            <label>회차명 (제목) *</label>
+            <input
+              className="input"
+              placeholder="예: 2026년 하반기 정기 작업환경측정 결과"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+            />
+          </div>
+
+          <div className="field">
+            <label>작업환경측정 구분</label>
+            <select
+              className="input"
+              value={newMeasureType}
+              onChange={(e) => setNewMeasureType(e.target.value)}
+            >
+              <option value="상반기 정기">상반기 정기 작업환경측정</option>
+              <option value="하반기 정기">하반기 정기 작업환경측정</option>
+              <option value="수시측정">수시 작업환경측정</option>
+              <option value="특별측정">특별 작업환경측정</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="formgrid" style={{ marginTop: 10 }}>
+          <div className="field">
+            <label>🏭 광양 1공장 — 작업환경측정 결과서 PDF (필수)</label>
+            <input
+              type="file"
+              accept="application/pdf"
+              className="input"
+              onChange={(e) => setP1ResultFile(e.target.files?.[0] || null)}
+            />
+          </div>
+
+          <div className="field">
+            <label>🏭 광양 2공장 — 작업환경측정 결과서 PDF (필수)</label>
+            <input
+              type="file"
+              accept="application/pdf"
+              className="input"
+              onChange={(e) => setP2ResultFile(e.target.files?.[0] || null)}
+            />
+          </div>
+
+          <div className="field">
+            <label>🏭 광양 1공장 — 사후관리·개선결과 PDF (선택)</label>
+            <input
+              type="file"
+              accept="application/pdf"
+              className="input"
+              onChange={(e) => setP1ActionFile(e.target.files?.[0] || null)}
+            />
+          </div>
+
+          <div className="field">
+            <label>🏭 광양 2공장 — 사후관리·개선결과 PDF (선택)</label>
+            <input
+              type="file"
+              accept="application/pdf"
+              className="input"
+              onChange={(e) => setP2ActionFile(e.target.files?.[0] || null)}
+            />
+          </div>
+        </div>
+
+        <div
+          style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}
+        >
+          <button
+            type="submit"
+            className="btn"
+            disabled={creating}
+            style={{
+              padding: "10px 20px",
+              fontSize: 14,
+              fontWeight: 800,
+              background: "#0f766e",
+              borderColor: "#0f766e",
+            }}
+          >
+            {creating
+              ? "PDF 업로드 및 생성 중..."
+              : "+ 작업환경측정 공유 회차 생성"}
+          </button>
+        </div>
+      </form>
+
+      {/* 2. 선택된 회차 운영 관리 · QR/링크 공유 · PDF 교체 */}
+      {loading ? (
+        <div className="card">회차 정보를 불러오는 중...</div>
+      ) : !currentCampaign ? (
+        <div className="card">
+          <div className="empty">
+            등록된 작업환경측정 공유 회차가 없습니다. 위 폼에서 첫 회차를 등록해 주세요.
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="card no-print">
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 8,
+                marginBottom: 12,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  flexWrap: "wrap",
+                }}
+              >
+                <b style={{ fontSize: 15 }}>조회·관리 회차:</b>
+                <select
+                  className="input"
+                  style={{ width: "auto", minWidth: 260, fontWeight: 800 }}
+                  value={selectedCampaignId}
+                  onChange={(e) => setSelectedCampaignId(e.target.value)}
+                >
+                  {campaigns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      [{c.measure_type}] {c.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ fontSize: 12.5 }}
+                  onClick={() => handleToggleClosed(!currentCampaign.is_closed)}
+                >
+                  {currentCampaign.is_closed ? "서명 다시 열기" : "서명 마감"}
+                </button>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ color: "#dc2626", fontSize: 12.5 }}
+                  onClick={handleDeleteCampaign}
+                >
+                  회차 삭제
+                </button>
+              </div>
+            </div>
+
+            {/* 근로자 비로그인 공유 링크 & QR코드 3종 */}
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: 12,
+                marginBottom: 16,
+              }}
+            >
+              {[
+                {
+                  label: "통합 공유 (1·2공장 선택형)",
+                  url: unifiedLink,
+                  qr: qrUnified,
+                  file: `${currentCampaign.title}_통합QR.png`,
+                },
+                {
+                  label: "광양 1공장 전용 게시용",
+                  url: plant1Link,
+                  qr: qrPlant1,
+                  file: `${currentCampaign.title}_1공장QR.png`,
+                },
+                {
+                  label: "광양 2공장 전용 게시용",
+                  url: plant2Link,
+                  qr: qrPlant2,
+                  file: `${currentCampaign.title}_2공장QR.png`,
+                },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  style={{
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 10,
+                    padding: 12,
+                    textAlign: "center",
+                    background: "#ffffff",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontWeight: 800,
+                      fontSize: 13.5,
+                      marginBottom: 6,
+                    }}
+                  >
+                    {item.label}
+                  </div>
+                  {item.qr && (
+                    <img
+                      src={item.qr}
+                      alt={item.label}
+                      style={{
+                        width: 140,
+                        height: 140,
+                        margin: "0 auto 8px auto",
+                        display: "block",
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 6,
+                      }}
+                    />
+                  )}
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 6,
+                      justifyContent: "center",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{
+                        padding: "6px 10px",
+                        fontSize: 12,
+                        background: "#0f766e",
+                        borderColor: "#0f766e",
+                      }}
+                      onClick={() => copyLink(item.url, item.label)}
+                    >
+                      링크 복사
+                    </button>
+                    {item.qr && (
+                      <a
+                        href={item.qr}
+                        download={item.file}
+                        className="btn secondary"
+                        style={{
+                          padding: "6px 10px",
+                          fontSize: 12,
+                          textDecoration: "none",
+                        }}
+                      >
+                        QR 저장
+                      </a>
+                    )}
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn secondary"
+                      style={{
+                        padding: "6px 10px",
+                        fontSize: 12,
+                        textDecoration: "none",
+                      }}
+                    >
+                      열어보기
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* 4개 PDF 파일 개별 등록/교체 */}
+            <div style={{ fontSize: 13.5, fontWeight: 800, marginBottom: 8 }}>
+              공장별 첨부 PDF 파일 관리 (개별 추가 및 교체 가능):
+            </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+                gap: 10,
+              }}
+            >
+              {[
+                {
+                  slot: "plant1_result" as const,
+                  title: "광양 1공장 — 작업환경측정 결과서",
+                  url: currentCampaign.plant1_result_url,
+                  name: currentCampaign.plant1_result_name,
+                },
+                {
+                  slot: "plant2_result" as const,
+                  title: "광양 2공장 — 작업환경측정 결과서",
+                  url: currentCampaign.plant2_result_url,
+                  name: currentCampaign.plant2_result_name,
+                },
+                {
+                  slot: "plant1_action" as const,
+                  title: "광양 1공장 — 사후관리·개선결과 (선택)",
+                  url: currentCampaign.plant1_action_url,
+                  name: currentCampaign.plant1_action_name,
+                },
+                {
+                  slot: "plant2_action" as const,
+                  title: "광양 2공장 — 사후관리·개선결과 (선택)",
+                  url: currentCampaign.plant2_action_url,
+                  name: currentCampaign.plant2_action_name,
+                },
+              ].map((doc) => (
+                <div
+                  key={doc.slot}
+                  style={{
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 8,
+                    padding: 10,
+                    background: "#f8fafc",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 4,
+                    }}
+                  >
+                    <b style={{ fontSize: 13 }}>{doc.title}</b>
+                    {doc.url ? (
+                      <a
+                        href={doc.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          fontSize: 12,
+                          color: "#0f766e",
+                          fontWeight: 700,
+                        }}
+                      >
+                        원본 확인
+                      </a>
+                    ) : (
+                      <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                        미등록
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className="muted"
+                    style={{
+                      fontSize: 12,
+                      marginBottom: 6,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {doc.name || "첨부된 파일 없음"}
+                  </div>
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    disabled={uploadingSlot === doc.slot}
+                    style={{ fontSize: 12, width: "100%" }}
+                    onChange={(e) =>
+                      handleReplacePdf(doc.slot, e.target.files?.[0] || null)
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 3. 근로자 열람 및 전자서명 현황 + A4 증빙 확인서 인쇄 */}
+          <div className="card no-print">
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 8,
+                marginBottom: 12,
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0, fontSize: 17 }}>
+                  ✍️ 근로자 작업환경측정 결과 열람·서명 현황 (총{" "}
+                  {signatures.length}명)
+                </h2>
+                <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                  광양 1공장: <b>{p1Count}명</b> · 광양 2공장: <b>{p2Count}명</b>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  fontWeight: 800,
+                  background: "#0f766e",
+                  borderColor: "#0f766e",
+                }}
+                onClick={() => setShowPrintModal(true)}
+              >
+                🖨️ A4 주지·공유 확인서 인쇄 / PDF 저장
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                flexWrap: "wrap",
+                marginBottom: 12,
+              }}
+            >
+              <select
+                className="input"
+                style={{ width: 130, padding: "6px 8px", fontSize: 13 }}
+                value={filterPlant}
+                onChange={(e) => setFilterPlant(e.target.value)}
+              >
+                <option value="전체">전체 공장</option>
+                <option value="광양 1공장">광양 1공장</option>
+                <option value="광양 2공장">광양 2공장</option>
+              </select>
+
+              <select
+                className="input"
+                style={{ width: 130, padding: "6px 8px", fontSize: 13 }}
+                value={filterCompany}
+                onChange={(e) => setFilterCompany(e.target.value)}
+              >
+                <option value="전체">전체 업체</option>
+                {Array.from(
+                  new Set([
+                    "동아스틸",
+                    "다인스틸",
+                    "나로스틸",
+                    "세현스틸",
+                    "에스로지스",
+                    ...signatures.map((s) => s.company_name),
+                  ])
+                ).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+
+              <input
+                className="input"
+                style={{ width: 180, padding: "6px 10px", fontSize: 13 }}
+                placeholder="성명 또는 라인 검색"
+                value={searchWorker}
+                onChange={(e) => setSearchWorker(e.target.value)}
+              />
+            </div>
+
+            <div className="tablewrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>공장</th>
+                    <th>소속 업체</th>
+                    <th>라인/파트</th>
+                    <th>성명</th>
+                    <th>작업환경측정 결과 확인일자</th>
+                    <th>서명</th>
+                    <th>관리</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredSignatures.map((row) => (
+                    <tr key={row.id}>
+                      <td>
+                        <span
+                          className="pill"
+                          style={{
+                            background:
+                              row.plant === "광양 1공장"
+                                ? "#eff6ff"
+                                : "#f0fdf4",
+                            color:
+                              row.plant === "광양 1공장"
+                                ? "#1d4ed8"
+                                : "#15803d",
+                          }}
+                        >
+                          {row.plant}
+                        </span>
+                      </td>
+                      <td>
+                        <b>{row.company_name}</b>
+                      </td>
+                      <td>{row.line_name || "-"}</td>
+                      <td>
+                        <b>{row.worker_name}</b>
+                      </td>
+                      <td style={{ fontSize: 12 }}>
+                        {row.signed_at ? (
+                          <span className="pill ok">
+                            {formatDateOnlyKo(row.signed_at)}
+                          </span>
+                        ) : (
+                          <span className="pill wait">미서명</span>
+                        )}
+                      </td>
+                      <td>
+                        {row.signature_data ? (
+                          <img
+                            src={row.signature_data}
+                            alt="서명"
+                            style={{
+                              height: 28,
+                              maxWidth: 80,
+                              objectFit: "contain",
+                              background: "#fff",
+                              border: "1px solid #e2e8f0",
+                            }}
+                          />
+                        ) : (
+                          "-"
+                        )}
+                      </td>
+                      <td>
+                        <div style={{ display: "flex", gap: 4 }}>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{
+                              padding: "4px 8px",
+                              fontSize: 11.5,
+                              background: "#fffbeb",
+                              color: "#b45309",
+                              borderColor: "#fcd34d",
+                              fontWeight: 700,
+                            }}
+                            onClick={() => openEditSignatureModal(row)}
+                          >
+                            ✏️ 수정
+                          </button>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{
+                              padding: "4px 8px",
+                              fontSize: 11.5,
+                              color: "#dc2626",
+                            }}
+                            onClick={() => handleDeleteSignature(row)}
+                          >
+                            삭제
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredSignatures.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="empty">
+                        조건에 해당하는 서명 기록이 없습니다.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 3-2. 근로자 서명 내역 전체 항목 수정 모달 */}
+          {editingSigRow && (
+            <div
+              className="no-print"
+              onClick={() => setEditingSigRow(null)}
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(15, 23, 42, 0.65)",
+                zIndex: 1250,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 16,
+                overflowY: "auto",
+              }}
+            >
+              <form
+                className="card"
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={handleSaveSignatureEdit}
+                style={{
+                  maxWidth: 540,
+                  width: "100%",
+                  background: "#ffffff",
+                  borderRadius: 14,
+                  padding: 20,
+                  maxHeight: "92vh",
+                  overflowY: "auto",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    paddingBottom: 10,
+                    marginBottom: 14,
+                    borderBottom: "1px solid #e2e8f0",
+                  }}
+                >
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: 16.5 }}>
+                      ✏️ 근로자 작업환경측정 서명 내역 수정
+                    </h3>
+                    <div className="muted" style={{ fontSize: 12.5 }}>
+                      공장, 소속 업체, 라인/파트, 성명, 확인일자 및 서명을 모두 수정할 수 있습니다.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{ padding: "5px 10px", fontSize: 12 }}
+                    onClick={() => setEditingSigRow(null)}
+                  >
+                    닫기
+                  </button>
+                </div>
+
+                <div className="formgrid">
+                  <div className="field">
+                    <label>대상 공장 *</label>
+                    <select
+                      className="input"
+                      value={editSigPlant}
+                      onChange={(e) => {
+                        const nextPlant = e.target.value as
+                          | "광양 1공장"
+                          | "광양 2공장";
+                        setEditSigPlant(nextPlant);
+                        setEditSigLine("");
+                        setEditSigCustomLine("");
+                      }}
+                    >
+                      <option value="광양 1공장">광양 1공장</option>
+                      <option value="광양 2공장">광양 2공장</option>
+                    </select>
+                  </div>
+
+                  <div className="field">
+                    <label>근로자 성명 *</label>
+                    <input
+                      className="input"
+                      value={editSigWorkerName}
+                      onChange={(e) => setEditSigWorkerName(e.target.value)}
+                      placeholder="근로자 성명"
+                    />
+                  </div>
+                </div>
+
+                <div className="formgrid" style={{ marginTop: 8 }}>
+                  <div className="field">
+                    <label>소속 업체 *</label>
+                    <select
+                      className="input"
+                      value={editSigCompany}
+                      onChange={(e) => {
+                        setEditSigCompany(e.target.value);
+                        setEditSigLine("");
+                        setEditSigCustomLine("");
+                      }}
+                    >
+                      {ADMIN_COMPANIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                      <option value="직접입력">직접입력</option>
+                    </select>
+                    {editSigCompany === "직접입력" && (
+                      <input
+                        className="input"
+                        style={{ marginTop: 6 }}
+                        placeholder="업체명 직접 입력"
+                        value={editSigCustomCompany}
+                        onChange={(e) =>
+                          setEditSigCustomCompany(e.target.value)
+                        }
+                      />
+                    )}
+                  </div>
+
+                  <div className="field">
+                    <label>세부 라인 / 파트</label>
+                    <select
+                      className="input"
+                      value={editSigLine}
+                      onChange={(e) => {
+                        setEditSigLine(e.target.value);
+                        if (e.target.value !== "직접입력") {
+                          setEditSigCustomLine("");
+                        }
+                      }}
+                    >
+                      <option value="">선택안함</option>
+                      {(editSigCompany === "직접입력"
+                        ? []
+                        : ADMIN_PLANT_LINES[editSigPlant]?.[editSigCompany] ||
+                          []
+                      ).map((ln) => (
+                        <option key={ln} value={ln}>
+                          {ln}
+                        </option>
+                      ))}
+                      <option value="직접입력">직접입력</option>
+                    </select>
+                    {editSigLine === "직접입력" && (
+                      <input
+                        className="input"
+                        style={{ marginTop: 6 }}
+                        placeholder="라인 또는 부서명 직접 입력"
+                        value={editSigCustomLine}
+                        onChange={(e) => setEditSigCustomLine(e.target.value)}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="field" style={{ marginTop: 8 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 4,
+                    }}
+                  >
+                    <label style={{ margin: 0 }}>
+                      작업환경측정 결과 확인일자
+                    </label>
+                    {editSignedDate && (
+                      <button
+                        type="button"
+                        onClick={() => setEditSignedDate("")}
+                        style={{
+                          fontSize: 11,
+                          color: "#dc2626",
+                          background: "none",
+                          border: "none",
+                          cursor: "pointer",
+                          fontWeight: 700,
+                        }}
+                      >
+                        미서명으로 비우기
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="date"
+                    className="input"
+                    value={editSignedDate}
+                    onChange={(e) => setEditSignedDate(e.target.value)}
+                  />
+                </div>
+
+                {/* 전자서명 유지 / 다시 그리기 / 삭제 */}
+                <div className="field" style={{ marginTop: 10 }}>
+                  <label>전자서명 관리</label>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: 6,
+                      flexWrap: "wrap",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className={
+                        editSigAction === "keep" ? "btn" : "btn secondary"
+                      }
+                      style={{ padding: "5px 10px", fontSize: 12 }}
+                      onClick={() => setEditSigAction("keep")}
+                    >
+                      기존 서명 유지
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        editSigAction === "redraw" ? "btn" : "btn secondary"
+                      }
+                      style={{ padding: "5px 10px", fontSize: 12 }}
+                      onClick={() => {
+                        setEditSigAction("redraw");
+                        setHasEditStroke(false);
+                      }}
+                    >
+                      ✍️ 서명 다시 그리기
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        editSigAction === "clear" ? "btn" : "btn secondary"
+                      }
+                      style={{
+                        padding: "5px 10px",
+                        fontSize: 12,
+                        background:
+                          editSigAction === "clear" ? "#dc2626" : undefined,
+                        borderColor:
+                          editSigAction === "clear" ? "#dc2626" : undefined,
+                      }}
+                      onClick={() => setEditSigAction("clear")}
+                    >
+                      서명 지우기
+                    </button>
+                  </div>
+
+                  {editSigAction === "keep" && (
+                    <div
+                      style={{
+                        border: "1px solid #e2e8f0",
+                        borderRadius: 8,
+                        padding: 10,
+                        background: "#f8fafc",
+                        textAlign: "center",
+                      }}
+                    >
+                      {editingSigRow.signature_data ? (
+                        <img
+                          src={editingSigRow.signature_data}
+                          alt="기존 서명"
+                          style={{
+                            maxHeight: 60,
+                            objectFit: "contain",
+                            background: "#ffffff",
+                            border: "1px solid #cbd5e1",
+                            borderRadius: 6,
+                            padding: 4,
+                          }}
+                        />
+                      ) : (
+                        <span className="muted" style={{ fontSize: 12.5 }}>
+                          등록된 서명 이미지가 없습니다.
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {editSigAction === "redraw" && (
+                    <div>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "flex-end",
+                          marginBottom: 4,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          style={{ padding: "3px 8px", fontSize: 11.5 }}
+                          onClick={clearEditCanvas}
+                        >
+                          캔버스 지우기
+                        </button>
+                      </div>
+                      <div
+                        style={{
+                          border: "1.5px solid #94a3b8",
+                          borderRadius: 8,
+                          background: "#ffffff",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <canvas
+                          ref={editCanvasRef}
+                          style={{
+                            width: "100%",
+                            height: 120,
+                            display: "block",
+                            touchAction: "none",
+                            cursor: "crosshair",
+                          }}
+                          onMouseDown={startEditDraw}
+                          onMouseMove={moveEditDraw}
+                          onMouseUp={endEditDraw}
+                          onMouseLeave={endEditDraw}
+                          onTouchStart={startEditDraw}
+                          onTouchMove={moveEditDraw}
+                          onTouchEnd={endEditDraw}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {editSigAction === "clear" && (
+                    <div
+                      style={{
+                        border: "1px solid #fecaca",
+                        borderRadius: 8,
+                        padding: 10,
+                        background: "#fef2f2",
+                        color: "#b91c1c",
+                        fontSize: 12.5,
+                        textAlign: "center",
+                      }}
+                    >
+                      저장 시 기존 서명 이미지가 삭제됩니다.
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+                  <button
+                    type="submit"
+                    className="btn"
+                    style={{ flex: 1, fontWeight: 800 }}
+                    disabled={savingSigEdit}
+                  >
+                    {savingSigEdit ? "저장 중..." : "💾 수정 내용 저장"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => setEditingSigRow(null)}
+                  >
+                    취소
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* 4. A4 감독 제출용 작업환경측정 결과 주지·공유 확인서 인쇄 모달 */}
+          {showPrintModal && (
+            <div
+              className="workenv-print-backdrop"
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(15, 23, 42, 0.72)",
+                zIndex: 1300,
+                overflowY: "auto",
+                padding: 16,
+              }}
+            >
+              <style>{`
+                @media print {
+                  .workenv-print-backdrop {
+                    position: static !important;
+                    inset: auto !important;
+                    background: #ffffff !important;
+                    padding: 0 !important;
+                    overflow: visible !important;
+                    height: auto !important;
+                    display: block !important;
+                  }
+                  .workenv-print-sheet {
+                    max-width: 100% !important;
+                    width: 100% !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                    border: none !important;
+                    border-radius: 0 !important;
+                    box-shadow: none !important;
+                  }
+                  .workenv-print-sheet thead {
+                    display: table-header-group;
+                  }
+                  .workenv-print-sheet tr {
+                    break-inside: avoid;
+                    page-break-inside: avoid;
+                  }
+                }
+              `}</style>
+
+              <div
+                className="card workenv-print-sheet"
+                style={{
+                  maxWidth: 840,
+                  margin: "0 auto",
+                  background: "#ffffff",
+                  padding: 24,
+                }}
+              >
+                <div
+                  className="no-print"
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 14,
+                    paddingBottom: 10,
+                    borderBottom: "1px solid #cbd5e1",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => window.print()}
+                  >
+                    🖨️ A4 인쇄 / PDF 저장 ({filteredSignatures.length}명)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => setShowPrintModal(false)}
+                  >
+                    닫기
+                  </button>
+                </div>
+
+                {/* 상단 제목 (결재란 제외) */}
+                <div
+                  style={{
+                    borderBottom: "2px solid #0f172a",
+                    paddingBottom: 10,
+                    marginBottom: 12,
+                  }}
+                >
+                  <h2
+                    style={{
+                      margin: 0,
+                      fontSize: 19,
+                      fontWeight: 900,
+                      letterSpacing: 0.5,
+                      wordBreak: "keep-all",
+                    }}
+                  >
+                    작업환경측정 결과 근로자 주지·공유 확인서
+                  </h2>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: "#475569",
+                      marginTop: 4,
+                      wordBreak: "keep-all",
+                    }}
+                  >
+                    산업안전보건법 제125조제6항에 따른 작업환경측정 결과 공유·주지 기록
+                  </div>
+                </div>
+
+                {/* 개요 표 */}
+                <table
+                  style={{
+                    width: "100%",
+                    borderCollapse: "collapse",
+                    fontSize: 12,
+                    marginBottom: 12,
+                  }}
+                >
+                  <tbody>
+                    <tr>
+                      <th
+                        style={{
+                          border: "1px solid #334155",
+                          background: "#f1f5f9",
+                          padding: "6px 8px",
+                          width: 115,
+                        }}
+                      >
+                        측정 회차명
+                      </th>
+                      <td
+                        style={{
+                          border: "1px solid #334155",
+                          padding: "6px 8px",
+                        }}
+                      >
+                        <b>{currentCampaign.title}</b>
+                      </td>
+                      <th
+                        style={{
+                          border: "1px solid #334155",
+                          background: "#f1f5f9",
+                          padding: "6px 8px",
+                          width: 110,
+                        }}
+                      >
+                        측정 구분
+                      </th>
+                      <td
+                        style={{
+                          border: "1px solid #334155",
+                          padding: "6px 8px",
+                        }}
+                      >
+                        {currentCampaign.measure_type} 작업환경측정
+                      </td>
+                    </tr>
+                    <tr>
+                      <th
+                        style={{
+                          border: "1px solid #334155",
+                          background: "#f1f5f9",
+                          padding: "6px 8px",
+                        }}
+                      >
+                        대상 공장 필터
+                      </th>
+                      <td
+                        style={{
+                          border: "1px solid #334155",
+                          padding: "6px 8px",
+                        }}
+                      >
+                        {filterPlant} ({filterCompany})
+                      </td>
+                      <th
+                        style={{
+                          border: "1px solid #334155",
+                          background: "#f1f5f9",
+                          padding: "6px 8px",
+                        }}
+                      >
+                        확인 인원
+                      </th>
+                      <td
+                        style={{
+                          border: "1px solid #334155",
+                          padding: "6px 8px",
+                        }}
+                      >
+                        총 <b>{filteredSignatures.length}명</b>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                {/* 근로자 서명부 */}
+                <table
+                  style={{
+                    width: "100%",
+                    borderCollapse: "collapse",
+                    fontSize: 11.5,
+                    textAlign: "center",
+                  }}
+                >
+                  <thead>
+                    <tr style={{ background: "#f1f5f9" }}>
+                      <th
+                        style={{
+                          border: "1px solid #334155",
+                          padding: 5,
+                          width: 42,
+                        }}
+                      >
+                        번호
+                      </th>
+                      <th
+                        style={{
+                          border: "1px solid #334155",
+                          padding: 5,
+                          width: 95,
+                        }}
+                      >
+                        대상 공장
+                      </th>
+                      <th style={{ border: "1px solid #334155", padding: 5 }}>
+                        소속 업체 / 라인
+                      </th>
+                      <th
+                        style={{
+                          border: "1px solid #334155",
+                          padding: 5,
+                          width: 85,
+                        }}
+                      >
+                        성명
+                      </th>
+                      <th
+                        style={{
+                          border: "1px solid #334155",
+                          padding: 5,
+                          width: 125,
+                        }}
+                      >
+                        결과 확인일자
+                      </th>
+                      <th
+                        style={{
+                          border: "1px solid #334155",
+                          padding: 5,
+                          width: 95,
+                        }}
+                      >
+                        전자서명
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredSignatures.map((row, idx) => (
+                      <tr key={row.id}>
+                        <td style={{ border: "1px solid #334155", padding: 4 }}>
+                          {idx + 1}
+                        </td>
+                        <td style={{ border: "1px solid #334155", padding: 4 }}>
+                          {row.plant}
+                        </td>
+                        <td style={{ border: "1px solid #334155", padding: 4 }}>
+                          {row.company_name}
+                          {row.line_name ? ` (${row.line_name})` : ""}
+                        </td>
+                        <td
+                          style={{
+                            border: "1px solid #334155",
+                            padding: 4,
+                            fontWeight: 700,
+                          }}
+                        >
+                          {row.worker_name}
+                        </td>
+                        <td style={{ border: "1px solid #334155", padding: 4 }}>
+                          {formatDateOnlyKo(row.signed_at)}
+                        </td>
+                        <td style={{ border: "1px solid #334155", height: 32 }}>
+                          {row.signature_data ? (
+                            <img
+                              src={row.signature_data}
+                              alt="서명"
+                              style={{
+                                maxHeight: 26,
+                                maxWidth: 80,
+                                objectFit: "contain",
+                              }}
+                            />
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
