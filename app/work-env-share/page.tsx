@@ -98,7 +98,7 @@ export default function WorkEnvShareWorkerPage() {
 
 const [lockedPlant, setLockedPlant] = useState<PlantOption | null>(null);
   const [selectedPlant, setSelectedPlant] = useState<PlantOption | null>(null);
-  const [companySelect, setCompanySelect] = useState<string>("동아스틸");
+const [companySelect, setCompanySelect] = useState<string>("");
   const [customCompany, setCustomCompany] = useState<string>("");
   const [lineSelect, setLineSelect] = useState<string>("");
   const [customLine, setCustomLine] = useState<string>("");
@@ -969,10 +969,14 @@ const isClosed = Boolean(currentCampaign.is_closed);
               type="button"
               className="btn secondary"
               style={{ width: "100%", fontWeight: 700 }}
-              onClick={() => {
+onClick={() => {
                 if (!lockedPlant) {
                   setSelectedPlant(null);
                 }
+                setCompanySelect("");
+                setCustomCompany("");
+                setLineSelect("");
+                setCustomLine("");
                 setWorkerName("");
                 clearSignature();
                 setCompletedReceipt(null);
@@ -990,65 +994,162 @@ const isClosed = Boolean(currentCampaign.is_closed);
               {selectedPlant ? `(${selectedPlant})` : ""}
             </div>
 
-            <div className="formgrid">
-              <div className="field">
-                <label>소속 업체 *</label>
-                <select
-                  className="input"
-                  value={companySelect}
-                  onChange={(e) => {
-                    setCompanySelect(e.target.value);
-                    setLineSelect("");
-                    setCustomLine("");
-                  }}
-                >
-                  {COMPANIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                  <option value="직접입력">직접입력</option>
-                </select>
-                {companySelect === "직접입력" && (
-                  <input
-                    className="input"
-                    style={{ marginTop: 6 }}
-                    placeholder="소속 업체명을 입력하세요"
-                    value={customCompany}
-                    onChange={(e) => setCustomCompany(e.target.value)}
-                  />
+{/* 소속 업체 분산 버튼 선택 */}
+            <div className="field">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 8,
+                }}
+              >
+                <label style={{ margin: 0 }}>소속 업체 선택 *</label>
+                {!companySelect && (
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: "#dc2626",
+                    }}
+                  >
+                    ※ 본인 소속 업체를 눌러주세요
+                  </span>
                 )}
               </div>
 
-              <div className="field">
-                <label>세부 라인 / 파트 (선택)</label>
-                <select
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 12,
+                  background: "#fffbeb",
+                  border: !companySelect
+                    ? "1.5px solid #fcd34d"
+                    : "1px solid #e2e8f0",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 8,
+                }}
+              >
+                {[...COMPANIES, "직접입력"].map((comp) => {
+                  const isSelected = companySelect === comp;
+                  return (
+                    <button
+                      key={comp}
+                      type="button"
+                      onClick={() => {
+                        setCompanySelect(comp);
+                        setLineSelect("");
+                        setCustomLine("");
+                        if (comp !== "직접입력") {
+                          setCustomCompany("");
+                        }
+                      }}
+                      style={{
+                        padding: "9px 15px",
+                        borderRadius: 999,
+                        border: isSelected
+                          ? "2px solid #0f766e"
+                          : "1.5px solid #cbd5e1",
+                        background: isSelected ? "#0f766e" : "#ffffff",
+                        color: isSelected ? "#ffffff" : "#1e293b",
+                        fontWeight: 800,
+                        fontSize: 13.5,
+                        cursor: "pointer",
+                        boxShadow: isSelected
+                          ? "0 2px 6px rgba(15, 118, 110, 0.25)"
+                          : "none",
+                      }}
+                    >
+                      {isSelected ? `✓ ${comp}` : comp}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {companySelect === "직접입력" && (
+                <input
                   className="input"
-                  value={lineSelect}
-                  onChange={(e) => {
-                    setLineSelect(e.target.value);
-                    if (e.target.value !== "직접입력") setCustomLine("");
-                  }}
-                >
-                  <option value="">라인 / 파트 선택</option>
-                  {availableLines.map((ln) => (
-                    <option key={`${plantPrefix}-${ln}`} value={ln}>
-                      {ln}
-                    </option>
-                  ))}
-                  <option value="직접입력">직접입력</option>
-                </select>
+                  style={{ marginTop: 8 }}
+                  placeholder="소속 업체명을 직접 입력하세요"
+                  value={customCompany}
+                  onChange={(e) => setCustomCompany(e.target.value)}
+                />
+              )}
+            </div>
+
+            {/* 선택한 업체의 세부 라인 / 파트 버튼 선택 */}
+            {companySelect && (
+              <div className="field" style={{ marginTop: 10 }}>
+                <label style={{ marginBottom: 8 }}>
+                  세부 라인 / 파트 선택{" "}
+                  {selectedPlant ? `(${selectedPlant} · ${companySelect})` : ""}
+                </label>
+
+                {!selectedPlant ? (
+                  <div className="muted" style={{ fontSize: 12.5 }}>
+                    위 1단계에서 작업 공장을 선택하시면 해당 업체의 라인 목록이 표시됩니다.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      padding: 12,
+                      borderRadius: 12,
+                      background: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
+                  >
+                    {[...availableLines, "직접입력"].map((ln) => {
+                      const isLineSelected = lineSelect === ln;
+                      return (
+                        <button
+                          key={`${plantPrefix}-${companySelect}-${ln}`}
+                          type="button"
+                          onClick={() => {
+                            if (isLineSelected) {
+                              setLineSelect("");
+                              setCustomLine("");
+                            } else {
+                              setLineSelect(ln);
+                              if (ln !== "직접입력") {
+                                setCustomLine("");
+                              }
+                            }
+                          }}
+                          style={{
+                            padding: "8px 14px",
+                            borderRadius: 999,
+                            border: isLineSelected
+                              ? "2px solid #1d4ed8"
+                              : "1.5px solid #cbd5e1",
+                            background: isLineSelected ? "#1d4ed8" : "#ffffff",
+                            color: isLineSelected ? "#ffffff" : "#334155",
+                            fontWeight: 700,
+                            fontSize: 13,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {isLineSelected ? `✓ ${ln}` : ln}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {lineSelect === "직접입력" && (
                   <input
                     className="input"
-                    style={{ marginTop: 6 }}
-                    placeholder="라인 또는 부서명을 입력하세요"
+                    style={{ marginTop: 8 }}
+                    placeholder="세부 라인 또는 부서명을 직접 입력하세요"
                     value={customLine}
                     onChange={(e) => setCustomLine(e.target.value)}
                   />
                 )}
               </div>
-            </div>
+            )}
 
             <div className="field" style={{ marginTop: 8 }}>
               <label>근로자 성명 *</label>
