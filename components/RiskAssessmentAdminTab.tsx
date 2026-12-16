@@ -38,14 +38,27 @@ type RiskSignatureRow = {
   created_at: string;
 };
 
-function formatDateTimeKo(iso?: string | null): string {
+function formatDateOnlyKo(iso?: string | null): string {
   if (!iso) return "-";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "-";
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
-    d.getHours()
-  )}:${pad(d.getMinutes())}`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function toInputDateYmd(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function buildIsoFromDateYmd(ymd: string): string | null {
+  if (!ymd) return null;
+  const [y, m, d] = ymd.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d, 9, 0, 0, 0).toISOString();
 }
 
 export default function RiskAssessmentAdminTab() {
@@ -73,11 +86,67 @@ export default function RiskAssessmentAdminTab() {
   const [qrPlant1, setQrPlant1] = useState("");
   const [qrPlant2, setQrPlant2] = useState("");
 
-  // 서명 목록 필터 & A4 출력 모달
+// 서명 목록 필터 & 확인 일자 수정 & A4 출력 모달
   const [filterPlant, setFilterPlant] = useState("전체");
   const [filterCompany, setFilterCompany] = useState("전체");
   const [searchWorker, setSearchWorker] = useState("");
+  const [editingSigId, setEditingSigId] = useState<string | null>(null);
+  const [editEvalDate, setEditEvalDate] = useState<string>("");
+  const [editResultDate, setEditResultDate] = useState<string>("");
+  const [savingSigDate, setSavingSigDate] = useState<boolean>(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
+
+  function startEditSignatureDate(row: RiskSignatureRow) {
+    setEditingSigId(row.id);
+    setEditEvalDate(toInputDateYmd(row.eval_signed_at));
+    setEditResultDate(toInputDateYmd(row.result_signed_at));
+  }
+
+  async function handleSaveSignatureDate(row: RiskSignatureRow) {
+    if (savingSigDate) return;
+    setSavingSigDate(true);
+    try {
+      const nextEvalIso = buildIsoFromDateYmd(editEvalDate);
+      const nextResultIso = buildIsoFromDateYmd(editResultDate);
+      const fallbackSig =
+        row.result_signature_data || row.eval_signature_data || "";
+
+      const updatePayload = {
+        eval_signed_at: nextEvalIso,
+        eval_viewed: Boolean(nextEvalIso),
+        eval_signature_data: nextEvalIso
+          ? row.eval_signature_data || fallbackSig
+          : "",
+        result_signed_at: nextResultIso,
+        result_viewed: Boolean(nextResultIso),
+        result_signature_data: nextResultIso
+          ? row.result_signature_data || fallbackSig
+          : "",
+        updated_at: new Date().toISOString(),
+      };
+
+      const { error } = await supabase
+        .from("risk_assessment_signatures")
+        .update(updatePayload)
+        .eq("id", row.id);
+
+      if (error) throw new Error(error.message);
+
+      setSignatures((prev) =>
+        prev.map((s) => (s.id === row.id ? { ...s, ...updatePayload } : s))
+      );
+      setEditingSigId(null);
+      setNotice(`[${row.worker_name}] 확인 일자가 수정되었습니다.`);
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? "확인 일자 수정 실패: " + err.message
+          : "수정 중 오류가 발생했습니다."
+      );
+    } finally {
+      setSavingSigDate(false);
+    }
+  }
 
   async function loadCampaigns() {
     setLoading(true);
@@ -935,7 +1004,7 @@ export default function RiskAssessmentAdminTab() {
               />
             </div>
 
-            <div className="tablewrap">
+<div className="tablewrap">
               <table>
                 <thead>
                   <tr>
@@ -943,8 +1012,8 @@ export default function RiskAssessmentAdminTab() {
                     <th>소속 업체</th>
                     <th>라인/파트</th>
                     <th>성명</th>
-                    <th>1차 위평 서명</th>
-                    <th>2차 개선결과 서명</th>
+                    <th>위험성평가 확인일시</th>
+                    <th>개선결과 확인일시</th>
                     <th>서명</th>
                     <th>관리</th>
                   </tr>
@@ -953,6 +1022,8 @@ export default function RiskAssessmentAdminTab() {
                   {filteredSignatures.map((row) => {
                     const sigImg =
                       row.result_signature_data || row.eval_signature_data;
+                    const isEditingRow = editingSigId === row.id;
+
                     return (
                       <tr key={row.id}>
                         <td>
@@ -980,18 +1051,34 @@ export default function RiskAssessmentAdminTab() {
                           <b>{row.worker_name}</b>
                         </td>
                         <td style={{ fontSize: 12 }}>
-                          {row.eval_signed_at ? (
+                          {isEditingRow ? (
+                            <input
+                              type="date"
+                              className="input"
+                              style={{ padding: "4px 6px", fontSize: 12, width: 130 }}
+                              value={editEvalDate}
+                              onChange={(e) => setEditEvalDate(e.target.value)}
+                            />
+                          ) : row.eval_signed_at ? (
                             <span className="pill ok">
-                              {formatDateTimeKo(row.eval_signed_at)}
+                              {formatDateOnlyKo(row.eval_signed_at)}
                             </span>
                           ) : (
                             <span className="pill wait">미서명</span>
                           )}
                         </td>
                         <td style={{ fontSize: 12 }}>
-                          {row.result_signed_at ? (
+                          {isEditingRow ? (
+                            <input
+                              type="date"
+                              className="input"
+                              style={{ padding: "4px 6px", fontSize: 12, width: 130 }}
+                              value={editResultDate}
+                              onChange={(e) => setEditResultDate(e.target.value)}
+                            />
+                          ) : row.result_signed_at ? (
                             <span className="pill ok">
-                              {formatDateTimeKo(row.result_signed_at)}
+                              {formatDateOnlyKo(row.result_signed_at)}
                             </span>
                           ) : (
                             <span className="pill wait">미서명</span>
@@ -1015,18 +1102,58 @@ export default function RiskAssessmentAdminTab() {
                           )}
                         </td>
                         <td>
-                          <button
-                            type="button"
-                            className="btn secondary"
-                            style={{
-                              padding: "4px 8px",
-                              fontSize: 11.5,
-                              color: "#dc2626",
-                            }}
-                            onClick={() => handleDeleteSignature(row)}
-                          >
-                            삭제
-                          </button>
+                          {isEditingRow ? (
+                            <div style={{ display: "flex", gap: 4 }}>
+                              <button
+                                type="button"
+                                className="btn"
+                                disabled={savingSigDate}
+                                style={{ padding: "4px 8px", fontSize: 11.5 }}
+                                onClick={() => handleSaveSignatureDate(row)}
+                              >
+                                {savingSigDate ? "저장중" : "저장"}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                disabled={savingSigDate}
+                                style={{ padding: "4px 8px", fontSize: 11.5 }}
+                                onClick={() => setEditingSigId(null)}
+                              >
+                                취소
+                              </button>
+                            </div>
+                          ) : (
+                            <div style={{ display: "flex", gap: 4 }}>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{
+                                  padding: "4px 8px",
+                                  fontSize: 11.5,
+                                  background: "#fffbeb",
+                                  color: "#b45309",
+                                  borderColor: "#fcd34d",
+                                  fontWeight: 700,
+                                }}
+                                onClick={() => startEditSignatureDate(row)}
+                              >
+                                ✏️ 수정
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{
+                                  padding: "4px 8px",
+                                  fontSize: 11.5,
+                                  color: "#dc2626",
+                                }}
+                                onClick={() => handleDeleteSignature(row)}
+                              >
+                                삭제
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1046,6 +1173,7 @@ export default function RiskAssessmentAdminTab() {
           {/* 4. A4 감독 제출용 주지·공유 확인서 인쇄 모달 */}
           {showPrintModal && (
             <div
+              className="risk-print-backdrop"
               style={{
                 position: "fixed",
                 inset: 0,
@@ -1055,8 +1183,38 @@ export default function RiskAssessmentAdminTab() {
                 padding: 16,
               }}
             >
+              <style>{`
+                @media print {
+                  .risk-print-backdrop {
+                    position: static !important;
+                    inset: auto !important;
+                    background: #ffffff !important;
+                    padding: 0 !important;
+                    overflow: visible !important;
+                    height: auto !important;
+                    display: block !important;
+                  }
+                  .risk-print-sheet {
+                    max-width: 100% !important;
+                    width: 100% !important;
+                    margin: 0 !important;
+                    padding: 0 !important;
+                    border: none !important;
+                    border-radius: 0 !important;
+                    box-shadow: none !important;
+                  }
+                  .risk-print-sheet thead {
+                    display: table-header-group;
+                  }
+                  .risk-print-sheet tr {
+                    break-inside: avoid;
+                    page-break-inside: avoid;
+                  }
+                }
+              `}</style>
+
               <div
-                className="card"
+                className="card risk-print-sheet"
                 style={{
                   maxWidth: 840,
                   margin: "0 auto",
@@ -1091,89 +1249,35 @@ export default function RiskAssessmentAdminTab() {
                   </button>
                 </div>
 
-                {/* 상단 제목 + 우측 결재란 */}
+                {/* 상단 제목 (결재란 제외) */}
                 <div
                   style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 12,
                     borderBottom: "2px solid #0f172a",
                     paddingBottom: 10,
                     marginBottom: 12,
                   }}
                 >
-                  <div>
-                    <h2
-                      style={{
-                        margin: 0,
-                        fontSize: 19,
-                        fontWeight: 900,
-                        letterSpacing: 1,
-                      }}
-                    >
-                      위험성평가 및 개선결과 근로자 주지·공유 확인서
-                    </h2>
-                    <div style={{ fontSize: 12, color: "#475569", marginTop: 4 }}>
-                      산업안전보건법 제36조 및 위험성평가 지침 제13조에 따른 결과 공유·주지 기록
-                    </div>
-                  </div>
-
-                  <table
+                  <h2
                     style={{
-                      width: 180,
-                      borderCollapse: "collapse",
-                      fontSize: 11,
-                      textAlign: "center",
+                      margin: 0,
+                      fontSize: 19,
+                      fontWeight: 900,
+                      letterSpacing: 0.5,
+                      wordBreak: "keep-all",
                     }}
                   >
-                    <tbody>
-                      <tr>
-                        <th
-                          rowSpan={2}
-                          style={{
-                            border: "1px solid #334155",
-                            background: "#f1f5f9",
-                            width: 24,
-                          }}
-                        >
-                          결<br />재
-                        </th>
-                        <th
-                          style={{
-                            border: "1px solid #334155",
-                            background: "#f1f5f9",
-                            padding: 3,
-                          }}
-                        >
-                          담당
-                        </th>
-                        <th
-                          style={{
-                            border: "1px solid #334155",
-                            background: "#f1f5f9",
-                            padding: 3,
-                          }}
-                        >
-                          검토
-                        </th>
-                        <th
-                          style={{
-                            border: "1px solid #334155",
-                            background: "#f1f5f9",
-                            padding: 3,
-                          }}
-                        >
-                          확인
-                        </th>
-                      </tr>
-                      <tr>
-                        <td style={{ border: "1px solid #334155", height: 34 }} />
-                        <td style={{ border: "1px solid #334155", height: 34 }} />
-                        <td style={{ border: "1px solid #334155", height: 34 }} />
-                      </tr>
-                    </tbody>
-                  </table>
+                    위험성평가 및 개선결과 근로자 주지·공유 확인서
+                  </h2>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: "#475569",
+                      marginTop: 4,
+                      wordBreak: "keep-all",
+                    }}
+                  >
+                    산업안전보건법 제36조 및 위험성평가 지침 제13조에 따른 결과 공유·주지 기록
+                  </div>
                 </div>
 
                 {/* 개요 표 */}
@@ -1267,7 +1371,7 @@ export default function RiskAssessmentAdminTab() {
                         성명
                       </th>
                       <th style={{ border: "1px solid #334155", padding: 5, width: 115 }}>
-                        위평 확인일시
+                        위험성평가 확인일시
                       </th>
                       <th style={{ border: "1px solid #334155", padding: 5, width: 115 }}>
                         개선결과 확인일시
@@ -1303,10 +1407,10 @@ export default function RiskAssessmentAdminTab() {
                             {row.worker_name}
                           </td>
                           <td style={{ border: "1px solid #334155", padding: 4 }}>
-                            {formatDateTimeKo(row.eval_signed_at)}
+                            {formatDateOnlyKo(row.eval_signed_at)}
                           </td>
                           <td style={{ border: "1px solid #334155", padding: 4 }}>
-                            {formatDateTimeKo(row.result_signed_at)}
+                            {formatDateOnlyKo(row.result_signed_at)}
                           </td>
                           <td style={{ border: "1px solid #334155", height: 32 }}>
                             {sigImg ? (
