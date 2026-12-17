@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
+import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
 
 const ADMIN_COMPANIES = [
@@ -625,8 +626,174 @@ export default function WorkEnvAdminTab() {
     return true;
   });
 
-  const p1Count = signatures.filter((s) => s.plant === "광양 1공장").length;
+const p1Count = signatures.filter((s) => s.plant === "광양 1공장").length;
   const p2Count = signatures.filter((s) => s.plant === "광양 2공장").length;
+
+  function handleDownloadExcel() {
+    if (!currentCampaign) return;
+    if (filteredSignatures.length === 0) {
+      alert("다운로드할 서명 내역이 없습니다.");
+      return;
+    }
+
+    // 시트 1: 개별 서명 현황
+    const detailRows = filteredSignatures.map((row, idx) => ({
+      번호: idx + 1,
+      공장: row.plant,
+      "소속 업체": row.company_name,
+      "라인/파트": row.line_name || "-",
+      성명: row.worker_name,
+      "작업환경측정 결과 확인일자": row.signed_at
+        ? formatDateOnlyKo(row.signed_at)
+        : "미서명",
+      "전자서명 여부": row.signature_data ? "서명완료" : "미서명",
+    }));
+
+    // 시트 2: 공장·업체별 집계
+    const summaryMap = new Map<
+      string,
+      {
+        plant: string;
+        company: string;
+        total: number;
+        signedDone: number;
+        sigImgDone: number;
+      }
+    >();
+
+    for (const row of filteredSignatures) {
+      const key = `${row.plant}__${row.company_name}`;
+      const prev = summaryMap.get(key) || {
+        plant: row.plant,
+        company: row.company_name,
+        total: 0,
+        signedDone: 0,
+        sigImgDone: 0,
+      };
+      prev.total += 1;
+      if (row.signed_at) prev.signedDone += 1;
+      if (row.signature_data) prev.sigImgDone += 1;
+      summaryMap.set(key, prev);
+    }
+
+    const summaryRows = Array.from(summaryMap.values())
+      .sort((a, b) => {
+        if (a.plant !== b.plant) return a.plant.localeCompare(b.plant, "ko");
+        return a.company.localeCompare(b.company, "ko");
+      })
+      .map((item) => ({
+        공장: item.plant,
+        "소속 업체": item.company,
+        "인원(건수)": item.total,
+        "결과 확인 완료": item.signedDone,
+        "전자서명 완료": item.sigImgDone,
+      }));
+
+    summaryRows.push({
+      공장: "합계",
+      "소속 업체": "-",
+      "인원(건수)": filteredSignatures.length,
+      "결과 확인 완료": filteredSignatures.filter((r) => r.signed_at).length,
+      "전자서명 완료": filteredSignatures.filter((r) => r.signature_data)
+        .length,
+    });
+
+    function calcTextWidth(value: unknown): number {
+      const str = String(value ?? "");
+      let width = 0;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (
+          /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF\u4E00-\u9FFF\u3000-\u303F\uFF00-\uFFEF]/.test(
+            ch
+          )
+        ) {
+          width += 2.2;
+        } else if (ch === " ") {
+          width += 0.6;
+        } else if (/[A-Z0-9]/.test(ch)) {
+          width += 1.2;
+        } else {
+          width += 1.0;
+        }
+      }
+      return width;
+    }
+
+    function fitSheet<T extends object>(
+      ws: XLSX.WorkSheet,
+      rows: T[],
+      opts?: { enableFilter?: boolean; lastRowHeight?: number }
+    ) {
+      if (rows.length === 0) return;
+      const headers = Object.keys(rows[0]);
+      ws["!cols"] = headers.map((header) => {
+        let maxWidth = calcTextWidth(header) + (opts?.enableFilter ? 2.5 : 0);
+        for (let r = 0; r < rows.length; r++) {
+          const cellVal = (rows[r] as Record<string, unknown>)[header];
+          const lines = String(cellVal ?? "").split(/\r?\n/);
+          for (let l = 0; l < lines.length; l++) {
+            const lineWidth = calcTextWidth(lines[l]);
+            if (lineWidth > maxWidth) {
+              maxWidth = lineWidth;
+            }
+          }
+        }
+        return {
+          wch: Math.min(50, Math.max(8, Math.ceil(maxWidth) + 3)),
+        };
+      });
+
+      ws["!rows"] = [
+        { hpt: 28 },
+        ...rows.map((_, idx) => ({
+          hpt:
+            opts?.lastRowHeight && idx === rows.length - 1
+              ? opts.lastRowHeight
+              : 22,
+        })),
+      ];
+
+      if (opts?.enableFilter && ws["!ref"]) {
+        ws["!autofilter"] = { ref: ws["!ref"] };
+      }
+    }
+
+    const wb = XLSX.utils.book_new();
+
+    const wsDetail = XLSX.utils.json_to_sheet(detailRows);
+    fitSheet(wsDetail, detailRows, { enableFilter: true });
+    XLSX.utils.book_append_sheet(wb, wsDetail, "서명현황");
+
+    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+    fitSheet(wsSummary, summaryRows, { lastRowHeight: 25 });
+    XLSX.utils.book_append_sheet(wb, wsSummary, "공장·업체별 집계");
+
+    const now = new Date();
+    const todayYmd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(
+      2,
+      "0"
+    )}${String(now.getDate()).padStart(2, "0")}`;
+    const safeTitle = (currentCampaign.title || "작업환경측정").replace(
+      /[\\/:*?"<>|]/g,
+      "_"
+    );
+    const filterTag = [
+      filterPlant !== "전체" ? filterPlant.replace(/\s+/g, "") : "",
+      filterCompany !== "전체" ? filterCompany : "",
+    ]
+      .filter(Boolean)
+      .join("_");
+
+    const fileName = `${safeTitle}_서명현황${
+      filterTag ? `_${filterTag}` : ""
+    }_${todayYmd}.xlsx`;
+
+    XLSX.writeFile(wb, fileName);
+    setNotice(
+      `엑셀 파일(${filteredSignatures.length}명)이 다운로드되었습니다.`
+    );
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -1049,18 +1216,32 @@ export default function WorkEnvAdminTab() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="btn"
-                style={{
-                  fontWeight: 800,
-                  background: "#0f766e",
-                  borderColor: "#0f766e",
-                }}
-                onClick={() => setShowPrintModal(true)}
-              >
-                🖨️ A4 주지·공유 확인서 인쇄 / PDF 저장
-              </button>
+<div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    fontWeight: 800,
+                    background: "#15803d",
+                    borderColor: "#15803d",
+                  }}
+                  onClick={handleDownloadExcel}
+                >
+                  📥 엑셀 다운로드 ({filteredSignatures.length}명)
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    fontWeight: 800,
+                    background: "#0f766e",
+                    borderColor: "#0f766e",
+                  }}
+                  onClick={() => setShowPrintModal(true)}
+                >
+                  🖨️ A4 주지·공유 확인서 인쇄 / PDF 저장
+                </button>
+              </div>
             </div>
 
             <div
