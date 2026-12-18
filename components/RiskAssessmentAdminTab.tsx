@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
+import MissingWorkersPanel from "@/components/MissingWorkersPanel";
 
 const ADMIN_COMPANIES = [
   "동아스틸",
@@ -1312,6 +1313,42 @@ const p1Count = signatures.filter((s) => s.plant === "광양 1공장").length;
               ))}
             </div>
           </div>
+
+<MissingWorkersPanel
+            title="위험성평가"
+            campaignTitle={currentCampaign.title}
+            stageLabel={
+              currentCampaign.sign_mode === "split" &&
+              currentCampaign.active_stage === "eval"
+                ? "분할 1차 (위험성평가 수립 서명 기준)"
+                : currentCampaign.sign_mode === "split" &&
+                  currentCampaign.active_stage === "result"
+                ? "분할 2차 (개선결과 서명 기준)"
+                : currentCampaign.active_stage === "closed"
+                ? "서명 마감 (전체 서명 기준)"
+                : "통합 서명 기준"
+            }
+            accentColor="#1d4ed8"
+            signedEntries={signatures
+              .filter((s) => {
+                if (currentCampaign.sign_mode === "split") {
+                  if (currentCampaign.active_stage === "eval") {
+                    return Boolean(s.eval_signed_at);
+                  }
+                  if (currentCampaign.active_stage === "result") {
+                    return Boolean(s.result_signed_at);
+                  }
+                }
+                return Boolean(s.eval_signed_at || s.result_signed_at);
+              })
+              .map((s) => ({
+                plant: s.plant,
+                company_name: s.company_name,
+                line_name: s.line_name,
+                worker_name: s.worker_name,
+              }))}
+            onRosterNotice={(msg) => setNotice(msg)}
+          />
 
           {/* 3. 근로자 열람 및 전자서명 현황 + A4 증빙 확인서 인쇄 */}
           <div className="card no-print">

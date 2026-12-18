@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
+import MissingWorkersPanel from "@/components/MissingWorkersPanel";
 
 const ADMIN_COMPANIES = [
   "동아스틸",
@@ -1193,6 +1194,26 @@ const p1Count = signatures.filter((s) => s.plant === "광양 1공장").length;
               ))}
             </div>
           </div>
+
+<MissingWorkersPanel
+            title="작업환경측정"
+            campaignTitle={currentCampaign.title}
+            stageLabel={
+              currentCampaign.is_closed
+                ? "서명 마감 (결과 확인 서명 기준)"
+                : "결과 확인 서명 기준"
+            }
+            accentColor="#0f766e"
+            signedEntries={signatures
+              .filter((s) => Boolean(s.signed_at))
+              .map((s) => ({
+                plant: s.plant,
+                company_name: s.company_name,
+                line_name: s.line_name,
+                worker_name: s.worker_name,
+              }))}
+            onRosterNotice={(msg) => setNotice(msg)}
+          />
 
           {/* 3. 근로자 열람 및 전자서명 현황 + A4 증빙 확인서 인쇄 */}
           <div className="card no-print">
