@@ -1121,7 +1121,12 @@ onClick={() => {
                   gap: 8,
                 }}
               >
-                {[...COMPANIES, "직접입력"].map((comp) => {
+{[
+                  ...COMPANIES.filter(
+                    (c) => !(selectedPlant === "광양 1공장" && c === "나로스틸")
+                  ),
+                  "직접입력",
+                ].map((comp) => {
                   const isSelected = companySelect === comp;
                   return (
                     <button
@@ -1168,8 +1173,9 @@ onClick={() => {
               )}
             </div>
 
-            {/* 선택한 업체의 세부 라인 / 파트 버튼 선택 */}
-            {companySelect && (
+{/* 선택한 업체의 세부 라인 / 파트 버튼 선택 */}
+            {companySelect &&
+              !(selectedPlant === "광양 1공장" && companySelect === "나로스틸") && (
               <div className="field" style={{ marginTop: 10 }}>
                 <label style={{ marginBottom: 8 }}>
                   세부 라인 / 파트 선택{" "}

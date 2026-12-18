@@ -1206,14 +1206,18 @@ export default function MissingWorkersPanel({
                   marginBottom: 8,
                 }}
               >
-                <div className="field" style={{ margin: 0 }}>
+<div className="field" style={{ margin: 0 }}>
                   <label style={{ fontSize: 12 }}>공장 *</label>
                   <select
                     className="input"
                     style={{ padding: "8px 10px", fontSize: 13 }}
                     value={bulkPlant}
                     onChange={(e) => {
-                      setBulkPlant(e.target.value as RosterPlant);
+                      const nextPlant = e.target.value as RosterPlant;
+                      setBulkPlant(nextPlant);
+                      if (nextPlant === "광양 1공장" && bulkCompany === "나로스틸") {
+                        setBulkCompany("");
+                      }
                       setBulkLine("");
                       setBulkCustomLine("");
                     }}
@@ -1236,7 +1240,9 @@ export default function MissingWorkersPanel({
                     }}
                   >
                     <option value="">업체 선택</option>
-                    {ROSTER_COMPANIES.map((c) => (
+                    {ROSTER_COMPANIES.filter(
+                      (c) => !(bulkPlant === "광양 1공장" && c === "나로스틸")
+                    ).map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>

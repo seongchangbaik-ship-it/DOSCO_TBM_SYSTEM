@@ -1638,10 +1638,13 @@ const p1Count = signatures.filter((s) => s.plant === "광양 1공장").length;
                       className="input"
                       value={editSigPlant}
                       onChange={(e) => {
-                        const nextPlant = e.target.value as
+const nextPlant = e.target.value as
                           | "광양 1공장"
                           | "광양 2공장";
                         setEditSigPlant(nextPlant);
+                        if (nextPlant === "광양 1공장" && editSigCompany === "나로스틸") {
+                          setEditSigCompany("동아스틸");
+                        }
                         setEditSigLine("");
                         setEditSigCustomLine("");
                       }}
@@ -1674,7 +1677,9 @@ const p1Count = signatures.filter((s) => s.plant === "광양 1공장").length;
                         setEditSigCustomLine("");
                       }}
                     >
-                      {ADMIN_COMPANIES.map((c) => (
+{ADMIN_COMPANIES.filter(
+                        (c) => !(editSigPlant === "광양 1공장" && c === "나로스틸")
+                      ).map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
