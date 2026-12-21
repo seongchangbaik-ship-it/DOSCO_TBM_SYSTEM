@@ -2292,7 +2292,11 @@ const [writeMaterialWarn, setWriteMaterialWarn] = useState<string>("");
     () => new Date().getMonth() + 1
   );
 
-  // 추가 메모
+// 추가 메모 (제목 수정 가능 · Enter 줄바꿈마다 동그라미 항목 생성)
+  const DEFAULT_EXTRA_EDU_TITLE = "추가 전달사항 / 특이사항";
+  const [extraEduTitle, setExtraEduTitle] = useState<string>(
+    DEFAULT_EXTRA_EDU_TITLE
+  );
   const [extraEduNote, setExtraEduNote] = useState<string>("");
 
   // 현장 사진 2매
@@ -2758,7 +2762,8 @@ const defaultTime = getDefaultEduTimeRange(targetType ?? selectedEduType);
     setSelectedSpecialCode(specialWorks[0]?.code || "제14호");
     setSelectedMsdsIds([]);
     const m = Number(today.split("-")[1]);
-    setSelectedMonth(m >= 1 && m <= 12 ? m : new Date().getMonth() + 1);
+setSelectedMonth(m >= 1 && m <= 12 ? m : new Date().getMonth() + 1);
+    setExtraEduTitle(DEFAULT_EXTRA_EDU_TITLE);
     setExtraEduNote("");
     setPhoto1Url("");
     setPhoto2Url("");
@@ -2841,12 +2846,29 @@ const normalizedType = logRow.edu_type === "정기" ? "월별" : logRow.edu_type
       }
     }
 
-    const extraSec = Array.isArray(logRow.edu_sections)
-      ? logRow.edu_sections.find(
-          (s) => s.heading === "[추가 전달사항 / 특이사항]"
-        )
+const extraSec = Array.isArray(logRow.edu_sections)
+      ? [...logRow.edu_sections].reverse().find((s, revIdx, arr) => {
+          const origIdx = arr.length - 1 - revIdx;
+          const h = (s.heading || "").trim();
+          if (!h) return false;
+          if (h === "[추가 전달사항 / 특이사항]") return true;
+          if (h.startsWith("[특별 안전보건교육 — 별표 5 ")) return false;
+          if (h === "[특별 안전보건교육 공통 준수사항]") return false;
+          if (h === "[월별 정기 안전보건교육 공통 필수사항]") return false;
+          if (h === "[교육 대상 유해·위험물질(MSDS) 목록]") return false;
+          if (h.endsWith("— 필수 교육내용]")) return false;
+          if (eType === "월별" && origIdx === 0) return false;
+          return true;
+        })
       : undefined;
-    setExtraEduNote(extraSec?.bullets?.[0] || "");
+    const restoredExtraTitle = (extraSec?.heading || "")
+      .replace(/^\[/, "")
+      .replace(/\]$/, "")
+      .trim();
+    setExtraEduTitle(restoredExtraTitle || DEFAULT_EXTRA_EDU_TITLE);
+    setExtraEduNote(
+      Array.isArray(extraSec?.bullets) ? extraSec.bullets.join("\n") : ""
+    );
 
     setPhoto1Url(logRow.photo1_url || "");
     setPhoto2Url(logRow.photo2_url || "");
@@ -3734,10 +3756,20 @@ const returnTarget = editReturnTab;
       });
     }
 
-    if (extraEduNote.trim()) {
+const extraBullets = extraEduNote
+      .split(/\r?\n/)
+      .map((line) => line.trim().replace(/^[•·]\s*/, ""))
+      .filter(Boolean);
+
+    if (extraBullets.length > 0) {
+      const rawTitle = extraEduTitle.trim() || DEFAULT_EXTRA_EDU_TITLE;
+      const formattedHeading =
+        rawTitle.startsWith("[") && rawTitle.endsWith("]")
+          ? rawTitle
+          : `[${rawTitle}]`;
       sections.push({
-        heading: "[추가 전달사항 / 특이사항]",
-        bullets: [extraEduNote.trim()],
+        heading: formattedHeading,
+        bullets: extraBullets,
       });
     }
 
@@ -5427,14 +5459,91 @@ onClick={() => {
                   )}
 
 
-                  <div className="field" style={{ marginTop: 12 }}>
-                    <label>추가 교육내용 / 특이사항 메모 (선택)</label>
+<div className="field" style={{ marginTop: 12 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <label style={{ margin: 0 }}>
+                        항목 제목 (A4 출력 제목 · 자유 수정 가능)
+                      </label>
+                      {extraEduTitle !== DEFAULT_EXTRA_EDU_TITLE && (
+                        <button
+                          type="button"
+                          onClick={() => setExtraEduTitle(DEFAULT_EXTRA_EDU_TITLE)}
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            color: "#2563eb",
+                            background: "none",
+                            border: "none",
+                            cursor: "pointer",
+                            padding: 0,
+                          }}
+                        >
+                          기본값으로 복원
+                        </button>
+                      )}
+                    </div>
                     <input
                       className="input"
-                      placeholder="추가로 기재할 현장 전달사항이 있으면 입력해 주세요"
+                      style={{ fontWeight: 700, marginBottom: 6 }}
+                      placeholder={DEFAULT_EXTRA_EDU_TITLE}
+                      value={extraEduTitle}
+                      onChange={(e) => setExtraEduTitle(e.target.value)}
+                    />
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                      }}
+                    >
+                      <label style={{ margin: 0 }}>
+                        추가 교육내용 / 특이사항 메모 (선택)
+                      </label>
+                      {extraEduNote.trim() && (
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            color: "#1d4ed8",
+                          }}
+                        >
+                          총{" "}
+                          {
+                            extraEduNote
+                              .split(/\r?\n/)
+                              .map((l) => l.trim().replace(/^[•·]\s*/, ""))
+                              .filter(Boolean).length
+                          }
+                          개 항목
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      className="input"
+                      rows={4}
+                      style={{
+                        minHeight: 110,
+                        lineHeight: 1.6,
+                        resize: "vertical",
+                      }}
+                      placeholder={
+                        "한 줄에 한 항목씩 입력하세요.\nEnter로 줄바꿈하면 동그라미(•) 항목이 하나씩 추가됩니다."
+                      }
                       value={extraEduNote}
                       onChange={(e) => setExtraEduNote(e.target.value)}
                     />
+                    <div className="muted" style={{ fontSize: 11.5 }}>
+                      ※ Enter 키로 줄을 바꿀 때마다 A4 일지에 새 동그라미(•) 항목이 생성됩니다.
+                    </div>
                   </div>
                 </div>
 
