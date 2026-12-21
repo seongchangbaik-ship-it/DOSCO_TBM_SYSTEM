@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
+import { getSiteOrigin } from "@/lib/siteUrl";
 
 type EduTypeKey = "신규" | "정기" | "특별" | "관리감독자" | "MSDS" | "월별";
 type ActiveTabKey = "write" | "status" | "manage";
@@ -2914,9 +2915,8 @@ function addAttendee() {
     setNewAttSignUrl("");
   }
 
-  function getWorkerSignUrl(logId: string) {
-    if (typeof window === "undefined") return `/safety-edu/sign?id=${logId}`;
-    return `${window.location.origin}/safety-edu/sign?id=${logId}`;
+function getWorkerSignUrl(logId: string) {
+    return `${getSiteOrigin()}/safety-edu/sign?id=${logId}`;
   }
 
   async function handleCopyWorkerSignUrl(url: string) {

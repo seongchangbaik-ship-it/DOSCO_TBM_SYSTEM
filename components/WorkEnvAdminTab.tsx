@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import * as XLSX from "xlsx";
 import { supabase } from "@/lib/supabase";
+import { getSiteOrigin } from "@/lib/siteUrl";
 import MissingWorkersPanel from "@/components/MissingWorkersPanel";
 
 const ADMIN_COMPANIES = [
@@ -175,8 +176,8 @@ export default function WorkEnvAdminTab() {
     if (!selectedCampaignId) return;
     loadSignatures(selectedCampaignId);
 
-    if (typeof window !== "undefined") {
-      const origin = window.location.origin;
+if (typeof window !== "undefined") {
+      const origin = getSiteOrigin();
       const urlAll = `${origin}/work-env-share?id=${selectedCampaignId}`;
       const urlP1 = `${origin}/work-env-share?id=${selectedCampaignId}&plant=1`;
       const urlP2 = `${origin}/work-env-share?id=${selectedCampaignId}&plant=2`;
@@ -601,8 +602,7 @@ export default function WorkEnvAdminTab() {
     }
   }
 
-  const originUrl =
-    typeof window !== "undefined" ? window.location.origin : "";
+const originUrl = getSiteOrigin();
   const unifiedLink = currentCampaign
     ? `${originUrl}/work-env-share?id=${currentCampaign.id}`
     : "";
