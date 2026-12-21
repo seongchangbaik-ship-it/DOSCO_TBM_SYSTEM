@@ -92,9 +92,10 @@ function loadPdfJsFromCdn(): Promise<any> {
 }
 
 export default function WorkEnvShareWorkerPage() {
-  const [campaigns, setCampaigns] = useState<WorkEnvCampaign[]>([]);
+const [campaigns, setCampaigns] = useState<WorkEnvCampaign[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>("");
   const [loading, setLoading] = useState(true);
+  const [invalidCampaignLink, setInvalidCampaignLink] = useState(false);
 
 const [lockedPlant, setLockedPlant] = useState<PlantOption | null>(null);
   const [selectedPlant, setSelectedPlant] = useState<PlantOption | null>(null);
@@ -165,10 +166,16 @@ if (qPlant === "2" || qPlant === "광양 2공장") {
       const list = (data || []) as WorkEnvCampaign[];
       setCampaigns(list);
 
-      if (qId && list.some((c) => c.id === qId)) {
-        setSelectedCampaignId(qId);
+if (qId) {
+        if (list.some((c) => c.id === qId)) {
+          setSelectedCampaignId(qId);
+        } else {
+          setInvalidCampaignLink(true);
+          setSelectedCampaignId("");
+        }
       } else if (list.length > 0) {
-        setSelectedCampaignId(list[0].id);
+        const openCampaign = list.find((c) => !c.is_closed);
+        setSelectedCampaignId(openCampaign ? openCampaign.id : list[0].id);
       }
       setLoading(false);
     }
@@ -377,18 +384,33 @@ if (qPlant === "2" || qPlant === "광양 2공장") {
     );
   }
 
-  if (!currentCampaign) {
+if (!currentCampaign) {
     return (
-      <main className="shell" style={{ maxWidth: 640, paddingTop: 40 }}>
-        <div className="card" style={{ textAlign: "center", padding: 30 }}>
-          <h2 style={{ marginTop: 0 }}>
-            현재 공유 중인 작업환경측정 결과 자료가 없습니다
-          </h2>
-          <p className="muted" style={{ marginBottom: 0 }}>
-            안전관리자가 작업환경측정 결과 자료를 등록한 뒤 전달된 링크 또는 QR코드로 다시 접속해 주세요.
-          </p>
-        </div>
-      </main>
+      <>
+        <header className="topbar">
+          <div className="brand">
+            DOSCO SAFETY SYSTEM
+            <small>동아스틸 작업환경측정 결과 근로자 공유·서명</small>
+          </div>
+        </header>
+        <main className="shell" style={{ maxWidth: 640, paddingTop: 40 }}>
+          <div className="card" style={{ textAlign: "center", padding: 32 }}>
+            <div style={{ fontSize: 34, marginBottom: 8 }}>
+              {invalidCampaignLink ? "🔒" : "📭"}
+            </div>
+            <h2 style={{ margin: "0 0 8px 0", color: "#0f172a" }}>
+              {invalidCampaignLink
+                ? "종료되었거나 접속할 수 없는 링크입니다"
+                : "현재 공유 중인 작업환경측정 결과 자료가 없습니다"}
+            </h2>
+            <p className="muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>
+              {invalidCampaignLink
+                ? "해당 작업환경측정 회차가 종료·삭제되어 더 이상 접속할 수 없습니다. 추가 확인이 필요한 경우 안전관리자에게 문의해 주세요."
+                : "안전관리자가 작업환경측정 결과 자료를 등록한 뒤 전달된 링크 또는 QR코드로 다시 접속해 주세요."}
+            </p>
+          </div>
+        </main>
+      </>
     );
   }
 
@@ -457,6 +479,46 @@ const isClosed = Boolean(currentCampaign.is_closed);
       ? []
       : PLANT_COMPANY_LINES[selectedPlant]?.[companySelect] || [];
 
+async function verifyCampaignOpenOrLock(
+    campaignId: string,
+    notifyOnLock = false
+  ): Promise<boolean> {
+    const { data: latest, error } = await supabase
+      .from("work_env_campaigns")
+      .select("id, is_active, is_closed")
+      .eq("id", campaignId)
+      .maybeSingle();
+
+    if (error) {
+      alert("회차 상태를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      return false;
+    }
+
+    if (!latest || !latest.is_active) {
+      setPreviewModal(null);
+      setCampaigns((prev) => prev.filter((c) => c.id !== campaignId));
+      setInvalidCampaignLink(true);
+      setSelectedCampaignId("");
+      if (notifyOnLock) {
+        alert("종료되었거나 삭제된 회차입니다. 더 이상 제출할 수 없습니다.");
+      }
+      return false;
+    }
+
+    if (latest.is_closed) {
+      setPreviewModal(null);
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === campaignId ? { ...c, is_closed: true } : c))
+      );
+      if (notifyOnLock) {
+        alert("서명이 마감된 회차입니다. 더 이상 제출할 수 없습니다.");
+      }
+      return false;
+    }
+
+    return true;
+  }
+
   async function handleSubmitSignature(e: React.FormEvent) {
     e.preventDefault();
     if (!currentCampaign || submitting) return;
@@ -518,8 +580,14 @@ const isClosed = Boolean(currentCampaign.is_closed);
     const sigDataUrl = signCanvasRef.current.toDataURL("image/png");
     const nowIso = new Date().toISOString();
 
-    setSubmitting(true);
+setSubmitting(true);
     try {
+      const stillOpen = await verifyCampaignOpenOrLock(
+        currentCampaign.id,
+        true
+      );
+      if (!stillOpen) return;
+
       const { data: existingRow } = await supabase
         .from("work_env_signatures")
         .select("*")
@@ -811,7 +879,11 @@ const isClosed = Boolean(currentCampaign.is_closed);
                     fontWeight: 800,
                     whiteSpace: "nowrap",
                   }}
-                  onClick={() => {
+onClick={async () => {
+                    const stillOpen = await verifyCampaignOpenOrLock(
+                      currentCampaign.id
+                    );
+                    if (!stillOpen) return;
                     setPdfZoom(1);
                     setPreviewModal({
                       docKey: resultDocKey,
@@ -891,7 +963,11 @@ const isClosed = Boolean(currentCampaign.is_closed);
                     fontWeight: 800,
                     whiteSpace: "nowrap",
                   }}
-                  onClick={() => {
+onClick={async () => {
+                    const stillOpen = await verifyCampaignOpenOrLock(
+                      currentCampaign.id
+                    );
+                    if (!stillOpen) return;
                     setPdfZoom(1);
                     setPreviewModal({
                       docKey: actionDocKey,
