@@ -184,8 +184,7 @@ function hasDailyNoteContent(n: DailyNoteRow | null | undefined): boolean {
   const hasMemo =
     Boolean(n.item_memos) &&
     Object.values(n.item_memos || {}).some(
-      (m) => (m?.symbol && m.symbol !== "") || (m?.note && m.note.trim() !== "")
-    );
+(m) => Boolean(m?.symbol) || Boolean(m?.note?.trim())    );
   return Boolean(
     (n.inspector_override && n.inspector_override.trim()) ||
       (n.extra_notes && n.extra_notes.trim()) ||
