@@ -534,12 +534,6 @@ async function loadDailyRangeItems(
     setExcludedDates((data || []) as ExcludedDateRow[]);
   }
 
-useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("dosco_patrol_inspector_name");
-      if (saved) setInspectorName(saved);
-    } catch {}
-  }, []);
 
   function openNewPatrolFromDaily(targetDate: string, targetPlant: PlantKey) {
     cancelEditPatrolItem();
