@@ -54,10 +54,20 @@ const PLANT_PARTNER_LINES: Record<PlantKey, Record<PartnerKey, string[]>> = {
   },
 };
 
+const INSPECTOR_PRESETS = ["백승창", "박일동"] as const;
+
+const PLANT_SHEET_LABELS: Record<PlantKey, string> = {
+  "광양 공장": "동아스틸 제1공장",
+  "광양 제2공장": "동아스틸 제2공장",
+};
+
 const CHECKLIST_GROUPS: { category: string; items: string[] }[] = [
   {
     category: "안전위생",
-    items: ["근로자 건강상태"],
+    items: [
+      "근로자 건강상태",
+      "혹한기(방한), 혹서기(물, 소금섭취 등) 대비 여부",
+    ],
   },
   {
     category: "작업환경",
@@ -85,9 +95,52 @@ const CHECKLIST_GROUPS: { category: string; items: string[] }[] = [
       "전기재해방지 처치 여부",
       "용접, 그라인더 작업 시 안전 보호구 유무",
       "기타 재해발생 위험요소",
+      "도급 금지 작업 여부",
     ],
   },
 ];
+
+// 기존 DB 키(check_item)는 유지하면서 인쇄용 점검표에만 현장 세부 설명을 표시합니다.
+const CHECKLIST_PRINT_LABELS: Record<string, string> = {
+  "근로자 건강상태": "근로자 건강상태 이상 유무",
+  "혹한기(방한), 혹서기(물, 소금섭취 등) 대비 여부":
+    "혹한기(방한), 혹서기(물, 소금섭취 등) 대비 여부",
+  "위험구간 안전펜스 설치 유무": "현장 위험구간 안전펜스 설치 여부",
+  "위험설비 안전커버 설치 유무": "현장 위험설비 안전커버 설치 여부",
+  "현장 정리정돈 상태 / 불필요품 현장 방치":
+    "현장 정리정돈 상태 (Panel청결, Cable·치공구 정리, 불필요품 방치)",
+  "비상정지장치 설치 유무": "비상정지장치 설치·작동 여부",
+  "크레인 훅 해지장치 설치 유무": "크레인 훅 해지장치 설치 여부",
+  "방재기기(소화기,비상방재기구 등) 비치여부":
+    "방재기기(소화기, 비산방지포 등) 비치 여부",
+  "물질안전보건자료 게시 및 소분용기 경고표지 부착":
+    "MSDS 게시 및 소분용기 경고표지 부착 여부",
+  "보호구 착용 여부":
+    "작업에 맞는 보호구 착용 여부 (안전모, 귀마개, 보안경 등)",
+  "중량물 작업 2인 1조 여부": "중량물 작업 시 2인 1조 작업 여부",
+  "추락 위험 요소": "추락 위험 요소",
+  "끼임 위험 요소":
+    "끼임 위험 요소 (설비 Trouble 발생 시 전원차단·표찰게시 여부)",
+  "부딪힘 위험 요소": "부딪힘 위험 요소",
+  "넘어짐, 미끄러움 위험요소": "넘어짐·미끄러움 위험 요소",
+  "크레인 작업 시 제품 정상 체결 및 슬링벨트 상태":
+    "크레인 작업 시 제품 정상 체결 및 슬링벨트 상태",
+  "크레인 및 지게차 작업 시 주위 장애물 확인 여부":
+    "크레인 및 지게차 작업 시 주위 장애물 확인 여부",
+  "전기재해방지 처치 여부":
+    "전기재해방지 처치 여부 (차단기, 피복 상태 등)",
+  "용접, 그라인더 작업 시 안전 보호구 유무":
+    "용접·그라인더 작업 시 안전 보호구 착용 여부",
+  "기타 재해발생 위험요소": "기타 재해 발생 위험 요소 (감전, 맞음 등)",
+  "도급 금지 작업 여부":
+    "도급 금지 작업 미실시 여부 (도금, 중금속, 허가대상물질 등)",
+};
+
+function formatKoreanDateWithDay(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dow = WEEKDAY_KO[getLocalDayOfWeek(ymd)] || "";
+  return `${y}년 ${m}월 ${d}일 (${dow})`;
+}
 
 const PATROL_BUCKET = "patrol-photos";
 
@@ -363,10 +416,11 @@ const [formFinding, setFormFinding] = useState("");
   >("all");
   const [dailySortOrder, setDailySortOrder] = useState<"asc" | "desc">("asc");
   const [includeSummaryCover, setIncludeSummaryCover] = useState(true);
-  const [includeApprovalBox, setIncludeApprovalBox] = useState(true);
+const [includeApprovalBox, setIncludeApprovalBox] = useState(false);
   const [includePhotosOnPrint, setIncludePhotosOnPrint] = useState(false);
   const [skipFutureAutoDates, setSkipFutureAutoDates] = useState(true);
-  const [inspectorName, setInspectorName] = useState("");
+  const [inspectorSelect, setInspectorSelect] = useState<string>("백승창");
+  const [customInspectorName, setCustomInspectorName] = useState<string>("");
 
   const [dailyRangeItems, setDailyRangeItems] = useState<PatrolItemRow[]>([]);
   const [dailyRangeLoading, setDailyRangeLoading] = useState(false);
@@ -480,12 +534,12 @@ async function loadDailyRangeItems(
     setExcludedDates((data || []) as ExcludedDateRow[]);
   }
 
-  function handleInspectorNameChange(val: string) {
-    setInspectorName(val);
+useEffect(() => {
     try {
-      window.localStorage.setItem("dosco_patrol_inspector_name", val);
+      const saved = window.localStorage.getItem("dosco_patrol_inspector_name");
+      if (saved) setInspectorName(saved);
     } catch {}
-  }
+  }, []);
 
   function openNewPatrolFromDaily(targetDate: string, targetPlant: PlantKey) {
     cancelEditPatrolItem();
@@ -1149,7 +1203,7 @@ for (const p of PLANTS) {
   const [repYear, repMonthNum] = reportMonth.split("-");
 
   return (
-    <div style={{ background: "#f1f5f9", minHeight: "100vh", paddingBottom: 48 }}>
+<div className="print-reset" style={{ background: "#f1f5f9", minHeight: "100vh", paddingBottom: 48 }}>
       <style>{`
         @media print {
           @page {
@@ -1163,6 +1217,13 @@ for (const p of PLANTS) {
           }
           .no-print {
             display: none !important;
+          }
+.print-reset {
+            background: #ffffff !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            max-width: none !important;
+            min-height: auto !important;
           }
           .print-sheet {
             box-shadow: none !important;
@@ -1236,7 +1297,7 @@ for (const p of PLANTS) {
         </div>
       </header>
 
-      <main className="shell" style={{ maxWidth: 1240, paddingTop: 18 }}>
+<main className="shell print-reset" style={{ maxWidth: 1240, paddingTop: 18 }}>
         {notice && (
           <div
             className="no-print"
@@ -2135,9 +2196,14 @@ for (const p of PLANTS) {
           </div>
         )}
 
-{/* ==================== 탭 2: 일일 순회점검 일지 (기간 출력·월수금 자동 기본·공휴일 제외) ==================== */}
+{/* ==================== 탭 2: 현장 순회 점검표 (기간 출력·월수금 자동 기본·공휴일 제외) ==================== */}
         {activeTab === "daily" && (() => {
           const todayYmd = getTodayYmd();
+          const resolvedInspectorName =
+            inspectorSelect === "직접입력"
+              ? customInspectorName.trim()
+              : inspectorSelect;
+
           const { dates: rawDates, truncated: rangeTruncated } =
             enumerateDatesYmd(dailyStartDate, dailyEndDate, 366);
           const orderedDates =
@@ -2250,12 +2316,6 @@ for (const p of PLANTS) {
             0
           );
 
-          const rangeExcludedRows = excludedDates.filter(
-            (r) =>
-              (!dailyStartDate || r.exclude_date >= dailyStartDate) &&
-              (!dailyEndDate || r.exclude_date <= dailyEndDate)
-          );
-
           return (
             <div>
               {/* 기간·필터·인쇄 설정 바 */}
@@ -2272,10 +2332,10 @@ for (const p of PLANTS) {
                 >
                   <div>
                     <h2 style={{ margin: 0, fontSize: 17 }}>
-                      📋 일일 순회점검 일지 — 기간 일괄 조회·출력
+                      📋 현장 순회 점검표 — 기간 일괄 조회·출력
                     </h2>
                     <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
-                      <b>월·수·금</b>(공휴일·휴무 제외)은 미등록 시 <b>특이사항 없음(양호)</b>으로 자동 채워지며, 현장 등록 시 해당 일지로 자동 대체됩니다. <b>화·목·주말</b>은 직접 등록한 건만 출력됩니다.
+                      <b>월·수·금</b>(공휴일·휴무 제외)은 미등록 시 전 항목 <b>○ (양호) / 특이사항 없음</b>으로 자동 채워지며, 현장 등록 시 해당 일지로 자동 대체됩니다. <b>화·목·주말</b>은 직접 등록한 건만 출력됩니다.
                     </div>
                   </div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -2399,7 +2459,7 @@ for (const p of PLANTS) {
                   ))}
                 </div>
 
-                {/* 필터·출력 옵션 */}
+                {/* 필터·순찰자·출력 옵션 */}
                 <div
                   style={{
                     display: "flex",
@@ -2422,8 +2482,8 @@ for (const p of PLANTS) {
                     }
                   >
                     <option value="all">공장: 전체 (1·2공장)</option>
-                    <option value="광양 공장">광양 공장만</option>
-                    <option value="광양 제2공장">광양 제2공장만</option>
+                    <option value="광양 공장">동아스틸 제1공장만</option>
+                    <option value="광양 제2공장">동아스틸 제2공장만</option>
                   </select>
 
                   <select
@@ -2453,13 +2513,36 @@ for (const p of PLANTS) {
                     <option value="desc">최신 날짜순</option>
                   </select>
 
-                  <input
-                    className="input"
-                    style={{ width: 155, padding: "5px 8px", fontSize: 12.5 }}
-                    placeholder="점검자 기본 성명 (선택)"
-                    value={inspectorName}
-                    onChange={(e) => handleInspectorNameChange(e.target.value)}
-                  />
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                    <b style={{ fontSize: 12.5 }}>순찰자:</b>
+                    <select
+                      className="input"
+                      style={{ width: 112, padding: "5px 8px", fontSize: 12.5, fontWeight: 700 }}
+                      value={inspectorSelect}
+                      onChange={(e) => {
+                        setInspectorSelect(e.target.value);
+                        if (e.target.value !== "직접입력") {
+                          setCustomInspectorName("");
+                        }
+                      }}
+                    >
+                      {INSPECTOR_PRESETS.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                      <option value="직접입력">직접입력</option>
+                    </select>
+                    {inspectorSelect === "직접입력" && (
+                      <input
+                        className="input"
+                        style={{ width: 115, padding: "5px 8px", fontSize: 12.5 }}
+                        placeholder="순찰자 성명"
+                        value={customInspectorName}
+                        onChange={(e) => setCustomInspectorName(e.target.value)}
+                      />
+                    )}
+                  </div>
 
                   <label style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
                     <input
@@ -2483,7 +2566,7 @@ for (const p of PLANTS) {
                       checked={includePhotosOnPrint}
                       onChange={(e) => setIncludePhotosOnPrint(e.target.checked)}
                     />
-                    지적 사진 첨부
+                    지적 사진 별지 첨부
                   </label>
                   <label style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
                     <input
@@ -2539,7 +2622,7 @@ for (const p of PLANTS) {
                 )}
                 {excludedLoadError && (
                   <div style={{ marginTop: 8, color: "#b91c1c", fontSize: 12.5 }}>
-                    ※ 휴무·임시공휴일 테이블(<code>patrol_excluded_dates</code>) 조회 실패: {excludedLoadError} (1단계 SQL 실행 후 새로고침해 주세요)
+                    ※ 휴무·임시공휴일 테이블(<code>patrol_excluded_dates</code>) 조회 실패: {excludedLoadError}
                   </div>
                 )}
                 {skippedMwfNotices.length > 0 && (
@@ -2594,7 +2677,7 @@ for (const p of PLANTS) {
                         🚫 임시공휴일 · 회사휴무 · 연차/출장 등록 및 수정·해제
                       </b>
                       <div style={{ fontSize: 12, color: "#78350f", marginTop: 2 }}>
-                        여기에 등록한 날짜는 월·수·금이어도 <b>특이사항 없음</b>이 자동 생성되지 않습니다. 잘못 넣은 날짜는 아래 목록에서 수정·해제할 수 있습니다.
+                        여기에 등록한 날짜는 월·수·금이어도 자동 생성되지 않습니다. 잘못 넣은 날짜는 아래 목록에서 수정·해제할 수 있습니다.
                       </div>
                     </div>
                     <button
@@ -2635,7 +2718,7 @@ for (const p of PLANTS) {
                       </div>
                       <select
                         className="input"
-                        style={{ width: 140, padding: "6px 8px", fontSize: 13 }}
+                        style={{ width: 145, padding: "6px 8px", fontSize: 13 }}
                         value={newExcludePlant}
                         onChange={(e) =>
                           setNewExcludePlant(
@@ -2644,8 +2727,8 @@ for (const p of PLANTS) {
                         }
                       >
                         <option value="전체">전체 (1·2공장)</option>
-                        <option value="광양 공장">광양 공장만</option>
-                        <option value="광양 제2공장">광양 제2공장만</option>
+                        <option value="광양 공장">제1공장만</option>
+                        <option value="광양 제2공장">제2공장만</option>
                       </select>
                     </div>
                     <div>
@@ -2749,7 +2832,7 @@ for (const p of PLANTS) {
                         </tr>
                       </thead>
                       <tbody>
-                        {(rangeExcludedRows.length > 0 ? excludedDates : excludedDates).length === 0 ? (
+                        {excludedDates.length === 0 ? (
                           <tr>
                             <td colSpan={5} style={{ padding: 14, textAlign: "center", color: "#64748b" }}>
                               직접 등록된 임시공휴일·휴무일이 없습니다. (양력 법정공휴일·음력 기본 공휴일은 자동 적용 중)
@@ -2772,7 +2855,11 @@ for (const p of PLANTS) {
                                 <td style={{ padding: "6px 8px", fontWeight: 700 }}>
                                   {ex.exclude_date} ({WEEKDAY_KO[getLocalDayOfWeek(ex.exclude_date)]})
                                 </td>
-                                <td style={{ padding: "6px 8px" }}>{ex.plant}</td>
+                                <td style={{ padding: "6px 8px" }}>
+                                  {ex.plant === "전체"
+                                    ? "전체"
+                                    : PLANT_SHEET_LABELS[ex.plant]}
+                                </td>
                                 <td style={{ padding: "6px 8px" }}>{ex.reason}</td>
                                 <td style={{ padding: "6px 8px", color: "#64748b" }}>
                                   {ex.note || "-"}
@@ -2809,7 +2896,7 @@ for (const p of PLANTS) {
 
               {dailyRangeLoading ? (
                 <div className="card" style={{ textAlign: "center", padding: 28 }}>
-                  선택 기간의 순회점검 일지를 불러오는 중...
+                  선택 기간의 현장 순회 점검표를 불러오는 중...
                 </div>
               ) : visibleEntries.length === 0 ? (
                 <div className="card" style={{ textAlign: "center", padding: 28 }}>
@@ -2843,10 +2930,10 @@ for (const p of PLANTS) {
                       >
                         <div>
                           <h2 style={{ margin: 0, fontSize: 20 }}>
-                            안전순회점검 일지 목록 (기간 요약)
+                            현장 순회 점검표 목록 (기간 요약)
                           </h2>
                           <div style={{ fontSize: 12.5, color: "#334155", marginTop: 4 }}>
-                            조회 기간: <b>{dailyStartDate} ~ {dailyEndDate}</b> · 총 일지: <b>{visibleEntries.length}건</b> · 총 지적건수: <b>{totalFindingCount}건</b>
+                            조회 기간: <b>{dailyStartDate} ~ {dailyEndDate}</b> · 총 일지: <b>{visibleEntries.length}장</b> · 총 지적건수: <b>{totalFindingCount}건</b>
                           </div>
                         </div>
                         {includeApprovalBox && (
@@ -2857,7 +2944,7 @@ for (const p of PLANTS) {
                                   결<br />재
                                 </td>
                                 <td style={{ border: "1px solid #334155", width: 58, background: "#f8fafc", padding: "3px 4px", fontWeight: 700 }}>
-                                  작성
+                                  순찰자
                                 </td>
                                 <td style={{ border: "1px solid #334155", width: 58, background: "#f8fafc", padding: "3px 4px", fontWeight: 700 }}>
                                   검토
@@ -2868,7 +2955,7 @@ for (const p of PLANTS) {
                               </tr>
                               <tr>
                                 <td style={{ border: "1px solid #334155", height: 38, verticalAlign: "bottom", paddingBottom: 3, fontSize: 10.5, color: "#334155" }}>
-                                  {inspectorName || ""}
+                                  {resolvedInspectorName}
                                 </td>
                                 <td style={{ border: "1px solid #334155", height: 38 }} />
                                 <td style={{ border: "1px solid #334155", height: 38 }} />
@@ -2882,10 +2969,10 @@ for (const p of PLANTS) {
                         <thead>
                           <tr style={{ background: "#f1f5f9" }}>
                             <th style={{ border: "1px solid #334155", padding: "5px", width: 38 }}>No</th>
-                            <th style={{ border: "1px solid #334155", padding: "5px", width: 118 }}>점검일자</th>
-                            <th style={{ border: "1px solid #334155", padding: "5px", width: 115 }}>대상 공장</th>
-                            <th style={{ border: "1px solid #334155", padding: "5px", width: 110 }}>점검 구분</th>
-                            <th style={{ border: "1px solid #334155", padding: "5px", width: 70 }}>지적건수</th>
+                            <th style={{ border: "1px solid #334155", padding: "5px", width: 120 }}>점검일자</th>
+                            <th style={{ border: "1px solid #334155", padding: "5px", width: 130 }}>점검장소</th>
+                            <th style={{ border: "1px solid #334155", padding: "5px", width: 108 }}>점검 구분</th>
+                            <th style={{ border: "1px solid #334155", padding: "5px", width: 68 }}>지적건수</th>
                             <th style={{ border: "1px solid #334155", padding: "5px" }}>결과 요약</th>
                             <th style={{ border: "1px solid #334155", padding: "5px", width: 64 }}>확인</th>
                           </tr>
@@ -2897,8 +2984,8 @@ for (const p of PLANTS) {
                             const done = entry.items.filter((x) => x.status === "개선완료").length;
                             const summaryText =
                               entry.items.length === 0
-                                ? "특이사항 없음 (양호)"
-                                : `미개선 ${un} / 개선중 ${ing} / 완료 ${done}`;
+                                ? "전 항목 ○ (특이사항 없음)"
+                                : `불량(X) ${un} / 미흡(△) ${ing} / 조치완료(○) ${done}`;
                             return (
                               <tr key={`${entry.date}_${entry.plantObj.key}`}>
                                 <td style={{ border: "1px solid #334155", padding: "4px 6px", textAlign: "center" }}>
@@ -2908,7 +2995,7 @@ for (const p of PLANTS) {
                                   {entry.date} ({entry.weekdayLabel})
                                 </td>
                                 <td style={{ border: "1px solid #334155", padding: "4px 6px", textAlign: "center" }}>
-                                  {entry.plantObj.key}
+                                  {PLANT_SHEET_LABELS[entry.plantObj.key]}
                                 </td>
                                 <td style={{ border: "1px solid #334155", padding: "4px 6px", textAlign: "center" }}>
                                   <span>{entry.kindLabel}</span>
@@ -2957,626 +3044,721 @@ for (const p of PLANTS) {
                     </div>
                   )}
 
-                  {/* 일자·공장별 개별 A4 점검일지 */}
+                  {/* 일자·공장별 개별 A4 현장 순회 점검표 */}
                   {visibleEntries.map((entry, idx) => {
                     const dayPlantItems = entry.items;
-                    const dayPartners = Array.from(
-                      new Set([
-                        ...PARTNERS,
-                        ...dayPlantItems.map((it) => it.partner).filter(Boolean),
-                      ])
-                    );
-                    const colTotals = dayPartners.map(() => 0);
                     const needsPageBreak = includeSummaryCover || idx > 0;
+                    const photoItems = dayPlantItems.filter(
+                      (it) => it.before_photo_url || it.after_photo_url
+                    );
 
                     return (
-                      <div
-                        key={`sheet_${entry.date}_${entry.plantObj.key}`}
-                        className={`card print-sheet ${
-                          needsPageBreak ? "page-break-before" : ""
-                        }`}
-                        style={{
-                          background: "#ffffff",
-                          padding: "18px 20px",
-                          marginBottom: 18,
-                        }}
-                      >
-                        {/* 화면 전용 관리 버튼 바 */}
+                      <div key={`wrap_${entry.date}_${entry.plantObj.key}`}>
                         <div
-                          className="no-print"
+                          className={`card print-sheet ${
+                            needsPageBreak ? "page-break-before" : ""
+                          }`}
                           style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            flexWrap: "wrap",
-                            gap: 6,
-                            padding: "6px 10px",
-                            borderRadius: 8,
-                            marginBottom: 10,
-                            background:
-                              entry.mode === "auto"
-                                ? "#f0fdf4"
-                                : entry.inspectionKind === "extra"
-                                ? "#fffbeb"
-                                : "#eff6ff",
-                            border:
-                              entry.mode === "auto"
-                                ? "1px solid #bbf7d0"
-                                : entry.inspectionKind === "extra"
-                                ? "1px solid #fcd34d"
-                                : "1px solid #bfdbfe",
-                            fontSize: 12,
+                            background: "#ffffff",
+                            padding: "20px 22px",
+                            marginBottom: 18,
                           }}
                         >
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                            <b
-                              style={{
-                                color:
-                                  entry.mode === "auto"
-                                    ? "#15803d"
-                                    : entry.inspectionKind === "extra"
-                                    ? "#b45309"
-                                    : "#1d4ed8",
-                              }}
-                            >
-                              {entry.mode === "auto"
-                                ? "자동 기본 (특이사항 없음)"
-                                : entry.inspectionKind === "extra"
-                                ? "직접 등록 (화·목·주말 추가점검)"
-                                : "직접 등록 (월·수·금 자동 양호 대체)"}
-                            </b>
-                            {entry.holidayOrExcludeLabel && (
-                              <span style={{ color: "#92400e", fontWeight: 700 }}>
-                                · 휴일/제외일({entry.holidayOrExcludeLabel}) 등록 건
-                              </span>
-                            )}
-                          </div>
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            <button
-                              type="button"
-                              className="btn secondary"
-                              style={{ padding: "3px 9px", fontSize: 11.5, fontWeight: 700 }}
-                              onClick={() =>
-                                openNewPatrolFromDaily(
-                                  entry.date,
-                                  entry.plantObj.key
-                                )
-                              }
-                            >
-                              {entry.mode === "auto"
-                                ? "✏️ 특이사항 등록(대체)"
-                                : "+ 이 날짜·공장 추가등록"}
-                            </button>
-                            {entry.mode === "auto" && (
+                          {/* 화면 전용 관리 버튼 바 */}
+                          <div
+                            className="no-print"
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                              gap: 6,
+                              padding: "6px 10px",
+                              borderRadius: 8,
+                              marginBottom: 12,
+                              background:
+                                entry.mode === "auto"
+                                  ? "#f0fdf4"
+                                  : entry.inspectionKind === "extra"
+                                  ? "#fffbeb"
+                                  : "#eff6ff",
+                              border:
+                                entry.mode === "auto"
+                                  ? "1px solid #bbf7d0"
+                                  : entry.inspectionKind === "extra"
+                                  ? "1px solid #fcd34d"
+                                  : "1px solid #bfdbfe",
+                              fontSize: 12,
+                            }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                              <b
+                                style={{
+                                  color:
+                                    entry.mode === "auto"
+                                      ? "#15803d"
+                                      : entry.inspectionKind === "extra"
+                                      ? "#b45309"
+                                      : "#1d4ed8",
+                                }}
+                              >
+                                {entry.mode === "auto"
+                                  ? "자동 기본 (전 항목 ○ · 특이사항 없음)"
+                                  : entry.inspectionKind === "extra"
+                                  ? "직접 등록 (화·목·주말 추가점검)"
+                                  : "직접 등록 (월·수·금 자동 양호 대체)"}
+                              </b>
+                              {entry.holidayOrExcludeLabel && (
+                                <span style={{ color: "#92400e", fontWeight: 700 }}>
+                                  · 휴일/제외일({entry.holidayOrExcludeLabel}) 등록 건
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                               <button
                                 type="button"
                                 className="btn secondary"
-                                style={{
-                                  padding: "3px 9px",
-                                  fontSize: 11.5,
-                                  fontWeight: 700,
-                                  color: "#b45309",
-                                  borderColor: "#fcd34d",
-                                }}
+                                style={{ padding: "3px 9px", fontSize: 11.5, fontWeight: 700 }}
                                 onClick={() =>
-                                  openExcludeFormForDate(
+                                  openNewPatrolFromDaily(
                                     entry.date,
                                     entry.plantObj.key
                                   )
                                 }
                               >
-                                🚫 이 날 휴무/제외
+                                {entry.mode === "auto"
+                                  ? "✏️ 특이사항 등록(대체)"
+                                  : "+ 이 날짜·공장 추가등록"}
                               </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* 인쇄용 문서 헤더 & 결재란 */}
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "flex-start",
-                            gap: 12,
-                            borderBottom: "2px solid #0f172a",
-                            paddingBottom: 7,
-                            marginBottom: 9,
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontSize: 11, fontWeight: 700, color: "#475569" }}>
-                              {entry.plantObj.fullTitle} · [{entry.kindLabel}]
-                            </div>
-                            <h2 style={{ margin: "2px 0 3px 0", fontSize: 18 }}>
-                              안전순회점검 일지
-                            </h2>
-                            <div style={{ fontSize: 12, color: "#1e293b" }}>
-                              점검일자: <b>{entry.date} ({entry.weekdayLabel})</b>
-                              {" · "}총 지적건수: <b>{dayPlantItems.length}건</b>
-                              {inspectorName && (
-                                <>
-                                  {" · "}점검자: <b>{inspectorName}</b>
-                                </>
+                              {entry.mode === "auto" && (
+                                <button
+                                  type="button"
+                                  className="btn secondary"
+                                  style={{
+                                    padding: "3px 9px",
+                                    fontSize: 11.5,
+                                    fontWeight: 700,
+                                    color: "#b45309",
+                                    borderColor: "#fcd34d",
+                                  }}
+                                  onClick={() =>
+                                    openExcludeFormForDate(
+                                      entry.date,
+                                      entry.plantObj.key
+                                    )
+                                  }
+                                >
+                                  🚫 이 날 휴무/제외
+                                </button>
                               )}
                             </div>
                           </div>
 
-                          {includeApprovalBox && (
+                          {/* 문서 제목 */}
+                          <h2
+                            style={{
+                              margin: "0 0 8px 0",
+                              fontSize: 22,
+                              fontWeight: 900,
+                              textAlign: "center",
+                              letterSpacing: "4px",
+                              color: "#0f172a",
+                            }}
+                          >
+                            현장 순회 점검표
+                          </h2>
+                          <div
+                            style={{
+                              height: 6,
+                              background: "#cbd5e1",
+                              marginBottom: 4,
+                            }}
+                          />
+
+                          {/* 상단 기본 정보 (원본 엑셀 레이아웃) */}
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: 12,
+                              marginBottom: 4,
+                            }}
+                          >
                             <table
                               style={{
+                                flex: 1,
                                 borderCollapse: "collapse",
-                                fontSize: 10.5,
-                                textAlign: "center",
-                                flexShrink: 0,
+                                fontSize: 12,
                               }}
                             >
                               <tbody>
                                 <tr>
-                                  <td
-                                    rowSpan={2}
+                                  <th
                                     style={{
-                                      border: "1px solid #334155",
-                                      width: 20,
-                                      background: "#f1f5f9",
+                                      width: 88,
+                                      textAlign: "left",
+                                      padding: "5px 6px",
+                                      borderBottom: "1px solid #cbd5e1",
                                       fontWeight: 700,
-                                      padding: "2px",
+                                      color: "#0f172a",
                                     }}
                                   >
-                                    결<br />재
-                                  </td>
-                                  <td style={{ border: "1px solid #334155", width: 54, background: "#f8fafc", padding: "2px 4px", fontWeight: 700 }}>
-                                    점검자
-                                  </td>
-                                  <td style={{ border: "1px solid #334155", width: 54, background: "#f8fafc", padding: "2px 4px", fontWeight: 700 }}>
-                                    검토
-                                  </td>
-                                  <td style={{ border: "1px solid #334155", width: 54, background: "#f8fafc", padding: "2px 4px", fontWeight: 700 }}>
-                                    승인
+                                    점검일자 :
+                                  </th>
+                                  <td
+                                    style={{
+                                      padding: "5px 6px",
+                                      borderBottom: "1px solid #cbd5e1",
+                                      fontWeight: 700,
+                                      color: "#0f172a",
+                                    }}
+                                  >
+                                    {formatKoreanDateWithDay(entry.date)}
                                   </td>
                                 </tr>
                                 <tr>
-                                  <td
+                                  <th
                                     style={{
-                                      border: "1px solid #334155",
-                                      height: 36,
-                                      verticalAlign: "bottom",
-                                      paddingBottom: 2,
-                                      fontSize: 10,
-                                      color: "#334155",
+                                      textAlign: "left",
+                                      padding: "5px 6px",
+                                      borderBottom: "1px solid #cbd5e1",
+                                      fontWeight: 700,
+                                      color: "#0f172a",
                                     }}
                                   >
-                                    {inspectorName || ""}
+                                    점검장소 :
+                                  </th>
+                                  <td
+                                    style={{
+                                      padding: "5px 6px",
+                                      borderBottom: "1px solid #cbd5e1",
+                                      fontWeight: 700,
+                                      color: "#0f172a",
+                                    }}
+                                  >
+                                    {PLANT_SHEET_LABELS[entry.plantObj.key]}
+                                    {entry.inspectionKind === "extra" && (
+                                      <span
+                                        style={{
+                                          marginLeft: 8,
+                                          fontSize: 11,
+                                          color: "#b45309",
+                                          fontWeight: 700,
+                                        }}
+                                      >
+                                        [수시·추가 점검]
+                                      </span>
+                                    )}
                                   </td>
-                                  <td style={{ border: "1px solid #334155", height: 36 }} />
-                                  <td style={{ border: "1px solid #334155", height: 36 }} />
+                                </tr>
+                                <tr>
+                                  <th
+                                    style={{
+                                      textAlign: "left",
+                                      padding: "5px 6px",
+                                      fontWeight: 700,
+                                      color: "#0f172a",
+                                    }}
+                                  >
+                                    순 찰 자 :
+                                  </th>
+                                  <td
+                                    style={{
+                                      padding: "5px 6px",
+                                      fontWeight: 700,
+                                      color: "#0f172a",
+                                    }}
+                                  >
+                                    <span
+                                      style={{
+                                        display: "inline-block",
+                                        minWidth: 110,
+                                        textAlign: "center",
+                                      }}
+                                    >
+                                      {resolvedInspectorName}
+                                    </span>
+                                    <span style={{ marginLeft: 18 }}>(인)</span>
+                                  </td>
                                 </tr>
                               </tbody>
                             </table>
-                          )}
-                        </div>
 
-                        {/* 19개 표준 점검항목 집계표 */}
-                        <table
-                          style={{
-                            width: "100%",
-                            borderCollapse: "collapse",
-                            fontSize: 10.5,
-                            lineHeight: 1.25,
-                            marginBottom: 9,
-                          }}
-                        >
-                          <thead>
-                            <tr style={{ background: "#f1f5f9" }}>
-                              <th
-                                colSpan={2}
-                                rowSpan={2}
+                            {includeApprovalBox && (
+                              <table
                                 style={{
-                                  border: "1px solid #334155",
-                                  padding: "3px 6px",
+                                  borderCollapse: "collapse",
+                                  fontSize: 10.5,
                                   textAlign: "center",
+                                  flexShrink: 0,
                                 }}
                               >
-                                점검항목
-                              </th>
-                              <th
-                                colSpan={dayPartners.length + 1}
-                                style={{
-                                  border: "1px solid #334155",
-                                  padding: "3px 5px",
-                                  textAlign: "center",
-                                }}
-                              >
-                                지적건수
-                              </th>
-                            </tr>
-                            <tr style={{ background: "#f8fafc" }}>
-                              {dayPartners.map((pt) => (
-                                <th
-                                  key={pt}
-                                  style={{
-                                    border: "1px solid #334155",
-                                    padding: "3px 4px",
-                                    width: "11%",
-                                    textAlign: "center",
-                                  }}
-                                >
-                                  {pt}
-                                </th>
-                              ))}
-                              <th
-                                style={{
-                                  border: "1px solid #334155",
-                                  padding: "3px 4px",
-                                  width: "8%",
-                                  textAlign: "center",
-                                }}
-                              >
-                                합계
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {CHECKLIST_GROUPS.map((grp) =>
-                              grp.items.map((cItem, itemIdx) => {
-                                const counts = dayPartners.map(
-                                  (pt) =>
-                                    dayPlantItems.filter(
-                                      (it) =>
-                                        it.check_item === cItem &&
-                                        it.partner === pt
-                                    ).length
-                                );
-                                counts.forEach((c, cIdx) => (colTotals[cIdx] += c));
-                                const rowSum = counts.reduce((a, b) => a + b, 0);
-
-                                return (
-                                  <tr key={cItem}>
-                                    {itemIdx === 0 && (
-                                      <td
-                                        rowSpan={grp.items.length}
-                                        style={{
-                                          border: "1px solid #334155",
-                                          padding: "3px 4px",
-                                          textAlign: "center",
-                                          fontWeight: 700,
-                                          width: "10%",
-                                          background: "#f8fafc",
-                                        }}
-                                      >
-                                        {grp.category}
-                                      </td>
-                                    )}
+                                <tbody>
+                                  <tr>
                                     <td
+                                      rowSpan={2}
                                       style={{
-                                        border: "1px solid #334155",
-                                        padding: "3px 6px",
+                                        border: "1px solid #0f172a",
+                                        width: 20,
+                                        background: "#f1f5f9",
+                                        fontWeight: 700,
+                                        padding: "2px",
                                       }}
                                     >
-                                      {cItem}
+                                      결<br />재
                                     </td>
-                                    {counts.map((cnt, cIdx) => (
-                                      <td
-                                        key={cIdx}
-                                        style={{
-                                          border: "1px solid #334155",
-                                          padding: "3px 4px",
-                                          textAlign: "center",
-                                          fontWeight: cnt > 0 ? 800 : 400,
-                                          color: cnt > 0 ? "#dc2626" : "#64748b",
-                                        }}
-                                      >
-                                        {cnt > 0 ? cnt : ""}
-                                      </td>
-                                    ))}
                                     <td
                                       style={{
-                                        border: "1px solid #334155",
-                                        padding: "3px 4px",
-                                        textAlign: "center",
+                                        border: "1px solid #0f172a",
+                                        width: 54,
+                                        background: "#f8fafc",
+                                        padding: "2px 4px",
                                         fontWeight: 700,
                                       }}
                                     >
-                                      {rowSum}
+                                      순찰자
+                                    </td>
+                                    <td
+                                      style={{
+                                        border: "1px solid #0f172a",
+                                        width: 54,
+                                        background: "#f8fafc",
+                                        padding: "2px 4px",
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      검토
+                                    </td>
+                                    <td
+                                      style={{
+                                        border: "1px solid #0f172a",
+                                        width: 54,
+                                        background: "#f8fafc",
+                                        padding: "2px 4px",
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      승인
                                     </td>
                                   </tr>
-                                );
-                              })
+                                  <tr>
+                                    <td
+                                      style={{
+                                        border: "1px solid #0f172a",
+                                        height: 36,
+                                        verticalAlign: "bottom",
+                                        paddingBottom: 2,
+                                        fontSize: 10,
+                                      }}
+                                    >
+                                      {resolvedInspectorName}
+                                    </td>
+                                    <td style={{ border: "1px solid #0f172a", height: 36 }} />
+                                    <td style={{ border: "1px solid #0f172a", height: 36 }} />
+                                  </tr>
+                                </tbody>
+                              </table>
                             )}
-                            <tr style={{ background: "#f1f5f9", fontWeight: 800 }}>
-                              <td
-                                colSpan={2}
-                                style={{
-                                  border: "1px solid #334155",
-                                  padding: "4px 6px",
-                                  textAlign: "center",
-                                }}
-                              >
-                                합계
-                              </td>
-                              {colTotals.map((tot, cIdx) => (
-                                <td
-                                  key={cIdx}
+                          </div>
+
+                          {/* 표기 기준 안내 */}
+                          <div
+                            style={{
+                              textAlign: "right",
+                              fontSize: 10.5,
+                              color: "#334155",
+                              marginBottom: 4,
+                            }}
+                          >
+                            ※ 점검결과: <b>○</b> 양호 / <b>△</b> 미흡(개선중) / <b>X</b> 불량(미개선)
+                          </div>
+
+                          {/* 점검표 본문 (점검항목 | 점검사항 | 점검결과 | 비고) */}
+                          <table
+                            style={{
+                              width: "100%",
+                              borderCollapse: "collapse",
+                              tableLayout: "fixed",
+                              fontSize: 10.5,
+                              lineHeight: 1.3,
+                              border: "1.5px solid #0f172a",
+                            }}
+                          >
+                            <thead>
+                              <tr style={{ background: "#f8fafc" }}>
+                                <th
                                   style={{
-                                    border: "1px solid #334155",
-                                    padding: "4px 4px",
+                                    border: "1px solid #0f172a",
+                                    borderBottom: "3px double #0f172a",
+                                    padding: "6px 4px",
+                                    width: "11%",
                                     textAlign: "center",
+                                    fontWeight: 800,
                                   }}
                                 >
-                                  {tot}
-                                </td>
-                              ))}
-                              <td
-                                style={{
-                                  border: "1px solid #334155",
-                                  padding: "4px 4px",
-                                  textAlign: "center",
-                                }}
-                              >
-                                {colTotals.reduce((a, b) => a + b, 0)}
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
+                                  점검항목
+                                </th>
+                                <th
+                                  style={{
+                                    border: "1px solid #0f172a",
+                                    borderBottom: "3px double #0f172a",
+                                    padding: "6px 8px",
+                                    width: "57%",
+                                    textAlign: "center",
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  점검사항
+                                </th>
+                                <th
+                                  style={{
+                                    border: "1px solid #0f172a",
+                                    borderBottom: "3px double #0f172a",
+                                    padding: "6px 4px",
+                                    width: "10%",
+                                    textAlign: "center",
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  점검결과
+                                </th>
+                                <th
+                                  style={{
+                                    border: "1px solid #0f172a",
+                                    borderBottom: "3px double #0f172a",
+                                    padding: "6px 6px",
+                                    width: "22%",
+                                    textAlign: "center",
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  비고
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {CHECKLIST_GROUPS.map((grp) =>
+                                grp.items.map((cItem, itemIdx) => {
+                                  const matched = dayPlantItems.filter(
+                                    (it) => it.check_item === cItem
+                                  );
+                                  const hasUnimproved = matched.some(
+                                    (it) => it.status === "미개선"
+                                  );
+                                  const hasInProgress = matched.some(
+                                    (it) => it.status === "개선중"
+                                  );
+                                  const resultSymbol = hasUnimproved
+                                    ? "X"
+                                    : hasInProgress
+                                    ? "△"
+                                    : "○";
+                                  const resultColor = hasUnimproved
+                                    ? "#dc2626"
+                                    : hasInProgress
+                                    ? "#b45309"
+                                    : "#0f172a";
+                                  const noteText = Array.from(
+                                    new Set(
+                                      matched.map((it) => {
+                                        const who = it.line_name
+                                          ? `${it.partner}(${it.line_name})`
+                                          : it.partner;
+                                        return it.status === "개선완료"
+                                          ? `${who} 조치완료`
+                                          : who;
+                                      })
+                                    )
+                                  ).join(", ");
 
-                        {/* 세부 지적 내역 */}
-                        <table
-                          style={{
-                            width: "100%",
-                            borderCollapse: "collapse",
-                            fontSize: 10.5,
-                            marginBottom: 9,
-                          }}
-                        >
-                          <thead>
-                            <tr style={{ background: "#f1f5f9" }}>
-                              <th style={{ border: "1px solid #334155", padding: "4px", width: 32 }}>
-                                No
-                              </th>
-                              <th style={{ border: "1px solid #334155", padding: "4px", width: "16%" }}>
-                                업체 / 라인
-                              </th>
-                              <th style={{ border: "1px solid #334155", padding: "4px", width: "24%" }}>
-                                점검항목
-                              </th>
-                              <th style={{ border: "1px solid #334155", padding: "4px" }}>
-                                지적 및 조치내용
-                              </th>
-                              <th style={{ border: "1px solid #334155", padding: "4px", width: 58 }}>
-                                상태
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {dayPlantItems.length === 0 ? (
+                                  return (
+                                    <tr key={cItem}>
+                                      {itemIdx === 0 && (
+                                        <td
+                                          rowSpan={grp.items.length}
+                                          style={{
+                                            border: "1px solid #0f172a",
+                                            padding: "4px 4px",
+                                            textAlign: "center",
+                                            fontWeight: 800,
+                                            background: "#ffffff",
+                                          }}
+                                        >
+                                          {grp.category}
+                                        </td>
+                                      )}
+                                      <td
+                                        style={{
+                                          border: "1px solid #0f172a",
+                                          padding: "4.5px 7px",
+                                          color: "#0f172a",
+                                          wordBreak: "keep-all",
+                                        }}
+                                      >
+                                        · {CHECKLIST_PRINT_LABELS[cItem] || cItem}
+                                      </td>
+                                      <td
+                                        style={{
+                                          border: "1px solid #0f172a",
+                                          padding: "3px 4px",
+                                          textAlign: "center",
+                                          fontWeight: 800,
+                                          fontSize: 13,
+                                          color: resultColor,
+                                        }}
+                                      >
+                                        {resultSymbol}
+                                      </td>
+                                      <td
+                                        style={{
+                                          border: "1px solid #0f172a",
+                                          padding: "3px 6px",
+                                          fontSize: 10,
+                                          color: "#1e293b",
+                                          wordBreak: "break-word",
+                                        }}
+                                      >
+                                        {noteText}
+                                      </td>
+                                    </tr>
+                                  );
+                                })
+                              )}
+                            </tbody>
+                          </table>
+
+                          {/* 하단 특이사항 / 근로자 의견청취란 (원본 엑셀 분할 구성) */}
+                          <table
+                            className="avoid-break"
+                            style={{
+                              width: "100%",
+                              borderCollapse: "collapse",
+                              tableLayout: "fixed",
+                              marginTop: 8,
+                              border: "1.5px solid #0f172a",
+                              fontSize: 10.5,
+                            }}
+                          >
+                            <thead>
+                              <tr style={{ background: "#f8fafc" }}>
+                                <th
+                                  style={{
+                                    border: "1px solid #0f172a",
+                                    padding: "5px 6px",
+                                    width: "58%",
+                                    textAlign: "center",
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  특이사항
+                                </th>
+                                <th
+                                  style={{
+                                    border: "1px solid #0f172a",
+                                    padding: "5px 6px",
+                                    width: "42%",
+                                    textAlign: "center",
+                                    fontWeight: 800,
+                                  }}
+                                >
+                                  근로자 의견청취란
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
                               <tr>
                                 <td
-                                  colSpan={5}
                                   style={{
-                                    border: "1px solid #334155",
-                                    padding: "10px",
-                                    textAlign: "center",
-                                    color: "#334155",
-                                    fontWeight: 700,
+                                    border: "1px solid #0f172a",
+                                    padding: "8px 9px",
+                                    verticalAlign: "top",
                                   }}
                                 >
-                                  특이 지적사항 없음 (양호)
-                                </td>
-                              </tr>
-                            ) : (
-                              dayPlantItems.map((it, itemIdx) => (
-                                <tr key={it.id}>
-                                  <td
-                                    style={{
-                                      border: "1px solid #334155",
-                                      padding: "4px",
-                                      textAlign: "center",
-                                    }}
-                                  >
-                                    {itemIdx + 1}
-                                  </td>
-                                  <td style={{ border: "1px solid #334155", padding: "4px 5px" }}>
-                                    <b>{it.partner}</b>
-                                    {it.line_name ? ` (${it.line_name})` : ""}
-                                  </td>
-                                  <td style={{ border: "1px solid #334155", padding: "4px 5px" }}>
-                                    {it.check_item}
-                                  </td>
-                                  <td style={{ border: "1px solid #334155", padding: "4px 6px" }}>
-                                    <div>{it.finding_text}</div>
-                                    {it.action_text && (
-                                      <div style={{ color: "#15803d", marginTop: 2 }}>
-                                        → {it.action_text}
+                                  <div style={{ minHeight: 155, lineHeight: 1.55 }}>
+                                    {dayPlantItems.length === 0 ? (
+                                      <div style={{ color: "#334155", fontWeight: 600 }}>
+                                        특이사항 없음 (전 항목 양호)
+                                      </div>
+                                    ) : (
+                                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                        {dayPlantItems.map((it, itemIdx) => (
+                                          <div key={it.id}>
+                                            <div>
+                                              <b>
+                                                {itemIdx + 1}. [{it.partner}
+                                                {it.line_name ? `/${it.line_name}` : ""}]
+                                              </b>{" "}
+                                              {it.finding_text}{" "}
+                                              <span
+                                                style={{
+                                                  fontWeight: 800,
+                                                  color:
+                                                    it.status === "미개선"
+                                                      ? "#dc2626"
+                                                      : it.status === "개선중"
+                                                      ? "#b45309"
+                                                      : "#15803d",
+                                                }}
+                                              >
+                                                (
+                                                {it.status === "미개선"
+                                                  ? "X·미개선"
+                                                  : it.status === "개선중"
+                                                  ? "△·개선중"
+                                                  : "○·개선완료"}
+                                                )
+                                              </span>
+                                            </div>
+                                            {it.action_text && (
+                                              <div style={{ color: "#15803d", paddingLeft: 10 }}>
+                                                → {it.action_text}
+                                              </div>
+                                            )}
+                                            <div
+                                              className="no-print"
+                                              style={{ display: "flex", gap: 5, marginTop: 3, paddingLeft: 10 }}
+                                            >
+                                              <button
+                                                type="button"
+                                                className="btn secondary"
+                                                style={{
+                                                  padding: "2px 7px",
+                                                  fontSize: 10.5,
+                                                  background: "#fffbeb",
+                                                  color: "#b45309",
+                                                  borderColor: "#fcd34d",
+                                                  fontWeight: 700,
+                                                }}
+                                                onClick={() => startEditPatrolItem(it)}
+                                              >
+                                                ✏️ 수정
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="btn secondary"
+                                                style={{
+                                                  padding: "2px 7px",
+                                                  fontSize: 10.5,
+                                                  color: "#dc2626",
+                                                  fontWeight: 700,
+                                                }}
+                                                onClick={() => handleDeleteItem(it)}
+                                              >
+                                                🗑️ 삭제
+                                              </button>
+                                            </div>
+                                          </div>
+                                        ))}
                                       </div>
                                     )}
-                                    <div
-                                      className="no-print"
-                                      style={{
-                                        display: "flex",
-                                        gap: 5,
-                                        marginTop: 5,
-                                      }}
-                                    >
-                                      <button
-                                        type="button"
-                                        className="btn secondary"
-                                        style={{
-                                          padding: "2px 7px",
-                                          fontSize: 11,
-                                          background: "#fffbeb",
-                                          color: "#b45309",
-                                          borderColor: "#fcd34d",
-                                          fontWeight: 700,
-                                        }}
-                                        onClick={() => startEditPatrolItem(it)}
-                                      >
-                                        ✏️ 수정
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn secondary"
-                                        style={{
-                                          padding: "2px 7px",
-                                          fontSize: 11,
-                                          color: "#dc2626",
-                                          fontWeight: 700,
-                                        }}
-                                        onClick={() => handleDeleteItem(it)}
-                                      >
-                                        🗑️ 삭제
-                                      </button>
-                                    </div>
-                                  </td>
-                                  <td
+                                  </div>
+                                </td>
+                                <td
+                                  style={{
+                                    border: "1px solid #0f172a",
+                                    padding: "8px 9px",
+                                    verticalAlign: "top",
+                                  }}
+                                >
+                                  <div style={{ minHeight: 155 }} />
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* 개선 전·후 사진 별지 (옵션 체크 및 사진 있는 경우만 2페이지로 분리 출력) */}
+                        {includePhotosOnPrint && photoItems.length > 0 && (
+                          <div
+                            className="card print-sheet page-break-before"
+                            style={{
+                              background: "#ffffff",
+                              padding: "20px 22px",
+                              marginBottom: 18,
+                            }}
+                          >
+                            <h3
+                              style={{
+                                margin: "0 0 10px 0",
+                                fontSize: 15,
+                                borderBottom: "2px solid #0f172a",
+                                paddingBottom: 6,
+                              }}
+                            >
+                              [별지] 지적 및 개선조치 사진 — {PLANT_SHEET_LABELS[entry.plantObj.key]} ({entry.date})
+                            </h3>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                              {photoItems.map((it, pIdx) => (
+                                <div
+                                  key={`ph_${it.id}`}
+                                  className="avoid-break"
+                                  style={{
+                                    border: "1px solid #0f172a",
+                                    padding: 8,
+                                    fontSize: 11,
+                                  }}
+                                >
+                                  <div style={{ fontWeight: 700, marginBottom: 6 }}>
+                                    {pIdx + 1}. {it.partner}
+                                    {it.line_name ? ` (${it.line_name})` : ""} — {it.check_item}: {it.finding_text}
+                                  </div>
+                                  <div
                                     style={{
-                                      border: "1px solid #334155",
-                                      padding: "4px",
+                                      display: "grid",
+                                      gridTemplateColumns: "1fr 1fr",
+                                      gap: 10,
                                       textAlign: "center",
-                                      fontWeight: 700,
                                     }}
                                   >
-                                    {it.status}
-                                  </td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-
-                        {/* 종합 의견 / 비고 */}
-                        <table
-                          className="avoid-break"
-                          style={{
-                            width: "100%",
-                            borderCollapse: "collapse",
-                            fontSize: 10.5,
-                          }}
-                        >
-                          <tbody>
-                            <tr>
-                              <th
-                                style={{
-                                  border: "1px solid #334155",
-                                  background: "#f1f5f9",
-                                  padding: "6px",
-                                  width: "14%",
-                                  textAlign: "center",
-                                }}
-                              >
-                                종합 의견
-                              </th>
-                              <td
-                                style={{
-                                  border: "1px solid #334155",
-                                  padding: "6px 8px",
-                                  color: "#1e293b",
-                                }}
-                              >
-                                {dayPlantItems.length === 0
-                                  ? "특이사항 없음 (전 항목 양호)"
-                                  : `총 ${dayPlantItems.length}건 지적 확인 — 미개선 ${
-                                      dayPlantItems.filter((x) => x.status === "미개선").length
-                                    }건 / 개선중 ${
-                                      dayPlantItems.filter((x) => x.status === "개선중").length
-                                    }건 / 개선완료 ${
-                                      dayPlantItems.filter((x) => x.status === "개선완료").length
-                                    }건 (지속 개선 추적)`}
-                              </td>
-                            </tr>
-                          </tbody>
-                        </table>
-
-                        {/* 개선 전·후 사진 첨부 (옵션 선택 시 출력) */}
-                        {includePhotosOnPrint &&
-                          dayPlantItems.some(
-                            (it) => it.before_photo_url || it.after_photo_url
-                          ) && (
-                            <div style={{ marginTop: 10 }}>
-                              <div
-                                style={{
-                                  fontSize: 11,
-                                  fontWeight: 800,
-                                  marginBottom: 5,
-                                  color: "#0f172a",
-                                }}
-                              >
-                                [첨부] 지적 및 개선 사진
-                              </div>
-                              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                                {dayPlantItems
-                                  .filter(
-                                    (it) =>
-                                      it.before_photo_url || it.after_photo_url
-                                  )
-                                  .map((it, pIdx) => (
-                                    <div
-                                      key={`ph_${it.id}`}
-                                      className="avoid-break"
-                                      style={{
-                                        border: "1px solid #334155",
-                                        padding: 6,
-                                        fontSize: 10.5,
-                                      }}
-                                    >
-                                      <div style={{ fontWeight: 700, marginBottom: 4 }}>
-                                        {pIdx + 1}. {it.partner}
-                                        {it.line_name ? ` (${it.line_name})` : ""} — {it.check_item}: {it.finding_text}
+                                    <div>
+                                      <div style={{ fontSize: 10.5, color: "#dc2626", fontWeight: 700, marginBottom: 3 }}>
+                                        개선 전 (Before)
                                       </div>
-                                      <div
-                                        style={{
-                                          display: "grid",
-                                          gridTemplateColumns: "1fr 1fr",
-                                          gap: 8,
-                                          textAlign: "center",
-                                        }}
-                                      >
-                                        <div>
-                                          <div style={{ fontSize: 10, color: "#dc2626", fontWeight: 700, marginBottom: 2 }}>
-                                            개선 전 (Before)
-                                          </div>
-                                          {it.before_photo_url ? (
-                                            <img
-                                              src={it.before_photo_url}
-                                              alt="개선 전"
-                                              style={{
-                                                width: "100%",
-                                                maxHeight: 135,
-                                                objectFit: "contain",
-                                                border: "1px solid #e2e8f0",
-                                              }}
-                                            />
-                                          ) : (
-                                            <div style={{ padding: "24px 0", color: "#94a3b8" }}>
-                                              사진 없음
-                                            </div>
-                                          )}
+                                      {it.before_photo_url ? (
+                                        <img
+                                          src={it.before_photo_url}
+                                          alt="개선 전"
+                                          style={{
+                                            width: "100%",
+                                            maxHeight: 200,
+                                            objectFit: "contain",
+                                            border: "1px solid #e2e8f0",
+                                          }}
+                                        />
+                                      ) : (
+                                        <div style={{ padding: "36px 0", color: "#94a3b8" }}>
+                                          사진 없음
                                         </div>
-                                        <div>
-                                          <div style={{ fontSize: 10, color: "#15803d", fontWeight: 700, marginBottom: 2 }}>
-                                            개선 후 (After)
-                                          </div>
-                                          {it.after_photo_url ? (
-                                            <img
-                                              src={it.after_photo_url}
-                                              alt="개선 후"
-                                              style={{
-                                                width: "100%",
-                                                maxHeight: 135,
-                                                objectFit: "contain",
-                                                border: "1px solid #e2e8f0",
-                                              }}
-                                            />
-                                          ) : (
-                                            <div style={{ padding: "24px 0", color: "#94a3b8" }}>
-                                              미첨부
-                                            </div>
-                                          )}
-                                        </div>
-                                      </div>
+                                      )}
                                     </div>
-                                  ))}
-                              </div>
+                                    <div>
+                                      <div style={{ fontSize: 10.5, color: "#15803d", fontWeight: 700, marginBottom: 3 }}>
+                                        개선 후 (After)
+                                      </div>
+                                      {it.after_photo_url ? (
+                                        <img
+                                          src={it.after_photo_url}
+                                          alt="개선 후"
+                                          style={{
+                                            width: "100%",
+                                            maxHeight: 200,
+                                            objectFit: "contain",
+                                            border: "1px solid #e2e8f0",
+                                          }}
+                                        />
+                                      ) : (
+                                        <div style={{ padding: "36px 0", color: "#94a3b8" }}>
+                                          미첨부
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
                             </div>
-                          )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -3584,8 +3766,7 @@ for (const p of PLANTS) {
               )}
             </div>
           );
-        })()}
-        {/* ==================== 탭 3: 월별 안전보건협의체 집계표 & 엑셀 ==================== */}
+        })()}        {/* ==================== 탭 3: 월별 안전보건협의체 집계표 & 엑셀 ==================== */}
         {activeTab === "monthly" && (
           <div>
             <div
