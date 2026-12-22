@@ -479,6 +479,7 @@ const [formFinding, setFormFinding] = useState("");
 const [formAction, setFormAction] = useState("");
   const [formResult, setFormResult] = useState<InspectionResultKey>("미흡");
   const [formStatus, setFormStatus] = useState<StatusKey>("개선중");
+  const [formWorkerOpinion, setFormWorkerOpinion] = useState("");
   const [beforeFile, setBeforeFile] = useState<File | null>(null);
   const [afterFile, setAfterFile] = useState<File | null>(null);
   const [fileInputKey, setFileInputKey] = useState(0);
@@ -533,6 +534,11 @@ const [dailyRangeItems, setDailyRangeItems] = useState<PatrolItemRow[]>([]);
   >({});
 const [savingDailyNote, setSavingDailyNote] = useState(false);
   const [savingCellKey, setSavingCellKey] = useState<string | null>(null);
+  const [editingOpinionKey, setEditingOpinionKey] = useState<string | null>(
+    null
+  );
+  const [inlineOpinionDraft, setInlineOpinionDraft] = useState("");
+  const [savingInlineOpinion, setSavingInlineOpinion] = useState(false);
 
   const [excludedDates, setExcludedDates] = useState<ExcludedDateRow[]>([]);
   const [excludedLoadError, setExcludedLoadError] = useState("");
@@ -1064,7 +1070,179 @@ async function handleQuickSetItemSymbol(
     }
   }
 
-useEffect(() => {
+async function appendWorkerOpinionToDailyNote(
+    targetDate: string,
+    targetPlant: PlantKey,
+    newOpinion: string
+  ): Promise<string | null> {
+    const cleanNew = newOpinion.trim();
+    if (!cleanNew) return null;
+
+    try {
+      const { data, error: fetchErr } = await supabase
+        .from("patrol_daily_notes")
+        .select("*")
+        .eq("inspection_date", targetDate)
+        .eq("plant", targetPlant)
+        .maybeSingle();
+
+      if (fetchErr) return fetchErr.message;
+
+      const existing = (data as DailyNoteRow | null) || null;
+      const prevOpinion = (existing?.worker_opinion || "").trim();
+      const alreadyExists =
+        prevOpinion === cleanNew ||
+        (!cleanNew.includes("\n") &&
+          prevOpinion.split(/\r?\n/).some((line) => line.trim() === cleanNew));
+
+      if (alreadyExists) return null;
+
+      const mergedOpinion = prevOpinion
+        ? `${prevOpinion}\n${cleanNew}`
+        : cleanNew;
+
+      const { data: savedRow, error } = await supabase
+        .from("patrol_daily_notes")
+        .upsert(
+          {
+            inspection_date: targetDate,
+            plant: targetPlant,
+            inspector_override: existing?.inspector_override || "",
+            extra_notes: existing?.extra_notes || "",
+            worker_opinion: mergedOpinion,
+            item_memos: existing?.item_memos || {},
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "inspection_date,plant" }
+        )
+        .select()
+        .single();
+
+      if (error) return error.message;
+
+      if (savedRow) {
+        const typedSaved = savedRow as DailyNoteRow;
+        setDailyRangeNotes((prev) => {
+          const exists = prev.some(
+            (n) => n.inspection_date === targetDate && n.plant === targetPlant
+          );
+          return exists
+            ? prev.map((n) =>
+                n.inspection_date === targetDate && n.plant === targetPlant
+                  ? typedSaved
+                  : n
+              )
+            : [...prev, typedSaved];
+        });
+      }
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : "의견 저장 중 오류";
+    }
+  }
+
+  async function handleSaveInlineOpinion(
+    targetDate: string,
+    targetPlant: PlantKey
+  ) {
+    if (savingInlineOpinion) return;
+    setSavingInlineOpinion(true);
+    try {
+      let existing =
+        dailyRangeNotes.find(
+          (n) => n.inspection_date === targetDate && n.plant === targetPlant
+        ) || null;
+
+      if (!existing) {
+        const { data } = await supabase
+          .from("patrol_daily_notes")
+          .select("*")
+          .eq("inspection_date", targetDate)
+          .eq("plant", targetPlant)
+          .maybeSingle();
+        existing = (data as DailyNoteRow | null) || null;
+      }
+
+      const cleanOpinion = inlineOpinionDraft.trim();
+      const inspectorOverride = (existing?.inspector_override || "").trim();
+      const extraNotes = (existing?.extra_notes || "").trim();
+      const itemMemos = existing?.item_memos || {};
+      const hasMemo = Object.values(itemMemos).some(
+        (m) => Boolean(m?.symbol) || Boolean(m?.note?.trim())
+      );
+      const hasAnything =
+        Boolean(inspectorOverride) ||
+        Boolean(extraNotes) ||
+        Boolean(cleanOpinion) ||
+        hasMemo;
+
+      if (!hasAnything) {
+        const { error } = await supabase
+          .from("patrol_daily_notes")
+          .delete()
+          .eq("inspection_date", targetDate)
+          .eq("plant", targetPlant);
+        if (error) throw new Error(error.message);
+
+        setDailyRangeNotes((prev) =>
+          prev.filter(
+            (n) =>
+              !(n.inspection_date === targetDate && n.plant === targetPlant)
+          )
+        );
+        setNotice(
+          `[${targetDate} · ${PLANT_SHEET_LABELS[targetPlant]}] 근로자 의견청취란이 비워졌습니다.`
+        );
+      } else {
+        const { data: savedRow, error } = await supabase
+          .from("patrol_daily_notes")
+          .upsert(
+            {
+              inspection_date: targetDate,
+              plant: targetPlant,
+              inspector_override: inspectorOverride,
+              extra_notes: extraNotes,
+              worker_opinion: cleanOpinion,
+              item_memos: itemMemos,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "inspection_date,plant" }
+          )
+          .select()
+          .single();
+        if (error) throw new Error(error.message);
+
+        const typedSaved = savedRow as DailyNoteRow;
+        setDailyRangeNotes((prev) => {
+          const exists = prev.some(
+            (n) => n.inspection_date === targetDate && n.plant === targetPlant
+          );
+          return exists
+            ? prev.map((n) =>
+                n.inspection_date === targetDate && n.plant === targetPlant
+                  ? typedSaved
+                  : n
+              )
+            : [...prev, typedSaved];
+        });
+        setNotice(
+          `[${targetDate} · ${PLANT_SHEET_LABELS[targetPlant]}] 근로자 의견청취란이 저장되었습니다.`
+        );
+      }
+      setEditingOpinionKey(null);
+      setInlineOpinionDraft("");
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? "의견청취란 저장 실패: " + err.message
+          : "의견청취란 저장 중 오류가 발생했습니다."
+      );
+    } finally {
+      setSavingInlineOpinion(false);
+    }
+  }
+
+  useEffect(() => {
     if (isOwnerAdmin && activeTab === "daily") {
       loadDailyRangeItems(dailyStartDate, dailyEndDate);
       loadDailyRangeNotes(dailyStartDate, dailyEndDate);
@@ -1164,6 +1342,7 @@ setFormFinding(row.finding_text || "");
     setFormAction(row.action_text || "");
     setFormResult(resolveItemResult(row));
     setFormStatus(row.status || "개선중");
+    setFormWorkerOpinion("");
     setBeforeFile(null);
     setAfterFile(null);
     setRemoveExistingBefore(false);
@@ -1188,6 +1367,7 @@ setFormFinding("");
     setFormAction("");
     setFormResult("미흡");
     setFormStatus("개선중");
+    setFormWorkerOpinion("");
     setBeforeFile(null);
     setAfterFile(null);
     setRemoveExistingBefore(false);
@@ -1267,13 +1447,29 @@ if (error) {
           throw new Error(error.message);
         }
 
+        const pendingOpinion = formWorkerOpinion.trim();
+        const opinionErr = pendingOpinion
+          ? await appendWorkerOpinionToDailyNote(
+              formDate,
+              formPlant,
+              pendingOpinion
+            )
+          : null;
+
         cancelEditPatrolItem();
         setReportMonth(formDate.slice(0, 7));
         setNotice(
-          `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항 수정 내용이 저장되었습니다.`
+          opinionErr
+            ? `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항은 수정되었으나 의견청취란 저장 실패: ${opinionErr}`
+            : pendingOpinion
+            ? `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항 수정 및 근로자 의견청취란이 반영되었습니다.`
+            : `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항 수정 내용이 저장되었습니다.`
         );
         await loadAllPatrolItems();
         await loadDailyRangeItems(dailyStartDate, dailyEndDate);
+        if (pendingOpinion && !opinionErr) {
+          await loadDailyRangeNotes(dailyStartDate, dailyEndDate);
+        }
         return;
       }
 
@@ -1306,22 +1502,39 @@ finding_text: formFinding.trim(),
         throw new Error(error.message);
       }
 
-setFormCustomPartner("");
+const pendingOpinion = formWorkerOpinion.trim();
+      const opinionErr = pendingOpinion
+        ? await appendWorkerOpinionToDailyNote(
+            formDate,
+            formPlant,
+            pendingOpinion
+          )
+        : null;
+
+      setFormCustomPartner("");
       setFormLineSelect(currentLines.length === 0 ? "직접입력" : "");
       setFormCustomLine("");
       setFormFinding("");
       setFormAction("");
       setFormResult("미흡");
       setFormStatus("개선중");
+      setFormWorkerOpinion("");
       setBeforeFile(null);
       setAfterFile(null);
       setFileInputKey((k) => k + 1);
       setReportMonth(formDate.slice(0, 7));
       setNotice(
-        `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항이 등록되어 해당 날짜 공장 일지에 자동 반영되었습니다.`
+        opinionErr
+          ? `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항은 등록되었으나 의견청취란 저장 실패: ${opinionErr}`
+          : pendingOpinion
+          ? `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항 및 근로자 의견청취란이 등록되어 해당 날짜 공장 일지에 반영되었습니다.`
+          : `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항이 등록되어 해당 날짜 공장 일지에 자동 반영되었습니다.`
       );
       await loadAllPatrolItems();
       await loadDailyRangeItems(dailyStartDate, dailyEndDate);
+      if (pendingOpinion && !opinionErr) {
+        await loadDailyRangeNotes(dailyStartDate, dailyEndDate);
+      }
     } catch (err) {
       alert(err instanceof Error ? err.message : "저장 중 오류가 발생했습니다.");
     } finally {
@@ -2242,7 +2455,7 @@ for (const p of PLANTS) {
                       )}
                     </div>
                   )}
-                  <input
+<input
                     key={`after-${fileInputKey}`}
                     type="file"
                     accept="image/*"
@@ -2253,6 +2466,27 @@ for (const p of PLANTS) {
                     }}
                   />
                 </div>
+              </div>
+
+              <div className="field" style={{ marginTop: 8 }}>
+                <label>
+                  근로자 의견청취란 (선택사항 · 미입력해도 등록 가능)
+                </label>
+                <textarea
+                  style={{
+                    width: "100%",
+                    minHeight: 68,
+                    padding: "8px 10px",
+                    fontSize: 13,
+                    borderRadius: 8,
+                    border: "1px solid #cbd5e1",
+                    lineHeight: 1.5,
+                    resize: "vertical",
+                  }}
+                  placeholder="예: 작업자 건의 - SCP1 통로 조도 개선 요청 (입력 시 해당 날짜·공장 점검표에 저장, 기존 의견이 있으면 아래 줄에 이어서 추가)"
+                  value={formWorkerOpinion}
+                  onChange={(e) => setFormWorkerOpinion(e.target.value)}
+                />
               </div>
 
               <div
@@ -4551,23 +4785,156 @@ handleQuickSetItemSymbol(
                                     )}
                                   </div>
                                 </td>
-                                <td
+<td
                                   style={{
                                     border: "1px solid #0f172a",
                                     padding: "8px 9px",
                                     verticalAlign: "top",
                                   }}
                                 >
-                                  <div
-                                    style={{
-                                      minHeight: 155,
-                                      lineHeight: 1.55,
-                                      whiteSpace: "pre-wrap",
-                                      color: "#0f172a",
-                                    }}
-                                  >
-                                    {dayNote?.worker_opinion || ""}
-                                  </div>
+                                  {(() => {
+                                    const opinionCellKey = `${entry.date}__${entry.plantObj.key}`;
+                                    const isEditingOpinion =
+                                      editingOpinionKey === opinionCellKey;
+                                    const hasOpinion = Boolean(
+                                      dayNote?.worker_opinion?.trim()
+                                    );
+
+                                    if (isEditingOpinion) {
+                                      return (
+                                        <div style={{ minHeight: 155 }}>
+                                          <span
+                                            className="print-only"
+                                            style={{
+                                              lineHeight: 1.55,
+                                              whiteSpace: "pre-wrap",
+                                              color: "#0f172a",
+                                            }}
+                                          >
+                                            {dayNote?.worker_opinion || ""}
+                                          </span>
+                                          <div className="no-print">
+                                            <textarea
+                                              autoFocus
+                                              disabled={savingInlineOpinion}
+                                              style={{
+                                                width: "100%",
+                                                minHeight: 118,
+                                                padding: "7px 8px",
+                                                fontSize: 12,
+                                                borderRadius: 6,
+                                                border: "1.5px solid #0f766e",
+                                                lineHeight: 1.5,
+                                                resize: "vertical",
+                                                boxSizing: "border-box",
+                                              }}
+                                              placeholder="근로자 청취 의견·건의사항을 입력하세요 (비우고 저장하면 빈칸 유지)"
+                                              value={inlineOpinionDraft}
+                                              onChange={(e) =>
+                                                setInlineOpinionDraft(
+                                                  e.target.value
+                                                )
+                                              }
+                                            />
+                                            <div
+                                              style={{
+                                                display: "flex",
+                                                justifyContent: "flex-end",
+                                                gap: 5,
+                                                marginTop: 5,
+                                              }}
+                                            >
+                                              <button
+                                                type="button"
+                                                className="btn secondary"
+                                                disabled={savingInlineOpinion}
+                                                style={{
+                                                  padding: "3px 9px",
+                                                  fontSize: 11,
+                                                }}
+                                                onClick={() => {
+                                                  setEditingOpinionKey(null);
+                                                  setInlineOpinionDraft("");
+                                                }}
+                                              >
+                                                취소
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="btn"
+                                                disabled={savingInlineOpinion}
+                                                style={{
+                                                  padding: "3px 10px",
+                                                  fontSize: 11,
+                                                  fontWeight: 700,
+                                                  background: "#0f766e",
+                                                  borderColor: "#0f766e",
+                                                }}
+                                                onClick={() =>
+                                                  handleSaveInlineOpinion(
+                                                    entry.date,
+                                                    entry.plantObj.key
+                                                  )
+                                                }
+                                              >
+                                                {savingInlineOpinion
+                                                  ? "저장 중..."
+                                                  : "💾 저장"}
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+
+                                    return (
+                                      <div>
+                                        <div
+                                          style={{
+                                            minHeight: 155,
+                                            lineHeight: 1.55,
+                                            whiteSpace: "pre-wrap",
+                                            color: "#0f172a",
+                                          }}
+                                        >
+                                          {dayNote?.worker_opinion || ""}
+                                        </div>
+                                        <div
+                                          className="no-print"
+                                          style={{
+                                            display: "flex",
+                                            justifyContent: "flex-end",
+                                            marginTop: 6,
+                                          }}
+                                        >
+                                          <button
+                                            type="button"
+                                            className="btn secondary"
+                                            style={{
+                                              padding: "3px 9px",
+                                              fontSize: 11,
+                                              fontWeight: 700,
+                                              color: "#0f766e",
+                                              borderColor: "#99f6e4",
+                                              background: "#f0fdfa",
+                                            }}
+                                            onClick={() => {
+                                              setEditingOpinionKey(
+                                                opinionCellKey
+                                              );
+                                              setInlineOpinionDraft(
+                                                dayNote?.worker_opinion || ""
+                                              );
+                                            }}
+                                          >
+                                            {hasOpinion
+                                              ? "✏️ 의견 수정"
+                                              : "✏️ 의견 입력"}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })()}
                                 </td>
                               </tr>
                             </tbody>
