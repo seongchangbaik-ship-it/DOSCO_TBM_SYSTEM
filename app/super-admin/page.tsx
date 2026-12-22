@@ -1021,86 +1021,7 @@ async function handleQuickSetItemSymbol(
     }
   }
 
-  async function preserveItemSymbolOnComplete(
-    targetDate: string,
-    targetPlant: PlantKey,
-    checkItem: string,
-    prevStatus: StatusKey
-  ) {
-    if (prevStatus === "개선완료") return;
-
-    // 같은 날·같은 항목에 아직 미개선(X) 건이 남아 있으면 △로 덮어쓰지 않음
-    if (prevStatus === "개선중") {
-      const { data: otherUnimproved } = await supabase
-        .from("patrol_inspection_items")
-        .select("id")
-        .eq("inspection_date", targetDate)
-        .eq("plant", targetPlant)
-        .eq("check_item", checkItem)
-        .eq("status", "미개선")
-        .limit(1);
-      if (otherUnimproved && otherUnimproved.length > 0) return;
-    }
-
-    const fallbackSymbol: "X" | "△" = prevStatus === "미개선" ? "X" : "△";
-
-    try {
-      const { data } = await supabase
-        .from("patrol_daily_notes")
-        .select("*")
-        .eq("inspection_date", targetDate)
-        .eq("plant", targetPlant)
-        .maybeSingle();
-      const existing = (data as DailyNoteRow | null) || null;
-      const currentMemos: Record<string, ItemMemoEntry> = existing?.item_memos
-        ? { ...existing.item_memos }
-        : {};
-
-      // 이미 점검표에서 직접 지정(○/△/X)한 값이 있으면 그대로 유지
-      if (currentMemos[checkItem]?.symbol) return;
-
-      currentMemos[checkItem] = {
-        ...(currentMemos[checkItem] || {}),
-        symbol: fallbackSymbol,
-      };
-
-      const { data: savedRow, error } = await supabase
-        .from("patrol_daily_notes")
-        .upsert(
-          {
-            inspection_date: targetDate,
-            plant: targetPlant,
-            inspector_override: existing?.inspector_override || "",
-            extra_notes: existing?.extra_notes || "",
-            worker_opinion: existing?.worker_opinion || "",
-            item_memos: currentMemos,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "inspection_date,plant" }
-        )
-        .select()
-        .single();
-
-      if (error || !savedRow) return;
-      const typedSaved = savedRow as DailyNoteRow;
-      setDailyRangeNotes((prev) => {
-        const exists = prev.some(
-          (n) => n.inspection_date === targetDate && n.plant === targetPlant
-        );
-        return exists
-          ? prev.map((n) =>
-              n.inspection_date === targetDate && n.plant === targetPlant
-                ? typedSaved
-                : n
-            )
-          : [...prev, typedSaved];
-      });
-    } catch {
-      // 저장 실패 시에도 화면 렌더링 로직에서 개선완료가 자동으로 ○가 되지 않도록 차단됨
-    }
-  }
-
-  useEffect(() => {
+useEffect(() => {
     if (isOwnerAdmin && activeTab === "daily") {
       loadDailyRangeItems(dailyStartDate, dailyEndDate);
       loadDailyRangeNotes(dailyStartDate, dailyEndDate);
@@ -1303,22 +1224,6 @@ if (error) {
           throw new Error(error.message);
         }
 
-        const nextStatus: StatusKey = afterFile ? "개선완료" : formStatus;
-        if (
-          nextStatus === "개선완료" &&
-          editingItem.status !== "개선완료" &&
-          editingItem.inspection_date === formDate &&
-          editingItem.plant === formPlant &&
-          editingItem.check_item === formCheckItem
-        ) {
-          await preserveItemSymbolOnComplete(
-            formDate,
-            formPlant,
-            formCheckItem,
-            editingItem.status
-          );
-        }
-
         cancelEditPatrolItem();
         setReportMonth(formDate.slice(0, 7));
         setNotice(
@@ -1358,15 +1263,16 @@ finding_text: formFinding.trim(),
         throw new Error(error.message);
       }
 
-      setFormCustomPartner("");
+setFormCustomPartner("");
       setFormLineSelect(currentLines.length === 0 ? "직접입력" : "");
       setFormCustomLine("");
       setFormFinding("");
       setFormAction("");
+      setFormResult("미흡");
       setFormStatus("개선중");
       setBeforeFile(null);
       setAfterFile(null);
-setFileInputKey((k) => k + 1);
+      setFileInputKey((k) => k + 1);
       setReportMonth(formDate.slice(0, 7));
       setNotice(
         `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항이 등록되어 해당 날짜 공장 일지에 자동 반영되었습니다.`
@@ -1417,15 +1323,7 @@ async function handleResultChange(
       return;
     }
 
-    setItems((prev) =>
-      prev.map((it) => (it.id === row.id ? { ...it, status: nextStatus } : it))
-    );
-    setDailyRangeItems((prev) =>
-      prev.map((it) => (it.id === row.id ? { ...it, status: nextStatus } : it))
-    );
-  }
-
-    setItems((prev) =>
+setItems((prev) =>
       prev.map((it) => (it.id === row.id ? { ...it, status: nextStatus } : it))
     );
     setDailyRangeItems((prev) =>
@@ -1457,17 +1355,8 @@ async function handleResultChange(
 
 if (error) throw new Error(error.message);
 
-      if (row.status !== "개선완료") {
-        await preserveItemSymbolOnComplete(
-          row.inspection_date,
-          row.plant,
-          row.check_item,
-          row.status
-        );
-      }
-
       setNotice(
-        `[${row.partner} · ${row.check_item}] 개선 후 사진 등록 및 '개선완료' 처리되었습니다. (당일 점검표의 기존 ○·△·X 기호는 그대로 유지됩니다)`
+        `[${row.partner} · ${row.check_item}] 개선 후 사진 등록 및 '개선완료' 처리되었습니다. (기존 점검결과는 그대로 유지됩니다)`
       );
       await loadAllPatrolItems();
       await loadDailyRangeItems(dailyStartDate, dailyEndDate);
@@ -2115,7 +2004,7 @@ for (const p of PLANTS) {
               </div>
 
               <div className="field" style={{ marginTop: 8 }}>
-                <label>점검항목 (19개 표준 항목)</label>
+<label>점검항목 (21개 표준 항목)</label>
                 <select
                   className="input"
                   value={formCheckItem}
@@ -2622,8 +2511,15 @@ const rowResult = resolveItemResult(row);
                             </span>
                           </div>
 
-                          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-<select
+<div
+                            style={{
+                              display: "flex",
+                              gap: 6,
+                              alignItems: "center",
+                              flexWrap: "wrap",
+                            }}
+                          >
+                            <select
                               className="input"
                               aria-label="점검결과"
                               style={{
@@ -3158,9 +3054,9 @@ const itemsByDatePlant = new Map<string, PatrolItemRow[]>();
                     <option value="extra">수시·추가(화·목·주말)만</option>
                   </select>
 
-                  <select
+<select
                     className="input"
-                    style={{ width: 145, padding: "5px 8px", fontSize: 12.5 }}
+                    style={{ width: 195, padding: "5px 8px", fontSize: 12.5 }}
                     value={dailySortOrder}
                     onChange={(e) =>
                       setDailySortOrder(e.target.value as "asc" | "desc")
@@ -4264,14 +4160,11 @@ const noteText = noteParts.join(", ");
                                               | "○"
                                               | "△"
                                               | "X";
-                                            handleQuickSetItemSymbol(
+handleQuickSetItemSymbol(
                                               entry.date,
                                               entry.plantObj.key,
                                               cItem,
-                                              matched.length === 0 &&
-                                                val === "○"
-                                                ? ""
-                                                : val
+                                              val === autoSymbol ? "" : val
                                             );
                                           }}
                                           style={{
@@ -5115,10 +5008,7 @@ const plantMonthItems = monthlyItems.filter(
                                 {idx + 1}. [{it.partner}
                                 {it.line_name ? `/${it.line_name}` : ""}]
                               </b>{" "}
-                              {it.finding_text} (
-                                                {RESULT_SYMBOL_MAP[resolveItemResult(it)]}·
-                                                {resolveItemResult(it)} / {it.status}
-                                                )
+                              {it.finding_text} ({it.status})
                             </div>
                             <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                               <button
@@ -5243,7 +5133,7 @@ const plantMonthItems = monthlyItems.filter(
                     점검항목별 결과(○·△·X) · 비고 칸 수동 보정 (필요할 때만 펼치기)
                   </summary>
                   <div style={{ fontSize: 11.5, color: "#64748b", margin: "6px 0" }}>
-                    ‘자동’으로 두면 현장 지적사항 상태에 따라 자동으로 ○ / △ / X가 찍힙니다. 특정 줄만 비고 메모를 붙이거나 기호를 바꿀 때만 수정하세요.
+‘자동’으로 두면 현장 지적사항의 점검결과(불량·미흡·양호)에 따라 ○ / △ / X가 찍힙니다. 특정 줄만 비고 메모를 붙이거나 기호를 바꿀 때만 수정하세요.
                   </div>
                   <div
                     style={{
