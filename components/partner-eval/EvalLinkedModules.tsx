@@ -11,13 +11,10 @@ import {
   createEvalRowId,
 } from "@/lib/partnerEvalConfig";
 
-export const EVAL_SHARED_FILE_CODES: string[] = ["8.1", "9.1", "10.1", "17.1"];
+export const EVAL_SHARED_FILE_CODES: string[] = ["8.1"];
 
 export const EVAL_SHARED_FILE_LABELS: Record<string, string> = {
-  "8.1": "위험성평가 유해요인 조사표",
-  "9.1": "위험성평가 개선계획수립",
-  "10.1": "위험성평가 개선이행여부",
-  "17.1": "수시 위험성평가 자료",
+  "8.1": "위험성평가 결과 및 실시 자료",
 };
 
 export interface PatrolSummaryItem {
@@ -303,8 +300,8 @@ export function ActivityLogForm61({
         }}
       >
         <div>
-          <div style={{ fontWeight: 800, fontSize: 14.5, color: "#0f172a" }}>
-            6.1 자체 무재해 활동 결과서 (사진 1~2장 압축 첨부)
+<div style={{ fontWeight: 800, fontSize: 14.5, color: "#0f172a" }}>
+            나-2. 안전캠페인, 결의대회 등 실시 결과서 (사진 1~2장 압축 첨부)
           </div>
           <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
             활동별 사진은 자동 900px 이하로 압축 저장되며, A4 인쇄 시 활동 1건당
@@ -960,6 +957,7 @@ interface SharedFilesPanelProps {
   code: string;
   files: EvalSharedFileEntry[];
   disabled: boolean;
+  autoLinked?: boolean;
   onMarkComplete: () => void;
 }
 
@@ -967,6 +965,7 @@ export function SharedFilesPanel({
   code,
   files,
   disabled,
+  autoLinked = false,
   onMarkComplete,
 }: SharedFilesPanelProps) {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
@@ -997,27 +996,45 @@ export function SharedFilesPanel({
       >
         <div>
           <div style={{ fontWeight: 800, fontSize: 14, color: "#0f172a" }}>
-            {code} {label} — 관리자 업로드 자료
+            {label} — 관리자 연동 자료
           </div>
           <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-            아래 파일을 내려받아 인쇄·확인한 뒤 보유 체크를 진행해 주세요.
+            {autoLinked && files.length > 0
+              ? "관리자가 등록한 자료가 자동 연동되어 [보유]로 전환되었습니다. 필요 시 내려받아 인쇄하세요."
+              : "아래 파일을 내려받아 인쇄·확인한 뒤 보유 체크를 진행해 주세요."}
           </div>
         </div>
-        <button
-          type="button"
-          className="btn"
-          disabled={disabled}
-          onClick={onMarkComplete}
-          style={{
-            padding: "5px 11px",
-            fontSize: 12,
-            fontWeight: 800,
-            background: "#15803d",
-            borderColor: "#15803d",
-          }}
-        >
-          ✓ 확인 완료(보유) 처리
-        </button>
+        {autoLinked && files.length > 0 ? (
+          <span
+            className="pill"
+            style={{
+              background: "#dcfce7",
+              color: "#15803d",
+              border: "1px solid #86efac",
+              fontWeight: 800,
+              fontSize: 12,
+              padding: "5px 10px",
+            }}
+          >
+            ✓ 자료 연동 자동 보유
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            disabled={disabled}
+            onClick={onMarkComplete}
+            style={{
+              padding: "5px 11px",
+              fontSize: 12,
+              fontWeight: 800,
+              background: "#15803d",
+              borderColor: "#15803d",
+            }}
+          >
+            ✓ 확인 완료(보유) 처리
+          </button>
+        )}
       </div>
 
       {files.length === 0 ? (

@@ -16,9 +16,12 @@ EvalHalf,
   EvalPlantKey,
   EvalSharedFileEntry,
   EvalSubmissionMode,
+EvalCheckEntry,
   calculateEvalProgress,
   createInitialCheckStatuses,
   createInitialDocPayloads,
+  getMergedRiskFileEntries,
+  getMergedRiskFiles,
   makeSharedFileKey,
 } from "@/lib/partnerEvalConfig";
 import {
@@ -746,15 +749,136 @@ export default function PartnerEvalAdminTab() {
   }
 
 function getSharedFilesCount(slot: EvalTargetSlot): number {
-    if (!selectedCampaign?.shared_files) return 0;
-    const companyMap =
-      selectedCampaign.shared_files[makeSharedFileKey(slot.partner, slot.plant)] ||
-      {};
-    let total = 0;
-    for (const code of EVAL_SHARED_FILE_CODES) {
-      total += (companyMap[code] || []).length;
+    return getMergedRiskFiles(
+      selectedCampaign?.shared_files,
+      makeSharedFileKey(slot.partner, slot.plant)
+    ).length;
+  }
+
+  function getEffectiveCheckStatuses(
+    slot: EvalTargetSlot,
+    rawChecks: Record<string, EvalCheckEntry> | undefined | null
+  ): Record<string, EvalCheckEntry> {
+    const base = createInitialCheckStatuses();
+    if (rawChecks) {
+      for (const item of EVAL_ITEMS) {
+        if (rawChecks[item.code] && rawChecks[item.code].status) {
+          base[item.code] = rawChecks[item.code];
+        }
+      }
     }
-    return total;
+    const riskCount = getSharedFilesCount(slot);
+    if (riskCount > 0) {
+      const prevMemo = base["8.1"]?.memo || "";
+      base["8.1"] = {
+        status: "보유",
+        memo:
+          !prevMemo || prevMemo.indexOf("관리자 위평 자료") === 0
+            ? `관리자 위평 자료 자동 연동 (${riskCount}건)`
+            : prevMemo,
+        updated_at: base["8.1"]?.updated_at,
+      };
+    }
+    return base;
+  }
+
+  async function syncRiskCheckStatusInDocs(
+    campaignId: string,
+    campaignYear: number,
+    slot: EvalTargetSlot,
+    fileCount: number
+  ) {
+    const { data: existing, error: fetchErr } = await supabase
+      .from("eval_company_docs")
+      .select("*")
+      .eq("campaign_id", campaignId)
+      .eq("partner", slot.partner)
+      .eq("plant", slot.plant)
+      .maybeSingle();
+
+    if (fetchErr) {
+      showError(`자동 보유 상태 동기화 실패: ${fetchErr.message}`);
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+
+    if (existing) {
+      const typedExisting = existing as EvalCompanyDocRow;
+      const nextChecks: Record<string, EvalCheckEntry> = {
+        ...createInitialCheckStatuses(),
+        ...(typedExisting.check_statuses || {}),
+      };
+      const prevMemo = nextChecks["8.1"]?.memo || "";
+      const isAutoMemo =
+        !prevMemo || prevMemo.indexOf("관리자 위평 자료") === 0;
+
+      if (fileCount > 0) {
+        nextChecks["8.1"] = {
+          status: "보유",
+          memo: isAutoMemo
+            ? `관리자 위평 자료 자동 연동 (${fileCount}건)`
+            : prevMemo,
+          updated_at: nowIso,
+        };
+      } else if (isAutoMemo) {
+        nextChecks["8.1"] = {
+          status: "미작성",
+          memo: "",
+          updated_at: nowIso,
+        };
+      }
+
+      const nextPct = calculateEvalProgress(nextChecks).pct;
+      const { data: updated, error: updErr } = await supabase
+        .from("eval_company_docs")
+        .update({ check_statuses: nextChecks, progress_pct: nextPct })
+        .eq("id", typedExisting.id)
+        .select("*")
+        .single();
+
+      if (!updErr && updated) {
+        const savedDoc = updated as EvalCompanyDocRow;
+        setDocs((prev) =>
+          prev.map((d) => (d.id === savedDoc.id ? savedDoc : d))
+        );
+      }
+      return;
+    }
+
+    if (fileCount > 0) {
+      const pin = pins.find(
+        (p) => p.partner === slot.partner && p.plant === slot.plant
+      );
+      const initialChecks = createInitialCheckStatuses();
+      initialChecks["8.1"] = {
+        status: "보유",
+        memo: `관리자 위평 자료 자동 연동 (${fileCount}건)`,
+        updated_at: nowIso,
+      };
+      const nextPct = calculateEvalProgress(initialChecks).pct;
+      const { data: inserted, error: insErr } = await supabase
+        .from("eval_company_docs")
+        .insert({
+          campaign_id: campaignId,
+          partner: slot.partner,
+          plant: slot.plant,
+          check_statuses: initialChecks,
+          doc_payloads: createInitialDocPayloads(
+            slot.partner,
+            campaignYear,
+            pin?.ceo_name || ""
+          ),
+          progress_pct: nextPct,
+        })
+        .select("*")
+        .single();
+
+      if (!insErr && inserted) {
+        const savedDoc = inserted as EvalCompanyDocRow;
+        setDocs((prev) => [...prev, savedDoc]);
+      }
+    }
   }
 
   async function handleUploadSharedFile(
@@ -842,7 +966,18 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
           c.id === selectedCampaign.id ? { ...c, shared_files: nextAll } : c
         )
       );
-      showSuccess(`[${slot.partner} · ${code}] '${file.name}' 파일이 업로드되었습니다.`);
+
+      const mergedCount = getMergedRiskFiles(nextAll, slotKey).length;
+      await syncRiskCheckStatusInDocs(
+        selectedCampaign.id,
+        selectedCampaign.eval_year,
+        slot,
+        mergedCount
+      );
+
+      showSuccess(
+        `[${slot.partner}] '${file.name}' 업로드 완료 — 위험성평가 항목이 자동으로 [보유] 처리되었습니다.`
+      );
     } catch (err) {
       if (uploadedPath) {
         await supabase.storage.from(EVAL_FILES_BUCKET).remove([uploadedPath]);
@@ -859,11 +994,11 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
 
   async function handleDeleteSharedFile(
     slot: EvalTargetSlot,
-    code: string,
+    sourceCode: string,
     targetFile: EvalSharedFileEntry
   ) {
     if (!selectedCampaign) return;
-    if (!window.confirm(`[${code}] '${targetFile.name}' 파일을 삭제하시겠습니까?`)) {
+    if (!window.confirm(`'${targetFile.name}' 파일을 삭제하시겠습니까?`)) {
       return;
     }
 
@@ -884,7 +1019,7 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
         >);
       const slotKey = makeSharedFileKey(slot.partner, slot.plant);
       const prevCompany = prevAll[slotKey] || {};
-      const nextList = (prevCompany[code] || []).filter(
+      const nextList = (prevCompany[sourceCode] || []).filter(
         (f) => f.id !== targetFile.id
       );
 
@@ -892,7 +1027,7 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
         ...prevAll,
         [slotKey]: {
           ...prevCompany,
-          [code]: nextList,
+          [sourceCode]: nextList,
         },
       };
 
@@ -912,7 +1047,20 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
           c.id === selectedCampaign.id ? { ...c, shared_files: nextAll } : c
         )
       );
-      showSuccess(`[${slot.partner} · ${code}] 파일이 삭제되었습니다.`);
+
+      const mergedCount = getMergedRiskFiles(nextAll, slotKey).length;
+      await syncRiskCheckStatusInDocs(
+        selectedCampaign.id,
+        selectedCampaign.eval_year,
+        slot,
+        mergedCount
+      );
+
+      showSuccess(
+        mergedCount === 0
+          ? `[${slot.partner}] 파일이 모두 삭제되어 위험성평가 자동 보유 상태가 해제되었습니다.`
+          : `[${slot.partner}] 파일이 삭제되었습니다.`
+      );
     } catch (err) {
       showError(
         err instanceof Error
@@ -954,13 +1102,14 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
     return Boolean(doc && doc.is_admin_checked);
   }).length;
 
-  const avgProgress =
+const avgProgress =
     activeSlots.length > 0
       ? Math.round(
           activeSlots.reduce((sum, slot) => {
             const doc = docByKey[makeSlotKey(slot.partner, slot.plant)];
-            if (!doc) return sum;
-            const summary = calculateEvalProgress(doc.check_statuses || {});
+            const summary = calculateEvalProgress(
+              getEffectiveCheckStatuses(slot, doc?.check_statuses)
+            );
             return sum + summary.pct;
           }, 0) / activeSlots.length
         )
@@ -1028,7 +1177,7 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
               📁 협력업체 반기 안전보건 평가 관리
             </h2>
 <p className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
-              반기 평가 회차를 생성하고 업체별 전용 링크·PIN, 위험성평가 파일 업로드(8.1~10.1·17.1), 제출 진행률, 마감 잠금 및 관리자 확인을 관리합니다.
+              반기 평가 회차를 생성하고 업체별 전용 링크·PIN, 위험성평가 파일 업로드(업로드 시 자동 보유 전환), 제출 진행률, 마감 잠금 및 관리자 확인을 관리합니다.
             </p>
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1488,7 +1637,7 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
                           width: 195,
                         }}
                       >
-                        서류 진행률 (25종)
+서류 진행률 ({EVAL_ITEMS.length}종)
                       </th>
                       <th
                         style={{
@@ -1516,8 +1665,8 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
                       const key = makeSlotKey(slot.partner, slot.plant);
                       const pin = pinByKey[key] || null;
                       const doc = docByKey[key] || null;
-                      const progress = calculateEvalProgress(
-                        doc?.check_statuses || {}
+const progress = calculateEvalProgress(
+                        getEffectiveCheckStatuses(slot, doc?.check_statuses)
                       );
                       const isInactive = pin ? !pin.is_active : false;
                       const noteDraft =
@@ -1843,7 +1992,7 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
                                 style={{ padding: "2px 7px", fontSize: 11 }}
                                 onClick={() => setPreviewSlot(slot)}
                               >
-                                25항목 보기
+{EVAL_ITEMS.length}항목 보기
                               </button>
                               <button
                                 type="button"
@@ -2239,14 +2388,14 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
             >
               <div>
                 <h3 style={{ margin: 0, fontSize: 16 }}>
-                  📋 {previewSlot.partner}
+📋 {previewSlot.partner}
                   {previewSlot.plant === "전체"
                     ? ""
                     : ` (${EVAL_PLANT_LABELS[previewSlot.plant].replace(
                         "동아스틸(주) ",
                         ""
                       )})`}{" "}
-                  — [별첨 1.] 25개 서류 현황
+                  — 제출 서류 현황 ({EVAL_ITEMS.length}종)
                 </h3>
                 <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
                   {previewDoc
@@ -2329,8 +2478,12 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
                       </tr>
                     </thead>
                     <tbody>
-                      {secItems.map((item) => {
-                        const entry = previewDoc?.check_statuses?.[item.code];
+{secItems.map((item) => {
+                        const effectiveChecks = getEffectiveCheckStatuses(
+                          previewSlot,
+                          previewDoc?.check_statuses
+                        );
+                        const entry = effectiveChecks[item.code];
                         const status: EvalCheckStatus =
                           entry?.status || item.defaultStatus;
                         const badge = statusBadgeColors(status);
@@ -2344,7 +2497,7 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
                                 fontWeight: 700,
                               }}
                             >
-                              {item.code}
+                              {item.displayNo || item.code}
                             </td>
                             <td
                               style={{
@@ -2395,16 +2548,18 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
         </div>
       )}
 
-      {/* 위험성평가 파일 업로드 모달 (8.1 / 9.1 / 10.1 / 17.1) */}
+{/* 위험성평가 결과·실시 자료 통합 업로드 모달 (업로드 시 자동 보유 처리) */}
       {fileModalSlot && selectedCampaign && (() => {
         const modalSlotKey = makeSharedFileKey(
           fileModalSlot.partner,
           fileModalSlot.plant
         );
-        const modalCompanyFiles =
-          (selectedCampaign.shared_files &&
-            selectedCampaign.shared_files[modalSlotKey]) ||
-          {};
+        const mergedEntries = getMergedRiskFileEntries(
+          selectedCampaign.shared_files,
+          modalSlotKey
+        );
+        const uploadCode = EVAL_SHARED_FILE_CODES[0];
+        const isUploading = uploadingFileCode === uploadCode;
 
         return (
           <div
@@ -2424,7 +2579,7 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
               onClick={(e) => e.stopPropagation()}
               className="card"
               style={{
-                maxWidth: 680,
+                maxWidth: 640,
                 width: "100%",
                 maxHeight: "88vh",
                 overflowY: "auto",
@@ -2450,11 +2605,12 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
                           "동아스틸(주) ",
                           ""
                         )})`}{" "}
-                    — 위험성평가 공유 파일 관리
+                    — 위험성평가 자료 관리
                   </h3>
                   <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                    {selectedCampaign.title} · 업로드한 파일은 해당 업체 대표자
-                    화면에만 노출됩니다. (PDF, 엑셀, 한글, 이미지 / 최대 20MB)
+                    위평 결과·실시 자료를 올리면 해당 업체의{" "}
+                    <b>[나-4. 위험성평가]</b> 항목이 자동으로 <b>보유</b>로 전환됩니다.
+                    (최대 20MB)
                   </div>
                 </div>
                 <button
@@ -2467,127 +2623,118 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
                 </button>
               </div>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                {EVAL_SHARED_FILE_CODES.map((code) => {
-                  const list = modalCompanyFiles[code] || [];
-                  const isUploading = uploadingFileCode === code;
-                  return (
-                    <div
-                      key={`adm_file_${code}`}
-                      style={{
-                        border: "1px solid #cbd5e1",
-                        borderRadius: 10,
-                        padding: 12,
-                        background: "#f8fafc",
-                      }}
-                    >
+              <div
+                style={{
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 10,
+                  padding: 14,
+                  background: "#f8fafc",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    marginBottom: mergedEntries.length > 0 ? 10 : 0,
+                  }}
+                >
+                  <b style={{ fontSize: 13.5, color: "#0f172a" }}>
+                    {EVAL_SHARED_FILE_LABELS[uploadCode]} ({mergedEntries.length}건)
+                  </b>
+                  <label
+                    className="btn"
+                    style={{
+                      padding: "6px 12px",
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      background: "#b45309",
+                      borderColor: "#b45309",
+                      cursor: isUploading ? "wait" : "pointer",
+                      margin: 0,
+                    }}
+                  >
+                    {isUploading ? "업로드 중..." : "+ 파일 업로드"}
+                    <input
+                      type="file"
+                      disabled={isUploading}
+                      style={{ display: "none" }}
+                      onChange={(e) =>
+                        handleUploadSharedFile(fileModalSlot, uploadCode, e)
+                      }
+                    />
+                  </label>
+                </div>
+
+                {mergedEntries.length === 0 ? (
+                  <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+                    아직 등록된 위평 자료가 없습니다.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    {mergedEntries.map(({ file: f, sourceCode }) => (
                       <div
+                        key={`${sourceCode}_${f.id}`}
                         style={{
                           display: "flex",
                           justifyContent: "space-between",
                           alignItems: "center",
-                          flexWrap: "wrap",
                           gap: 8,
-                          marginBottom: list.length > 0 ? 8 : 0,
+                          background: "#ffffff",
+                          border: "1px solid #e2e8f0",
+                          borderRadius: 7,
+                          padding: "7px 10px",
+                          fontSize: 12,
+                          flexWrap: "wrap",
                         }}
                       >
-                        <b style={{ fontSize: 13.5, color: "#0f172a" }}>
-                          {code} {EVAL_SHARED_FILE_LABELS[code]} ({list.length}건)
-                        </b>
-                        <label
-                          className="btn"
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <a
+                            href={f.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              fontWeight: 700,
+                              color: "#1d4ed8",
+                              wordBreak: "break-all",
+                            }}
+                          >
+                            {f.name}
+                          </a>
+                          <span
+                            className="muted"
+                            style={{ marginLeft: 6, fontSize: 11 }}
+                          >
+                            {f.size ? formatFileSizeShort(f.size) : ""}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          disabled={deletingFileId === f.id}
+                          onClick={() =>
+                            handleDeleteSharedFile(fileModalSlot, sourceCode, f)
+                          }
                           style={{
-                            padding: "5px 11px",
-                            fontSize: 12,
-                            fontWeight: 700,
-                            background: "#b45309",
-                            borderColor: "#b45309",
-                            cursor: isUploading ? "wait" : "pointer",
-                            margin: 0,
+                            padding: "3px 8px",
+                            fontSize: 11,
+                            color: "#dc2626",
                           }}
                         >
-                          {isUploading ? "업로드 중..." : "+ 파일 업로드"}
-                          <input
-                            type="file"
-                            disabled={isUploading}
-                            style={{ display: "none" }}
-                            onChange={(e) =>
-                              handleUploadSharedFile(fileModalSlot, code, e)
-                            }
-                          />
-                        </label>
+                          {deletingFileId === f.id ? "삭제..." : "삭제"}
+                        </button>
                       </div>
-
-                      {list.length === 0 ? (
-                        <div className="muted" style={{ fontSize: 12 }}>
-                          등록된 파일 없음
-                        </div>
-                      ) : (
-                        <div
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 6,
-                          }}
-                        >
-                          {list.map((f) => (
-                            <div
-                              key={f.id}
-                              style={{
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center",
-                                gap: 8,
-                                background: "#ffffff",
-                                border: "1px solid #e2e8f0",
-                                borderRadius: 7,
-                                padding: "6px 10px",
-                                fontSize: 12,
-                                flexWrap: "wrap",
-                              }}
-                            >
-                              <div style={{ minWidth: 0, flex: 1 }}>
-                                <a
-                                  href={f.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  style={{
-                                    fontWeight: 700,
-                                    color: "#1d4ed8",
-                                    wordBreak: "break-all",
-                                  }}
-                                >
-                                  {f.name}
-                                </a>
-                                <span
-                                  className="muted"
-                                  style={{ marginLeft: 6, fontSize: 11 }}
-                                >
-                                  {f.size ? formatFileSizeShort(f.size) : ""}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                className="btn secondary"
-                                disabled={deletingFileId === f.id}
-                                onClick={() =>
-                                  handleDeleteSharedFile(fileModalSlot, code, f)
-                                }
-                                style={{
-                                  padding: "3px 8px",
-                                  fontSize: 11,
-                                  color: "#dc2626",
-                                }}
-                              >
-                                {deletingFileId === f.id ? "삭제..." : "삭제"}
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

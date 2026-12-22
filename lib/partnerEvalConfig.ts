@@ -54,6 +54,7 @@ export const EVAL_SECTIONS: EvalSectionDef[] = [
 
 export interface EvalItemDef {
   code: string;
+  displayNo: string;
   groupCode: string;
   section: EvalSectionKey;
   title: string;
@@ -65,47 +66,54 @@ export interface EvalItemDef {
   linkTarget?: EvalLinkTarget;
 }
 
+export const EVAL_RISK_SOURCE_CODES: string[] = ["8.1", "9.1", "10.1"];
+
 export const EVAL_ITEMS: EvalItemDef[] = [
-  // 가. 안전보건 관리체계 (15점)
+  // 가. 안전보건관리체계 (15점)
   {
     code: "1.1",
-    groupCode: "1",
+    displayNo: "가-1",
+    groupCode: "가",
     section: "가",
     title: "안전보건경영방침",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "방침·목표·일자·대표 서명 입력 (예시 문구 불러오기 지원)",
+    hint: "방침·목표·일자·대표 서명 직접 작성·출력 (예시 문구 불러오기 지원)",
   },
   {
     code: "1.2",
-    groupCode: "1",
+    displayNo: "가-2",
+    groupCode: "가",
     section: "가",
-    title: "안전보건 교육 계획 수립 및 시행",
+    title: "안전보건 교육 계획",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "연간·반기 안전보건 교육 계획표 작성",
+    hint: "연간·반기 안전보건 교육 계획표 직접 작성·출력",
   },
   {
     code: "2.1",
-    groupCode: "2",
+    displayNo: "가-3",
+    groupCode: "가",
     section: "가",
-    title: "안전보건관리 선임 현황 (관리감독자 등)",
+    title: "안전보건관리 선임",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "직책·성명·소속·선임일·교육이수일 표 작성",
+    hint: "직책·성명·소속·선임일·교육이수일 표 직접 작성·출력",
   },
   {
     code: "2.2",
-    groupCode: "2",
+    displayNo: "가-4",
+    groupCode: "가",
     section: "가",
     title: "안전보건관리 조직도",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "계층별 성명·직책 입력 시 박스형 조직도 자동 생성",
+    hint: "계층별 성명·직책 입력 시 박스형 조직도 자동 생성·출력",
   },
   {
     code: "3.1",
-    groupCode: "3",
+    displayNo: "가-5",
+    groupCode: "가",
     section: "가",
     title: "안전관리 위탁업체 기술지원보고서",
     kind: "check",
@@ -114,132 +122,90 @@ export const EVAL_ITEMS: EvalItemDef[] = [
     supportsNotApplicable: true,
   },
 
-  // 나. 실행 수준 (40점)
+  // 나. 실행수준 (40점)
   {
     code: "4.1",
-    groupCode: "4",
+    displayNo: "나-1",
+    groupCode: "나",
     section: "나",
-    title: "안전보건교육 실시 결과",
-    kind: "link_check",
+    title: "안전보건교육 (정기/특별/채용/관리감독자/MSDS)",
+    kind: "write",
     defaultStatus: "미작성",
-    hint: "기존 안전보건교육 페이지에서 출력·확인 후 보유 체크",
+    hint: "법정 교육 실시 현황 직접 작성·출력 (기존 교육 페이지 참고 이동 가능)",
     separateAttachAllowed: true,
-    linkTarget: "education",
-  },
-  {
-    code: "5.1",
-    groupCode: "5",
-    section: "나",
-    title: "특별/채용/변경전/관리감독자/MSDS 법정교육 실시 결과",
-    kind: "link_check",
-    defaultStatus: "미작성",
-    hint: "기존 안전보건교육 페이지에서 확인 후 보유 체크",
-    separateAttachAllowed: true,
-    linkTarget: "education",
   },
   {
     code: "6.1",
-    groupCode: "6",
+    displayNo: "나-2",
+    groupCode: "나",
     section: "나",
-    title: "캠페인, 결의대회, 안전환경점검 등",
+    title: "안전캠페인, 결의대회 등 실시",
     kind: "photo_log_check",
     defaultStatus: "미작성",
-    hint: "자체 무재해 활동 결과서(사진 1~2장 첨부) 작성 또는 보유 체크",
+    hint: "자체 활동 결과서 직접 작성·출력 (사진 1~2장 압축 첨부 지원)",
     supportsNotApplicable: true,
   },
   {
-    code: "7.1",
-    groupCode: "7",
-    section: "나",
-    title: "사업주협의체 개선결과",
-    kind: "check",
-    defaultStatus: "미작성",
-    hint: "단체 대화방 공유본 철하기 완료 여부 체크",
-  },
-  {
     code: "7.2",
-    groupCode: "7",
+    displayNo: "나-3",
+    groupCode: "나",
     section: "나",
-    title: "안전 순회점검 및 개선 결과",
-    kind: "patrol_check",
+    title: "현장 안전점검",
+    kind: "write",
     defaultStatus: "미작성",
-    hint: "순회점검 지적·조치 요약표 자동 연동 조회·출력 및 보유 체크",
+    hint: "현장 점검 기록 직접 작성·출력 (순회점검 내역 불러오기 연동 지원)",
     separateAttachAllowed: true,
   },
   {
     code: "8.1",
-    groupCode: "8",
+    displayNo: "나-4",
+    groupCode: "나",
     section: "나",
-    title: "위험성평가 유해요인 조사표",
+    title: "위험성평가",
     kind: "file_check",
     defaultStatus: "미작성",
-    hint: "관리자 업로드 파일 다운로드·인쇄 후 보유 체크",
-    separateAttachAllowed: true,
-  },
-  {
-    code: "9.1",
-    groupCode: "9",
-    section: "나",
-    title: "위험성평가 개선계획수립",
-    kind: "file_check",
-    defaultStatus: "미작성",
-    hint: "관리자 업로드 파일 다운로드·인쇄 후 보유 체크",
-    separateAttachAllowed: true,
-  },
-  {
-    code: "10.1",
-    groupCode: "10",
-    section: "나",
-    title: "위험성평가 개선이행여부",
-    kind: "file_check",
-    defaultStatus: "미작성",
-    hint: "관리자 업로드 파일 다운로드·인쇄 후 보유 체크",
+    hint: "관리자가 위평 결과·실시 자료를 업로드하면 자동 연동되어 보유로 전환됩니다.",
     separateAttachAllowed: true,
   },
 
   // 다. 운영관리 (25점)
   {
     code: "11.1",
-    groupCode: "11",
+    displayNo: "다-1",
+    groupCode: "다",
     section: "다",
     title: "비상연락망",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "사내 비상연락망 및 유관기관 번호 작성",
+    hint: "사내 비상연락망 및 유관기관 번호 직접 작성·출력",
     separateAttachAllowed: true,
   },
   {
     code: "11.2",
-    groupCode: "11",
+    displayNo: "다-2",
+    groupCode: "다",
     section: "다",
-    title: "비상시 교육/훈련 실시 여부",
-    kind: "check",
-    defaultStatus: "미작성",
-    hint: "비상훈련 실시 기록 보유 여부 체크",
-  },
-  {
-    code: "12.1",
-    groupCode: "12",
-    section: "다",
-    title: "유해위험기계기구 보유 현황",
+    title: "비상 시 교육",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "보유 현황 표 작성 (보유 없음·해당없음 지원)",
-    supportsNotApplicable: true,
+    hint: "비상 대피·소화·응급처치 등 교육/훈련 실시 결과 직접 작성·출력",
+    separateAttachAllowed: true,
   },
   {
     code: "12.2",
-    groupCode: "12",
+    displayNo: "다-3",
+    groupCode: "다",
     section: "다",
-    title: "사용 물질별 물질안전보건자료 보유 여부",
+    title: "물질안전보건자료",
     kind: "link_check",
     defaultStatus: "미작성",
-    hint: "기존 MSDS 페이지에서 확인 후 보유 체크",
+    hint: "MSDS 페이지에서 사용 물질별 자료 확인 후 보유 체크",
     linkTarget: "msds",
   },
   {
     code: "13.1",
-    groupCode: "13",
+    displayNo: "다-4",
+    groupCode: "다",
     section: "다",
     title: "정기 및 특수검진 실시 여부",
     kind: "check",
@@ -249,40 +215,32 @@ export const EVAL_ITEMS: EvalItemDef[] = [
   },
   {
     code: "14.1",
-    groupCode: "14",
+    displayNo: "다-5",
+    groupCode: "다",
     section: "다",
     title: "현장 MSDS 게시 여부",
-    kind: "link_check",
+    kind: "check",
     defaultStatus: "미작성",
-    hint: "기존 MSDS 페이지 확인 및 현장 게시 보유 체크",
-    linkTarget: "msds",
-  },
-  {
-    code: "14.2",
-    groupCode: "14",
-    section: "다",
-    title: "MSDS 자료 보유 여부",
-    kind: "link_check",
-    defaultStatus: "미작성",
-    hint: "기존 MSDS 페이지 확인 및 자료 보유 체크",
-    linkTarget: "msds",
+    hint: "현장 MSDS 비치·게시 여부 확인 후 보유 체크",
   },
   {
     code: "15.1",
-    groupCode: "15",
+    displayNo: "다-6",
+    groupCode: "다",
     section: "다",
-    title: "개인보호구 지급대장",
+    title: "개인 보호구 지급대장",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "품목·지급일·수량 입력 (수령 서명란 빈칸 인쇄, 2단계 명단 연동)",
+    hint: "품목·지급일·수량 직접 작성·출력 (기준 명단 불러오기·빈 서명란 인쇄)",
   },
 
   // 라. 재해발생 (20점)
   {
     code: "16.1",
-    groupCode: "16",
+    displayNo: "라-1",
+    groupCode: "라",
     section: "라",
-    title: "산업재해조사표 제출 여부",
+    title: "산업재해조사표 제출여부",
     kind: "check",
     defaultStatus: "미작성",
     hint: "무재해 시 해당없음 체크, 발생 시 제출본 보유 체크",
@@ -290,32 +248,25 @@ export const EVAL_ITEMS: EvalItemDef[] = [
   },
   {
     code: "17.1",
-    groupCode: "17",
+    displayNo: "라-2",
+    groupCode: "라",
     section: "라",
-    title: "수시 위험성평가 실시 여부",
-    kind: "file_check",
+    title: "수시위험성평가 실시 여부",
+    kind: "check",
     defaultStatus: "해당없음",
-    hint: "기본 해당없음 · 재해 발생 시 수시 위평 자료 확인 및 보유 체크",
+    hint: "기본 해당없음 · 재해 등 사유 발생 시 실시 여부 보유 체크",
     supportsNotApplicable: true,
   },
   {
     code: "17.2",
-    groupCode: "17",
+    displayNo: "라-3",
+    groupCode: "라",
     section: "라",
-    title: "재발방지대책 수립 여부",
-    kind: "write",
+    title: "재발방지대책 수립여부",
+    kind: "check",
     defaultStatus: "해당없음",
-    hint: "기본 해당없음 · 재해 발생 시 대책서 작성·출력",
+    hint: "기본 해당없음 · 재해 발생 시 대책 수립 여부 보유 체크",
     supportsNotApplicable: true,
-  },
-  {
-    code: "18.1",
-    groupCode: "18",
-    section: "라",
-    title: "최근 3년간 산업재해 발생 여부",
-    kind: "write",
-    defaultStatus: "미작성",
-    hint: "최근 3개년 발생 건수(0건 기본) 및 비고 확인 후 저장",
   },
 ];
 
@@ -496,13 +447,61 @@ export interface AccidentHistoryDoc181 {
   note: string;
 }
 
+export interface EduResultRow41 {
+  id: string;
+  eduDate: string;
+  eduType: string;
+  hours: string;
+  attendees: string;
+  content: string;
+  instructor: string;
+  note: string;
+}
+
+export interface EduResultDoc41 {
+  rows: EduResultRow41[];
+}
+
+export interface SiteInspectionRow72 {
+  id: string;
+  inspectionDate: string;
+  kind: string;
+  location: string;
+  inspector: string;
+  findingText: string;
+  actionText: string;
+  note: string;
+}
+
+export interface SiteInspectionDoc72 {
+  rows: SiteInspectionRow72[];
+}
+
+export interface EmergencyEduRow112 {
+  id: string;
+  eduDate: string;
+  eduType: string;
+  location: string;
+  attendees: string;
+  content: string;
+  resultNote: string;
+  note: string;
+}
+
+export interface EmergencyEduDoc112 {
+  rows: EmergencyEduRow112[];
+}
+
 export interface EvalDocPayloads {
   "1.1"?: PolicyDoc11;
   "1.2"?: EduPlanDoc12;
   "2.1"?: AppointmentDoc21;
   "2.2"?: OrgChartDoc22;
+  "4.1"?: EduResultDoc41;
   "6.1"?: ActivityLogDoc61;
+  "7.2"?: SiteInspectionDoc72;
   "11.1"?: EmergencyDoc111;
+  "11.2"?: EmergencyEduDoc112;
   "12.1"?: MachineDoc121;
   "15.1"?: PpeDoc151;
   "17.2"?: PreventionDoc172;
@@ -580,6 +579,41 @@ function getTodayYmd(): string {
 
 export function makeSharedFileKey(partner: string, plant: EvalPlantKey): string {
   return `${partner}__${plant}`;
+}
+
+export interface EvalRiskFileWithSource {
+  file: EvalSharedFileEntry;
+  sourceCode: string;
+}
+
+export function getMergedRiskFileEntries(
+  sharedFiles:
+    | Record<string, Record<string, EvalSharedFileEntry[]>>
+    | undefined
+    | null,
+  slotKey: string
+): EvalRiskFileWithSource[] {
+  if (!sharedFiles || !slotKey) return [];
+  const companyMap = sharedFiles[slotKey] || {};
+  const result: EvalRiskFileWithSource[] = [];
+  for (let i = 0; i < EVAL_RISK_SOURCE_CODES.length; i++) {
+    const code = EVAL_RISK_SOURCE_CODES[i];
+    const list = companyMap[code] || [];
+    for (let j = 0; j < list.length; j++) {
+      result.push({ file: list[j], sourceCode: code });
+    }
+  }
+  return result;
+}
+
+export function getMergedRiskFiles(
+  sharedFiles:
+    | Record<string, Record<string, EvalSharedFileEntry[]>>
+    | undefined
+    | null,
+  slotKey: string
+): EvalSharedFileEntry[] {
+  return getMergedRiskFileEntries(sharedFiles, slotKey).map((x) => x.file);
 }
 
 export function createDefaultPolicyDoc(
@@ -770,6 +804,18 @@ export function createInitialCheckStatuses(): Record<string, EvalCheckEntry> {
   return result;
 }
 
+export function createDefaultEduResultDoc(): EduResultDoc41 {
+  return { rows: [] };
+}
+
+export function createDefaultSiteInspectionDoc(): SiteInspectionDoc72 {
+  return { rows: [] };
+}
+
+export function createDefaultEmergencyEduDoc(): EmergencyEduDoc112 {
+  return { rows: [] };
+}
+
 export function createInitialDocPayloads(
   partner: string,
   evalYear: number,
@@ -780,8 +826,11 @@ export function createInitialDocPayloads(
     "1.2": createDefaultEduPlanDoc(evalYear),
     "2.1": createDefaultAppointmentDoc(),
     "2.2": createDefaultOrgChartDoc(partner, ceoName),
+    "4.1": createDefaultEduResultDoc(),
     "6.1": createDefaultActivityLogDoc(),
+    "7.2": createDefaultSiteInspectionDoc(),
     "11.1": createDefaultEmergencyDoc(),
+    "11.2": createDefaultEmergencyEduDoc(),
     "12.1": createDefaultMachineDoc(),
     "15.1": createDefaultPpeDoc(),
     "17.2": createDefaultPreventionDoc(),
@@ -861,9 +910,11 @@ export function carryOverPrevHalfData(
       : basePayloads["1.2"],
     "2.1": prevPayloads["2.1"] ? deepClone(prevPayloads["2.1"]) : basePayloads["2.1"],
     "2.2": prevPayloads["2.2"] ? deepClone(prevPayloads["2.2"]) : basePayloads["2.2"],
+    "4.1": createDefaultEduResultDoc(),
     "6.1": createDefaultActivityLogDoc(),
+    "7.2": createDefaultSiteInspectionDoc(),
     "11.1": prevPayloads["11.1"] ? deepClone(prevPayloads["11.1"]) : basePayloads["11.1"],
-    "12.1": prevPayloads["12.1"] ? deepClone(prevPayloads["12.1"]) : basePayloads["12.1"],
+    "11.2": createDefaultEmergencyEduDoc(),
     "15.1": prevPayloads["15.1"]
       ? {
           rows: prevPayloads["15.1"].rows.map((r) => ({
@@ -874,24 +925,10 @@ export function carryOverPrevHalfData(
           })),
         }
       : basePayloads["15.1"],
-    "17.2": createDefaultPreventionDoc(),
-    "18.1": (() => {
-      const targetYears = [nextYear - 2, nextYear - 1, nextYear];
-      const prevRows = prevPayloads["18.1"]?.rows ?? [];
-      return {
-        rows: targetYears.map((yr) => {
-          const found = prevRows.find((r) => r.year === yr);
-          return found
-            ? { year: yr, count: found.count, detail: found.detail }
-            : { year: yr, count: 0, detail: "해당없음" };
-        }),
-        note: prevPayloads["18.1"]?.note ?? "",
-      };
-    })(),
   };
 
-// 직전 반기 비고 메모는 해당없음 기본 항목을 유지한 채 참고용으로만 승계하지 않고 안전하게 초기화
-  const reusableCheckCodes = ["1.1", "1.2", "2.1", "2.2", "11.1", "12.1"];
+  // 직전 반기 비고 메모는 재사용 서류 항목만 승계
+  const reusableCheckCodes = ["1.1", "1.2", "2.1", "2.2", "11.1"];
   for (const code of reusableCheckCodes) {
     if (prevChecks[code]?.memo) {
       nextChecks[code] = {
@@ -899,9 +936,6 @@ export function carryOverPrevHalfData(
         memo: prevChecks[code].memo,
       };
     }
-  }
-  if (prevPayloads["12.1"]?.noApplicable) {
-    nextChecks["12.1"] = { status: "해당없음", memo: prevChecks["12.1"]?.memo ?? "" };
   }
 
   return { docPayloads: nextPayloads, checkStatuses: nextChecks };

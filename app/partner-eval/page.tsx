@@ -18,13 +18,15 @@ import {
   EvalItemDef,
 EvalPlantKey,
   EvalSectionKey,
-  EvalSharedFileEntry,
+EvalSharedFileEntry,
   PpeRow151,
+  SiteInspectionRow72,
   calculateEvalProgress,
   carryOverPrevHalfData,
   createEvalRowId,
   createInitialCheckStatuses,
   createInitialDocPayloads,
+  getMergedRiskFiles,
   makeSharedFileKey,
 } from "@/lib/partnerEvalConfig";
 import EvalFormsPartA, {
@@ -33,6 +35,9 @@ import EvalFormsPartA, {
 import EvalFormsPartB, {
   EVAL_FORM_PART_B_CODES,
 } from "@/components/partner-eval/EvalFormsPartB";
+import EvalFormsExtra, {
+  EVAL_FORM_EXTRA_CODES,
+} from "@/components/partner-eval/EvalFormsExtra";
 import EvalPrintBundle from "@/components/partner-eval/EvalPrintBundle";
 import {
   ActivityLogForm61,
@@ -218,8 +223,8 @@ function getKindBadge(kind: EvalDocKind): {
   if (kind === "patrol_check") {
     return { label: "순회점검 자동연동+체크", bg: "#ccfbf1", color: "#0f766e" };
   }
-  if (kind === "file_check") {
-    return { label: "자료 다운로드+체크", bg: "#fef3c7", color: "#b45309" };
+if (kind === "file_check") {
+    return { label: "위평 자료 자동 연동", bg: "#fef3c7", color: "#b45309" };
   }
   return { label: "보유 체크", bg: "#f1f5f9", color: "#334155" };
 }
@@ -305,9 +310,7 @@ const [notice, setNotice] = useState<{
   const [printIncludeChecklist, setPrintIncludeChecklist] =
     useState<boolean>(true);
   const [printIncludeDocs, setPrintIncludeDocs] = useState<boolean>(true);
-  const [printIncludeNaPrevention, setPrintIncludeNaPrevention] =
-    useState<boolean>(false);
-const [printPpeExtraBlankRows, setPrintPpeExtraBlankRows] =
+  const [printPpeExtraBlankRows, setPrintPpeExtraBlankRows] =
     useState<number>(3);
   const [printIncludeActivityLog, setPrintIncludeActivityLog] =
     useState<boolean>(true);
@@ -363,8 +366,22 @@ const [printPpeExtraBlankRows, setPrintPpeExtraBlankRows] =
 setPatrolSummary(null);
     setPatrolError("");
 
-    if (profile && res.campaign) {
-      setCheckStatuses(mergeCheckStatuses(res.doc?.check_statuses));
+if (profile && res.campaign) {
+      const slotKey = makeSharedFileKey(profile.partner, profile.plant);
+      const riskFiles = getMergedRiskFiles(res.campaign.shared_files, slotKey);
+      const mergedChecks = mergeCheckStatuses(res.doc?.check_statuses);
+      if (riskFiles.length > 0) {
+        const prevMemo = mergedChecks["8.1"]?.memo || "";
+        mergedChecks["8.1"] = {
+          status: "보유",
+          memo:
+            !prevMemo || prevMemo.indexOf("관리자 위평 자료") === 0
+              ? `관리자 위평 자료 자동 연동 (${riskFiles.length}건)`
+              : prevMemo,
+          updated_at: mergedChecks["8.1"]?.updated_at,
+        };
+      }
+      setCheckStatuses(mergedChecks);
       setDocPayloads(
         mergeDocPayloads(
           res.doc?.doc_payloads,
@@ -374,6 +391,74 @@ setPatrolSummary(null);
         )
       );
     }
+  }
+
+  async function handleImportPatrolIntoSiteDoc() {
+    if (!token || !campaign || isClosed) return;
+    setPatrolLoading(true);
+    setPatrolError("");
+    const { data, error } = await supabase.rpc(
+      "eval_partner_get_patrol_summary",
+      {
+        p_token: token,
+        p_pin: activePin,
+        p_campaign_id: campaign.id,
+      }
+    );
+    setPatrolLoading(false);
+
+    if (error) {
+      setPatrolError(`순회점검 조회 오류: ${error.message}`);
+      showError(`순회점검 불러오기 실패: ${error.message}`);
+      return;
+    }
+
+    const res = data as PatrolSummaryResponse;
+    if (!res?.ok) {
+      const msg = res?.message || "순회점검 내역을 불러오지 못했습니다.";
+      setPatrolError(msg);
+      showError(msg);
+      return;
+    }
+
+    setPatrolSummary(res);
+    const rows = res.items || [];
+    if (rows.length === 0) {
+      showSuccess(
+        "해당 반기 기간에 등록된 본인 업체 순회점검 지적 내역이 없습니다. (양호)"
+      );
+      return;
+    }
+
+    const prevSiteDoc = docPayloads["7.2"] || { rows: [] };
+    if (
+      prevSiteDoc.rows.length > 0 &&
+      !window.confirm(
+        `기존 작성된 ${prevSiteDoc.rows.length}건 아래에 순회점검 내역 ${rows.length}건을 추가하시겠습니까?`
+      )
+    ) {
+      return;
+    }
+
+    const importedRows: SiteInspectionRow72[] = rows.map((it) => ({
+      id: createEvalRowId("insp"),
+      inspectionDate: it.inspection_date || "",
+      kind: "정기순회",
+      location:
+        it.plant.replace("광양 ", "") +
+        (it.line_name ? ` (${it.line_name})` : ""),
+      inspector: "동아스틸 순찰자",
+      findingText: `[${it.check_item}] ${it.finding_text} (${it.inspection_result})`,
+      actionText: it.action_text
+        ? `${it.action_text} [${it.status}]`
+        : `[${it.status}]`,
+      note: "",
+    }));
+
+    updateDocPayload("7.2", { rows: [...prevSiteDoc.rows, ...importedRows] });
+    showSuccess(
+      `순회점검 지적·조치 내역 ${importedRows.length}건을 현장 안전점검표에 추가했습니다.`
+    );
   }
 
   async function loadPatrolSummary(force = false) {
@@ -831,8 +916,8 @@ function updateCheckMemo(code: string, nextMemo: string) {
 
   function handleCarryOverPrevHalf() {
     if (!prevDoc || !campaign || !pinProfile || isClosed) return;
-    const confirmed = window.confirm(
-      `[${prevDoc.title}]에 작성했던 재사용 서류(1.1 방침, 1.2 교육계획, 2.1 선임현황, 2.2 조직도, 11.1 비상연락망, 12.1 기계기구, 15.1 명단 틀, 18.1 최근 3년 재해이력)를 불러오시겠습니까?\n\n※ 현재 화면의 작성 중 내용은 교체되며, 확인 후 [임시저장]을 눌러야 DB에 반영됩니다.`
+const confirmed = window.confirm(
+      `[${prevDoc.title}]에 작성했던 재사용 서류(안전보건경영방침, 교육 계획, 관리 선임, 조직도, 비상연락망, 보호구 지급대장 명단 틀)를 불러오시겠습니까?\n\n※ 현재 화면의 작성 중 내용은 교체되며, 확인 후 [임시저장]을 눌러야 DB에 반영됩니다.`
     );
     if (!confirmed) return;
 
@@ -861,7 +946,7 @@ function updateCheckMemo(code: string, nextMemo: string) {
       const msg =
         incompleteCount > 0
           ? `아직 완료(보유/해당없음)되지 않은 항목이 ${incompleteCount}건 있습니다.\n그래도 현재 상태로 최종 제출하시겠습니까?\n(마감 전까지는 수정 후 다시 제출할 수 있습니다.)`
-          : `전체 25개 항목 확인이 완료되었습니다.\n[${campaign.title}] 서류를 최종 제출하시겠습니까?`;
+: `전체 ${EVAL_ITEMS.length}개 항목 확인이 완료되었습니다.\n[${campaign.title}] 서류를 최종 제출하시겠습니까?`;
       if (!window.confirm(msg)) return;
     }
 
@@ -1588,7 +1673,7 @@ return (
                   checked={printIncludeChecklist}
                   onChange={(e) => setPrintIncludeChecklist(e.target.checked)}
                 />
-                [별첨 1.] 체크리스트 (1장)
+                제출 서류 목록 (1장)
               </label>
               <label
                 style={{
@@ -1605,24 +1690,6 @@ return (
                 />
                 작성 서류 묶음 (9종)
               </label>
-<label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  disabled={!printIncludeDocs}
-                  checked={printIncludeNaPrevention}
-                  onChange={(e) =>
-                    setPrintIncludeNaPrevention(e.target.checked)
-                  }
-                />
-                17.2 해당없음 페이지도 포함
-              </label>
               <label
                 style={{
                   display: "inline-flex",
@@ -1636,7 +1703,7 @@ return (
                   checked={printIncludeActivityLog}
                   onChange={(e) => setPrintIncludeActivityLog(e.target.checked)}
                 />
-                6.1 무재해 활동 일지
+                나-2 활동 일지 (사진)
               </label>
               <label
                 style={{
@@ -1657,7 +1724,7 @@ return (
                     }
                   }}
                 />
-                7.2 순회점검 요약표
+                나-3 순회점검 자동 요약표
               </label>
               <label
                 style={{
@@ -1666,7 +1733,7 @@ return (
                   gap: 5,
                 }}
               >
-                15.1 추가 빈 줄:
+                다-6 추가 빈 줄:
                 <select
                   disabled={!printIncludeDocs}
                   value={printPpeExtraBlankRows}
@@ -2155,13 +2222,29 @@ return (
                         gap: 10,
                       }}
                     >
-                      {secItems.map((item) => {
+{secItems.map((item) => {
+                        const currentSlotKey = makeSharedFileKey(
+                          pinProfile?.partner || metaInfo?.partner || "",
+                          pinProfile?.plant || metaInfo?.plant || "전체"
+                        );
+                        const riskFiles =
+                          item.code === "8.1"
+                            ? getMergedRiskFiles(
+                                campaign.shared_files,
+                                currentSlotKey
+                              )
+                            : [];
+                        const isRiskAutoHeld =
+                          item.code === "8.1" && riskFiles.length > 0;
                         const entry = checkStatuses[item.code] || {
-                          status: item.defaultStatus,
+                          status: isRiskAutoHeld ? "보유" : item.defaultStatus,
                           memo: "",
                         };
+                        const effectiveStatus: EvalCheckStatus = isRiskAutoHeld
+                          ? "보유"
+                          : entry.status;
                         const kindBadge = getKindBadge(item.kind);
-                        const statusColor = getStatusColors(entry.status);
+                        const statusColor = getStatusColors(effectiveStatus);
                         const isExpanded = expandedCode === item.code;
                         const statusOptions: EvalCheckStatus[] =
                           item.supportsNotApplicable
@@ -2221,7 +2304,7 @@ return (
                                       borderRadius: 6,
                                     }}
                                   >
-                                    {item.code}
+{item.displayNo || item.code}
                                   </span>
                                   <b style={{ fontSize: 14.5, color: "#0f172a" }}>
                                     {item.title}
@@ -2269,10 +2352,10 @@ return (
                                   borderRadius: 999,
                                   fontSize: 12,
                                   fontWeight: 800,
-                                  flexShrink: 0,
+flexShrink: 0,
                                 }}
                               >
-                                {entry.status}
+                                {isRiskAutoHeld ? "보유 (자동)" : effectiveStatus}
                               </span>
                             </div>
 
@@ -2292,42 +2375,59 @@ return (
                                   display: "flex",
                                   gap: 5,
                                   flexWrap: "wrap",
+                                  alignItems: "center",
                                 }}
                               >
-                                {statusOptions.map((st) => {
-                                  const active = entry.status === st;
-                                  const stColor = getStatusColors(st);
-                                  return (
-                                    <button
-                                      key={st}
-                                      type="button"
-                                      disabled={isClosed}
-                                      onClick={() =>
-                                        updateCheckStatus(item.code, st)
-                                      }
-                                      style={{
-                                        padding: "5px 10px",
-                                        borderRadius: 7,
-                                        border: active
-                                          ? `1.5px solid ${stColor.border}`
-                                          : "1px solid #cbd5e1",
-                                        background: active
-                                          ? stColor.bg
-                                          : "#f8fafc",
-                                        color: active
-                                          ? stColor.color
-                                          : "#475569",
-                                        fontSize: 12,
-                                        fontWeight: active ? 800 : 600,
-                                        cursor: isClosed
-                                          ? "not-allowed"
-                                          : "pointer",
-                                      }}
-                                    >
-                                      {st}
-                                    </button>
-                                  );
-                                })}
+                                {isRiskAutoHeld ? (
+                                  <span
+                                    style={{
+                                      fontSize: 12,
+                                      fontWeight: 800,
+                                      color: "#15803d",
+                                      background: "#dcfce7",
+                                      border: "1px solid #86efac",
+                                      borderRadius: 7,
+                                      padding: "5px 10px",
+                                    }}
+                                  >
+                                    🔗 관리자 위평 자료 {riskFiles.length}건 연동 → 자동 보유 처리됨
+                                  </span>
+                                ) : (
+                                  statusOptions.map((st) => {
+                                    const active = effectiveStatus === st;
+                                    const stColor = getStatusColors(st);
+                                    return (
+                                      <button
+                                        key={st}
+                                        type="button"
+                                        disabled={isClosed}
+                                        onClick={() =>
+                                          updateCheckStatus(item.code, st)
+                                        }
+                                        style={{
+                                          padding: "5px 10px",
+                                          borderRadius: 7,
+                                          border: active
+                                            ? `1.5px solid ${stColor.border}`
+                                            : "1px solid #cbd5e1",
+                                          background: active
+                                            ? stColor.bg
+                                            : "#f8fafc",
+                                          color: active
+                                            ? stColor.color
+                                            : "#475569",
+                                          fontSize: 12,
+                                          fontWeight: active ? 800 : 600,
+                                          cursor: isClosed
+                                            ? "not-allowed"
+                                            : "pointer",
+                                        }}
+                                      >
+                                        {st}
+                                      </button>
+                                    );
+                                  })
+                                )}
                               </div>
 
                               <div
@@ -2472,6 +2572,55 @@ partner={
                                       ) : undefined
                                     }
                                   />
+) : EVAL_FORM_EXTRA_CODES.indexOf(item.code) !==
+                                  -1 ? (
+                                  <EvalFormsExtra
+                                    code={item.code}
+                                    disabled={isClosed}
+                                    docPayloads={docPayloads}
+                                    onChangePayload={updateDocPayload}
+                                    onChangeStatus={updateCheckStatus}
+                                    patrolImportSlot={
+                                      item.code === "7.2" ? (
+                                        <button
+                                          type="button"
+                                          className="btn secondary"
+                                          disabled={isClosed || patrolLoading}
+                                          onClick={
+                                            handleImportPatrolIntoSiteDoc
+                                          }
+                                          style={{
+                                            padding: "4px 10px",
+                                            fontSize: 12,
+                                            fontWeight: 700,
+                                            color: "#0f766e",
+                                            borderColor: "#99f6e4",
+                                            background: "#f0fdfa",
+                                          }}
+                                        >
+                                          {patrolLoading
+                                            ? "불러오는 중..."
+                                            : "📥 순회점검 내역 불러오기"}
+                                        </button>
+                                      ) : undefined
+                                    }
+                                    patrolSummarySlot={
+                                      item.code === "7.2" ? (
+                                        <PatrolSummaryPanel72
+                                          summary={patrolSummary}
+                                          loading={patrolLoading}
+                                          error={patrolError}
+                                          disabled={isClosed}
+                                          onRefresh={() =>
+                                            loadPatrolSummary(true)
+                                          }
+                                          onMarkComplete={() =>
+                                            updateCheckStatus("7.2", "보유")
+                                          }
+                                        />
+                                      ) : undefined
+                                    }
+                                  />
                                 ) : item.kind === "photo_log_check" ? (
                                   <ActivityLogForm61
                                     doc={docPayloads["6.1"]}
@@ -2483,37 +2632,14 @@ partner={
                                       updateCheckStatus("6.1", st)
                                     }
                                   />
-                                ) : item.kind === "patrol_check" ? (
-                                  <PatrolSummaryPanel72
-                                    summary={patrolSummary}
-                                    loading={patrolLoading}
-                                    error={patrolError}
-                                    disabled={isClosed}
-                                    onRefresh={() => loadPatrolSummary(true)}
-                                    onMarkComplete={() =>
-                                      updateCheckStatus("7.2", "보유")
-                                    }
-                                  />
                                 ) : EVAL_SHARED_FILE_CODES.indexOf(
                                     item.code
                                   ) !== -1 ? (
                                   <SharedFilesPanel
                                     code={item.code}
-                                    files={
-                                      ((campaign.shared_files &&
-                                        campaign.shared_files[
-                                          makeSharedFileKey(
-                                            pinProfile?.partner ||
-                                              metaInfo?.partner ||
-                                              "",
-                                            pinProfile?.plant ||
-                                              metaInfo?.plant ||
-                                              "전체"
-                                          )
-                                        ]) ||
-                                        {})[item.code] || []
-                                    }
+                                    files={riskFiles}
                                     disabled={isClosed}
+                                    autoLinked={item.code === "8.1"}
                                     onMarkComplete={() =>
                                       updateCheckStatus(item.code, "보유")
                                     }
@@ -2632,10 +2758,9 @@ partner={
             submittedAt={docMeta?.submitted_at || null}
             checkStatuses={checkStatuses}
             docPayloads={docPayloads}
-            includeCover={printIncludeCover}
+includeCover={printIncludeCover}
             includeChecklist={printIncludeChecklist}
             includeDocs={printIncludeDocs}
-            includeNaPrevention={printIncludeNaPrevention}
             ppeExtraBlankRows={printPpeExtraBlankRows}
             includeActivityLog={printIncludeActivityLog}
             includePatrolSummary={printIncludePatrolSummary}
