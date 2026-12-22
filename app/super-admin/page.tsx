@@ -468,7 +468,8 @@ const [dailyRangeItems, setDailyRangeItems] = useState<PatrolItemRow[]>([]);
   const [noteDraftItemMemos, setNoteDraftItemMemos] = useState<
     Record<string, ItemMemoEntry>
   >({});
-  const [savingDailyNote, setSavingDailyNote] = useState(false);
+const [savingDailyNote, setSavingDailyNote] = useState(false);
+  const [savingCellKey, setSavingCellKey] = useState<string | null>(null);
 
   const [excludedDates, setExcludedDates] = useState<ExcludedDateRow[]>([]);
   const [excludedLoadError, setExcludedLoadError] = useState("");
@@ -895,6 +896,190 @@ async function loadDailyRangeNotes(
     }
   }
 
+async function handleQuickSetItemSymbol(
+    targetDate: string,
+    targetPlant: PlantKey,
+    checkItem: string,
+    nextSymbol: "" | "○" | "△" | "X"
+  ) {
+    const cellKey = `${targetDate}__${targetPlant}__${checkItem}`;
+    setSavingCellKey(cellKey);
+    try {
+      let existing =
+        dailyRangeNotes.find(
+          (n) => n.inspection_date === targetDate && n.plant === targetPlant
+        ) || null;
+
+      if (!existing) {
+        const { data } = await supabase
+          .from("patrol_daily_notes")
+          .select("*")
+          .eq("inspection_date", targetDate)
+          .eq("plant", targetPlant)
+          .maybeSingle();
+        existing = (data as DailyNoteRow | null) || null;
+      }
+
+      const nextMemos: Record<string, ItemMemoEntry> = existing?.item_memos
+        ? { ...existing.item_memos }
+        : {};
+      const prevNote = (nextMemos[checkItem]?.note || "").trim();
+
+      if (!nextSymbol && !prevNote) {
+        delete nextMemos[checkItem];
+      } else {
+        nextMemos[checkItem] = {
+          ...(nextSymbol ? { symbol: nextSymbol } : {}),
+          ...(prevNote ? { note: prevNote } : {}),
+        };
+      }
+
+      const inspectorOverride = (existing?.inspector_override || "").trim();
+      const extraNotes = (existing?.extra_notes || "").trim();
+      const workerOpinion = (existing?.worker_opinion || "").trim();
+      const hasAnything =
+        Boolean(inspectorOverride) ||
+        Boolean(extraNotes) ||
+        Boolean(workerOpinion) ||
+        Object.keys(nextMemos).length > 0;
+
+      if (!hasAnything) {
+        const { error } = await supabase
+          .from("patrol_daily_notes")
+          .delete()
+          .eq("inspection_date", targetDate)
+          .eq("plant", targetPlant);
+        if (error) throw new Error(error.message);
+
+        setDailyRangeNotes((prev) =>
+          prev.filter(
+            (n) =>
+              !(n.inspection_date === targetDate && n.plant === targetPlant)
+          )
+        );
+      } else {
+        const { data: savedRow, error } = await supabase
+          .from("patrol_daily_notes")
+          .upsert(
+            {
+              inspection_date: targetDate,
+              plant: targetPlant,
+              inspector_override: inspectorOverride,
+              extra_notes: extraNotes,
+              worker_opinion: workerOpinion,
+              item_memos: nextMemos,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "inspection_date,plant" }
+          )
+          .select()
+          .single();
+        if (error) throw new Error(error.message);
+
+        const typedSaved = savedRow as DailyNoteRow;
+        setDailyRangeNotes((prev) => {
+          const exists = prev.some(
+            (n) => n.inspection_date === targetDate && n.plant === targetPlant
+          );
+          return exists
+            ? prev.map((n) =>
+                n.inspection_date === targetDate && n.plant === targetPlant
+                  ? typedSaved
+                  : n
+              )
+            : [...prev, typedSaved];
+        });
+      }
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? "점검결과 변경 실패: " + err.message
+          : "점검결과 변경 중 오류가 발생했습니다."
+      );
+    } finally {
+      setSavingCellKey(null);
+    }
+  }
+
+  async function preserveItemSymbolOnComplete(
+    targetDate: string,
+    targetPlant: PlantKey,
+    checkItem: string,
+    prevStatus: StatusKey
+  ) {
+    if (prevStatus === "개선완료") return;
+
+    // 같은 날·같은 항목에 아직 미개선(X) 건이 남아 있으면 △로 덮어쓰지 않음
+    if (prevStatus === "개선중") {
+      const { data: otherUnimproved } = await supabase
+        .from("patrol_inspection_items")
+        .select("id")
+        .eq("inspection_date", targetDate)
+        .eq("plant", targetPlant)
+        .eq("check_item", checkItem)
+        .eq("status", "미개선")
+        .limit(1);
+      if (otherUnimproved && otherUnimproved.length > 0) return;
+    }
+
+    const fallbackSymbol: "X" | "△" = prevStatus === "미개선" ? "X" : "△";
+
+    try {
+      const { data } = await supabase
+        .from("patrol_daily_notes")
+        .select("*")
+        .eq("inspection_date", targetDate)
+        .eq("plant", targetPlant)
+        .maybeSingle();
+      const existing = (data as DailyNoteRow | null) || null;
+      const currentMemos: Record<string, ItemMemoEntry> = existing?.item_memos
+        ? { ...existing.item_memos }
+        : {};
+
+      // 이미 점검표에서 직접 지정(○/△/X)한 값이 있으면 그대로 유지
+      if (currentMemos[checkItem]?.symbol) return;
+
+      currentMemos[checkItem] = {
+        ...(currentMemos[checkItem] || {}),
+        symbol: fallbackSymbol,
+      };
+
+      const { data: savedRow, error } = await supabase
+        .from("patrol_daily_notes")
+        .upsert(
+          {
+            inspection_date: targetDate,
+            plant: targetPlant,
+            inspector_override: existing?.inspector_override || "",
+            extra_notes: existing?.extra_notes || "",
+            worker_opinion: existing?.worker_opinion || "",
+            item_memos: currentMemos,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "inspection_date,plant" }
+        )
+        .select()
+        .single();
+
+      if (error || !savedRow) return;
+      const typedSaved = savedRow as DailyNoteRow;
+      setDailyRangeNotes((prev) => {
+        const exists = prev.some(
+          (n) => n.inspection_date === targetDate && n.plant === targetPlant
+        );
+        return exists
+          ? prev.map((n) =>
+              n.inspection_date === targetDate && n.plant === targetPlant
+                ? typedSaved
+                : n
+            )
+          : [...prev, typedSaved];
+      });
+    } catch {
+      // 저장 실패 시에도 화면 렌더링 로직에서 개선완료가 자동으로 ○가 되지 않도록 차단됨
+    }
+  }
+
   useEffect(() => {
     if (isOwnerAdmin && activeTab === "daily") {
       loadDailyRangeItems(dailyStartDate, dailyEndDate);
@@ -1091,11 +1276,27 @@ function startEditPatrolItem(row: PatrolItemRow) {
           })
           .eq("id", editingItem.id);
 
-        if (error) {
+if (error) {
           throw new Error(error.message);
         }
 
-cancelEditPatrolItem();
+        const nextStatus: StatusKey = afterFile ? "개선완료" : formStatus;
+        if (
+          nextStatus === "개선완료" &&
+          editingItem.status !== "개선완료" &&
+          editingItem.inspection_date === formDate &&
+          editingItem.plant === formPlant &&
+          editingItem.check_item === formCheckItem
+        ) {
+          await preserveItemSymbolOnComplete(
+            formDate,
+            formPlant,
+            formCheckItem,
+            editingItem.status
+          );
+        }
+
+        cancelEditPatrolItem();
         setReportMonth(formDate.slice(0, 7));
         setNotice(
           `[${formDate} · ${formPlant} · ${resolvedPartner}] 지적사항 수정 내용이 저장되었습니다.`
@@ -1155,7 +1356,7 @@ setFileInputKey((k) => k + 1);
     }
   }
 
-  async function handleStatusChange(row: PatrolItemRow, nextStatus: StatusKey) {
+async function handleStatusChange(row: PatrolItemRow, nextStatus: StatusKey) {
     const { error } = await supabase
       .from("patrol_inspection_items")
       .update({ status: nextStatus })
@@ -1165,7 +1366,17 @@ setFileInputKey((k) => k + 1);
       alert("상태 변경 실패: " + error.message);
       return;
     }
-setItems((prev) =>
+
+    if (nextStatus === "개선완료" && row.status !== "개선완료") {
+      await preserveItemSymbolOnComplete(
+        row.inspection_date,
+        row.plant,
+        row.check_item,
+        row.status
+      );
+    }
+
+    setItems((prev) =>
       prev.map((it) => (it.id === row.id ? { ...it, status: nextStatus } : it))
     );
     setDailyRangeItems((prev) =>
@@ -1195,10 +1406,19 @@ setItems((prev) =>
         })
         .eq("id", row.id);
 
-      if (error) throw new Error(error.message);
+if (error) throw new Error(error.message);
 
-setNotice(
-        `[${row.partner} · ${row.check_item}] 개선 후 사진 등록 및 '개선완료' 처리되었습니다.`
+      if (row.status !== "개선완료") {
+        await preserveItemSymbolOnComplete(
+          row.inspection_date,
+          row.plant,
+          row.check_item,
+          row.status
+        );
+      }
+
+      setNotice(
+        `[${row.partner} · ${row.check_item}] 개선 후 사진 등록 및 '개선완료' 처리되었습니다. (당일 점검표의 기존 ○·△·X 기호는 그대로 유지됩니다)`
       );
       await loadAllPatrolItems();
       await loadDailyRangeItems(dailyStartDate, dailyEndDate);
@@ -1422,7 +1642,10 @@ for (const p of PLANTS) {
 
   return (
 <div className="print-reset" style={{ background: "#f1f5f9", minHeight: "100vh", paddingBottom: 48 }}>
-      <style>{`
+<style>{`
+        .print-only {
+          display: none !important;
+        }
         @media print {
           @page {
             size: A4 portrait;
@@ -1435,6 +1658,9 @@ for (const p of PLANTS) {
           }
           .no-print {
             display: none !important;
+          }
+          .print-only {
+            display: inline !important;
           }
 .print-reset {
             background: #ffffff !important;
@@ -3287,9 +3513,9 @@ const manualVals = Object.values(
                               entry.dailyNote?.extra_notes?.trim() ||
                                 entry.dailyNote?.worker_opinion?.trim()
                             );
-                            const summaryText =
+const summaryText =
                               entry.items.length > 0
-                                ? `불량(X) ${un} / 미흡(△) ${ing} / 조치완료(○) ${done}${
+                                ? `미개선 ${un} / 개선중 ${ing} / 개선완료 ${done}${
                                     hasNoteText ? " + 메모" : ""
                                   }`
                                 : manualX > 0 || manualTri > 0
@@ -3713,7 +3939,17 @@ const dayPlantItems = entry.items;
                               marginBottom: 4,
                             }}
                           >
-                            ※ 점검결과: <b>○</b> 양호 / <b>△</b> 미흡(개선중) / <b>X</b> 불량(미개선)
+※ 점검결과: <b>○</b> 양호 / <b>△</b> 미흡 / <b>X</b> 불량
+                            <span
+                              className="no-print"
+                              style={{
+                                marginLeft: 8,
+                                color: "#0f766e",
+                                fontWeight: 700,
+                              }}
+                            >
+                              (표 안의 기호를 클릭해 바로 변경·저장)
+                            </span>
                           </div>
 
                           {/* 점검표 본문 (점검항목 | 점검사항 | 점검결과 | 비고) */}
@@ -3790,14 +4026,13 @@ const matched = dayPlantItems.filter(
                                   const hasUnimproved = matched.some(
                                     (it) => it.status === "미개선"
                                   );
-                                  const hasInProgress = matched.some(
-                                    (it) => it.status === "개선중"
-                                  );
-                                  const autoSymbol = hasUnimproved
-                                    ? "X"
-                                    : hasInProgress
-                                    ? "△"
-                                    : "○";
+// 지적 건이 있으면 개선완료여도 자동으로 ○로 되돌리지 않음
+                                  const autoSymbol: "○" | "△" | "X" =
+                                    hasUnimproved
+                                      ? "X"
+                                      : matched.length > 0
+                                      ? "△"
+                                      : "○";
                                   const resultSymbol =
                                     manualMemo?.symbol === "○" ||
                                     manualMemo?.symbol === "△" ||
@@ -3825,7 +4060,9 @@ const matched = dayPlantItems.filter(
                                   if (manualMemo?.note?.trim()) {
                                     noteParts.push(manualMemo.note.trim());
                                   }
-                                  const noteText = noteParts.join(", ");
+const noteText = noteParts.join(", ");
+                                  const cellKey = `${entry.date}__${entry.plantObj.key}__${cItem}`;
+                                  const isCellSaving = savingCellKey === cellKey;
 
                                   return (
                                     <tr key={cItem}>
@@ -3853,17 +4090,78 @@ const matched = dayPlantItems.filter(
                                       >
                                         · {CHECKLIST_PRINT_LABELS[cItem] || cItem}
                                       </td>
-                                      <td
+<td
                                         style={{
                                           border: "1px solid #0f172a",
-                                          padding: "3px 4px",
+                                          padding: "2px 3px",
                                           textAlign: "center",
                                           fontWeight: 800,
                                           fontSize: 13,
                                           color: resultColor,
                                         }}
                                       >
-                                        {resultSymbol}
+                                        <span className="print-only">
+                                          {resultSymbol}
+                                        </span>
+                                        <select
+                                          className="no-print"
+                                          aria-label={`${CHECKLIST_PRINT_LABELS[cItem] || cItem} 점검결과`}
+                                          disabled={isCellSaving}
+                                          value={resultSymbol}
+                                          title={
+                                            manualMemo?.symbol
+                                              ? "고정 지정됨 (클릭해 변경)"
+                                              : "클릭해 ○ / △ / X 바로 변경"
+                                          }
+                                          onChange={(e) => {
+                                            const val = e.target.value as
+                                              | "○"
+                                              | "△"
+                                              | "X";
+                                            handleQuickSetItemSymbol(
+                                              entry.date,
+                                              entry.plantObj.key,
+                                              cItem,
+                                              matched.length === 0 &&
+                                                val === "○"
+                                                ? ""
+                                                : val
+                                            );
+                                          }}
+                                          style={{
+                                            width: "100%",
+                                            padding: "2px 1px",
+                                            textAlign: "center",
+                                            textAlignLast: "center",
+                                            fontWeight: 800,
+                                            fontSize: 12.5,
+                                            color: resultColor,
+                                            background: manualMemo?.symbol
+                                              ? resultSymbol === "X"
+                                                ? "#fef2f2"
+                                                : resultSymbol === "△"
+                                                ? "#fffbeb"
+                                                : "#f0fdf4"
+                                              : "transparent",
+                                            border: manualMemo?.symbol
+                                              ? `1px solid ${
+                                                  resultSymbol === "X"
+                                                    ? "#fca5a5"
+                                                    : resultSymbol === "△"
+                                                    ? "#fcd34d"
+                                                    : "#86efac"
+                                                }`
+                                              : "1px dashed #cbd5e1",
+                                            borderRadius: 5,
+                                            cursor: isCellSaving
+                                              ? "wait"
+                                              : "pointer",
+                                          }}
+                                        >
+                                          <option value="○">○</option>
+                                          <option value="△">△</option>
+                                          <option value="X">X</option>
+                                        </select>
                                       </td>
                                       <td
                                         style={{
@@ -3957,13 +4255,7 @@ const matched = dayPlantItems.filter(
                                                       : "#15803d",
                                                 }}
                                               >
-                                                (
-                                                {it.status === "미개선"
-                                                  ? "X·미개선"
-                                                  : it.status === "개선중"
-                                                  ? "△·개선중"
-                                                  : "○·개선완료"}
-                                                )
+({it.status})
                                               </span>
                                             </div>
                                             {it.action_text && (
