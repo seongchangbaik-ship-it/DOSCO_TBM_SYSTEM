@@ -8,8 +8,15 @@ import WorkEnvAdminTab from "@/components/WorkEnvAdminTab";
 
 type PlantKey = "광양 공장" | "광양 제2공장";
 type PartnerKey = "다인스틸" | "나로스틸" | "세현스틸" | "에스로지스";
+type InspectionResultKey = "불량" | "미흡" | "양호";
 type StatusKey = "미개선" | "개선중" | "개선완료";
 type TabKey = "register" | "daily" | "monthly";
+
+const RESULT_SYMBOL_MAP: Record<InspectionResultKey, "X" | "△" | "○"> = {
+  불량: "X",
+  미흡: "△",
+  양호: "○",
+};
 
 type PatrolItemRow = {
   id: string;
@@ -21,11 +28,23 @@ type PatrolItemRow = {
   check_item: string;
   finding_text: string;
   action_text: string;
+  inspection_result?: InspectionResultKey;
   status: StatusKey;
   before_photo_url: string;
   after_photo_url: string;
   created_at: string;
 };
+
+function resolveItemResult(row: PatrolItemRow): InspectionResultKey {
+  if (
+    row.inspection_result === "불량" ||
+    row.inspection_result === "미흡" ||
+    row.inspection_result === "양호"
+  ) {
+    return row.inspection_result;
+  }
+  return "미흡";
+}
 
 const PLANTS: { key: PlantKey; fullTitle: string }[] = [
   { key: "광양 공장", fullTitle: "동아스틸(주) 광양 공장" },
@@ -417,7 +436,8 @@ export default function SuperAdminWorkspacePage() {
   const [formCategory, setFormCategory] = useState<string>("작업안전");
   const [formCheckItem, setFormCheckItem] = useState<string>("보호구 착용 여부");
 const [formFinding, setFormFinding] = useState("");
-  const [formAction, setFormAction] = useState("");
+const [formAction, setFormAction] = useState("");
+  const [formResult, setFormResult] = useState<InspectionResultKey>("미흡");
   const [formStatus, setFormStatus] = useState<StatusKey>("개선중");
   const [beforeFile, setBeforeFile] = useState<File | null>(null);
   const [afterFile, setAfterFile] = useState<File | null>(null);
@@ -1176,8 +1196,9 @@ function startEditPatrolItem(row: PatrolItemRow) {
     );
     setFormCategory(foundGroup ? foundGroup.category : row.category || "작업안전");
 
-    setFormFinding(row.finding_text || "");
+setFormFinding(row.finding_text || "");
     setFormAction(row.action_text || "");
+    setFormResult(resolveItemResult(row));
     setFormStatus(row.status || "개선중");
     setBeforeFile(null);
     setAfterFile(null);
@@ -1199,8 +1220,9 @@ function startEditPatrolItem(row: PatrolItemRow) {
     setFormCustomPartner("");
     setFormLineSelect(currentLines.length === 0 ? "직접입력" : "");
     setFormCustomLine("");
-    setFormFinding("");
+setFormFinding("");
     setFormAction("");
+    setFormResult("미흡");
     setFormStatus("개선중");
     setBeforeFile(null);
     setAfterFile(null);
@@ -1268,8 +1290,9 @@ function startEditPatrolItem(row: PatrolItemRow) {
             partner: resolvedPartner,
             category: formCategory,
             check_item: formCheckItem,
-            finding_text: formFinding.trim(),
+finding_text: formFinding.trim(),
             action_text: formAction.trim(),
+            inspection_result: formResult,
             status: afterFile ? "개선완료" : formStatus,
             before_photo_url: beforeUrl,
             after_photo_url: afterUrl,
@@ -1323,8 +1346,9 @@ if (error) {
         partner: resolvedPartner,
         category: formCategory,
         check_item: formCheckItem,
-        finding_text: formFinding.trim(),
+finding_text: formFinding.trim(),
         action_text: formAction.trim(),
+        inspection_result: formResult,
         status: afterUrl ? "개선완료" : formStatus,
         before_photo_url: beforeUrl,
         after_photo_url: afterUrl,
@@ -1356,7 +1380,33 @@ setFileInputKey((k) => k + 1);
     }
   }
 
-async function handleStatusChange(row: PatrolItemRow, nextStatus: StatusKey) {
+async function handleResultChange(
+    row: PatrolItemRow,
+    nextResult: InspectionResultKey
+  ) {
+    const { error } = await supabase
+      .from("patrol_inspection_items")
+      .update({ inspection_result: nextResult })
+      .eq("id", row.id);
+
+    if (error) {
+      alert("점검결과 변경 실패: " + error.message);
+      return;
+    }
+
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === row.id ? { ...it, inspection_result: nextResult } : it
+      )
+    );
+    setDailyRangeItems((prev) =>
+      prev.map((it) =>
+        it.id === row.id ? { ...it, inspection_result: nextResult } : it
+      )
+    );
+  }
+
+  async function handleStatusChange(row: PatrolItemRow, nextStatus: StatusKey) {
     const { error } = await supabase
       .from("patrol_inspection_items")
       .update({ status: nextStatus })
@@ -1367,14 +1417,13 @@ async function handleStatusChange(row: PatrolItemRow, nextStatus: StatusKey) {
       return;
     }
 
-    if (nextStatus === "개선완료" && row.status !== "개선완료") {
-      await preserveItemSymbolOnComplete(
-        row.inspection_date,
-        row.plant,
-        row.check_item,
-        row.status
-      );
-    }
+    setItems((prev) =>
+      prev.map((it) => (it.id === row.id ? { ...it, status: nextStatus } : it))
+    );
+    setDailyRangeItems((prev) =>
+      prev.map((it) => (it.id === row.id ? { ...it, status: nextStatus } : it))
+    );
+  }
 
     setItems((prev) =>
       prev.map((it) => (it.id === row.id ? { ...it, status: nextStatus } : it))
@@ -2271,75 +2320,130 @@ for (const p of PLANTS) {
 <div
                   style={{
                     display: "flex",
-                    alignItems: "center",
+                    flexDirection: "column",
                     gap: 8,
-                    flexWrap: "wrap",
+                    flex: 1,
+                    minWidth: 280,
                   }}
                 >
-                  <b style={{ fontSize: 13 }}>점검결과 / 진행 상태:</b>
-                  {(
-                    [
-                      {
-                        value: "미개선",
-                        label: "X 불량 (미개선)",
-                        border: "#dc2626",
-                        bg: "#fef2f2",
-                        color: "#dc2626",
-                      },
-                      {
-                        value: "개선중",
-                        label: "△ 미흡 (개선중)",
-                        border: "#d97706",
-                        bg: "#fffbeb",
-                        color: "#b45309",
-                      },
-                      {
-                        value: "개선완료",
-                        label: "○ 양호 (개선완료)",
-                        border: "#15803d",
-                        bg: "#f0fdf4",
-                        color: "#15803d",
-                      },
-                    ] as {
-                      value: StatusKey;
-                      label: string;
-                      border: string;
-                      bg: string;
-                      color: string;
-                    }[]
-                  ).map((opt) => {
-                    const active = formStatus === opt.value;
-                    return (
-                      <label
-                        key={opt.value}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 4,
-                          padding: "5px 10px",
-                          borderRadius: 8,
-                          border: active
-                            ? `1.5px solid ${opt.border}`
-                            : "1px solid #cbd5e1",
-                          background: active ? opt.bg : "#f8fafc",
-                          color: active ? opt.color : "#334155",
-                          fontSize: 13,
-                          fontWeight: 700,
-                          cursor: "pointer",
-                        }}
-                      >
-                        <input
-                          type="radio"
-                          name="formStatus"
-                          checked={active}
-                          onChange={() => setFormStatus(opt.value)}
-                        />
-                        {opt.label}
-                      </label>
-                    );
-                  })}
-                </div>
+                  {/* 점검결과 (별도) */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <b style={{ fontSize: 13, minWidth: 62 }}>점검결과:</b>
+                    {(
+                      [
+                        {
+                          value: "불량",
+                          label: "불량 (X)",
+                          border: "#dc2626",
+                          bg: "#fef2f2",
+                          color: "#dc2626",
+                        },
+                        {
+                          value: "미흡",
+                          label: "미흡 (△)",
+                          border: "#d97706",
+                          bg: "#fffbeb",
+                          color: "#b45309",
+                        },
+                        {
+                          value: "양호",
+                          label: "양호 (○)",
+                          border: "#15803d",
+                          bg: "#f0fdf4",
+                          color: "#15803d",
+                        },
+                      ] as {
+                        value: InspectionResultKey;
+                        label: string;
+                        border: string;
+                        bg: string;
+                        color: string;
+                      }[]
+                    ).map((opt) => {
+                      const active = formResult === opt.value;
+                      return (
+                        <label
+                          key={opt.value}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "5px 11px",
+                            borderRadius: 8,
+                            border: active
+                              ? `1.5px solid ${opt.border}`
+                              : "1px solid #cbd5e1",
+                            background: active ? opt.bg : "#f8fafc",
+                            color: active ? opt.color : "#334155",
+                            fontSize: 13,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name="formResult"
+                            checked={active}
+                            onChange={() => setFormResult(opt.value)}
+                          />
+                          {opt.label}
+                        </label>
+                      );
+                    })}
+                  </div>
 
+                  {/* 진행상태 (별도) */}
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <b style={{ fontSize: 13, minWidth: 62 }}>진행상태:</b>
+                    {(["미개선", "개선중", "개선완료"] as StatusKey[]).map(
+                      (st) => {
+                        const active = formStatus === st;
+                        return (
+                          <label
+                            key={st}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              padding: "5px 11px",
+                              borderRadius: 8,
+                              border: active
+                                ? "1.5px solid #1d4ed8"
+                                : "1px solid #cbd5e1",
+                              background: active ? "#eff6ff" : "#f8fafc",
+                              color: active ? "#1d4ed8" : "#334155",
+                              fontSize: 13,
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <input
+                              type="radio"
+                              name="formStatus"
+                              checked={active}
+                              onChange={() => setFormStatus(st)}
+                            />
+                            {st}
+                          </label>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {editingItem && (
                     <button
@@ -2450,6 +2554,13 @@ for (const p of PLANTS) {
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                   {filteredItems.map((row) => {
+const rowResult = resolveItemResult(row);
+                    const resultBadgeStyle =
+                      rowResult === "불량"
+                        ? { background: "#fee2e2", color: "#dc2626" }
+                        : rowResult === "미흡"
+                        ? { background: "#fef3c7", color: "#b45309" }
+                        : { background: "#dcfce7", color: "#15803d" };
                     const badgeStyle =
                       row.status === "개선완료"
                         ? { background: "#dcfce7", color: "#15803d" }
@@ -2478,6 +2589,17 @@ for (const p of PLANTS) {
                           }}
                         >
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+<span
+                              style={{
+                                ...resultBadgeStyle,
+                                padding: "3px 9px",
+                                borderRadius: 999,
+                                fontSize: 12,
+                                fontWeight: 800,
+                              }}
+                            >
+                              {RESULT_SYMBOL_MAP[rowResult]} {rowResult}
+                            </span>
                             <span
                               style={{
                                 ...badgeStyle,
@@ -2503,22 +2625,44 @@ for (const p of PLANTS) {
                           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
 <select
                               className="input"
+                              aria-label="점검결과"
                               style={{
-                                padding: "4px 8px",
+                                padding: "4px 6px",
                                 fontSize: 12,
                                 fontWeight: 700,
-                                width: 142,
+                                width: 86,
+                              }}
+                              value={rowResult}
+                              onChange={(e) =>
+                                handleResultChange(
+                                  row,
+                                  e.target.value as InspectionResultKey
+                                )
+                              }
+                            >
+                              <option value="불량">X 불량</option>
+                              <option value="미흡">△ 미흡</option>
+                              <option value="양호">○ 양호</option>
+                            </select>
+
+                            <select
+                              className="input"
+                              aria-label="진행상태"
+                              style={{
+                                padding: "4px 6px",
+                                fontSize: 12,
+                                fontWeight: 700,
+                                width: 92,
                               }}
                               value={row.status}
                               onChange={(e) =>
                                 handleStatusChange(row, e.target.value as StatusKey)
                               }
                             >
-                              <option value="미개선">X 불량 (미개선)</option>
-                              <option value="개선중">△ 미흡 (개선중)</option>
-                              <option value="개선완료">○ 양호 (개선완료)</option>
+                              <option value="미개선">미개선</option>
+                              <option value="개선중">개선중</option>
+                              <option value="개선완료">개선완료</option>
                             </select>
-
                             <label
                               className="btn secondary"
                               style={{
@@ -4023,17 +4167,19 @@ const matched = dayPlantItems.filter(
                                   );
                                   const manualMemo =
                                     dayNote?.item_memos?.[cItem];
-                                  const hasUnimproved = matched.some(
-                                    (it) => it.status === "미개선"
+const hasBadResult = matched.some(
+                                    (it) => resolveItemResult(it) === "불량"
                                   );
-// 지적 건이 있으면 개선완료여도 자동으로 ○로 되돌리지 않음
+                                  const hasWarnResult = matched.some(
+                                    (it) => resolveItemResult(it) === "미흡"
+                                  );
+                                  // 진행상태(개선완료 등)와 무관하게 점검결과(불량 X > 미흡 △ > 양호 ○) 기준 표시
                                   const autoSymbol: "○" | "△" | "X" =
-                                    hasUnimproved
+                                    hasBadResult
                                       ? "X"
-                                      : matched.length > 0
+                                      : hasWarnResult
                                       ? "△"
-                                      : "○";
-                                  const resultSymbol =
+                                      : "○";                                  const resultSymbol =
                                     manualMemo?.symbol === "○" ||
                                     manualMemo?.symbol === "△" ||
                                     manualMemo?.symbol === "X"
@@ -4255,7 +4401,10 @@ const noteText = noteParts.join(", ");
                                                       : "#15803d",
                                                 }}
                                               >
-({it.status})
+(
+                                                {RESULT_SYMBOL_MAP[resolveItemResult(it)]}·
+                                                {resolveItemResult(it)} / {it.status}
+                                                )
                                               </span>
                                             </div>
                                             {it.action_text && (
@@ -4966,7 +5115,10 @@ const plantMonthItems = monthlyItems.filter(
                                 {idx + 1}. [{it.partner}
                                 {it.line_name ? `/${it.line_name}` : ""}]
                               </b>{" "}
-                              {it.finding_text} ({it.status})
+                              {it.finding_text} (
+                                                {RESULT_SYMBOL_MAP[resolveItemResult(it)]}·
+                                                {resolveItemResult(it)} / {it.status}
+                                                )
                             </div>
                             <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
                               <button
