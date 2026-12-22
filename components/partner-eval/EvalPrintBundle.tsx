@@ -8,11 +8,13 @@ import {
   EvalCampaignRow,
   EvalCheckEntry,
   EvalCheckStatus,
-  EvalDocKind,
+EvalDocKind,
   EvalDocPayloads,
   EvalPlantKey,
+  EvalSharedFileEntry,
   calculateEvalProgress,
   createDefaultAccidentHistoryDoc,
+  createDefaultActivityLogDoc,
   createDefaultAppointmentDoc,
   createDefaultEduPlanDoc,
   createDefaultEmergencyDoc,
@@ -22,6 +24,11 @@ import {
   createDefaultPpeDoc,
   createDefaultPreventionDoc,
 } from "@/lib/partnerEvalConfig";
+import {
+  EVAL_SHARED_FILE_CODES,
+  EVAL_SHARED_FILE_LABELS,
+  PatrolSummaryResponse,
+} from "@/components/partner-eval/EvalLinkedModules";
 
 interface EvalPrintBundleProps {
   campaign: EvalCampaignRow;
@@ -36,6 +43,10 @@ interface EvalPrintBundleProps {
   includeDocs: boolean;
   includeNaPrevention: boolean;
   ppeExtraBlankRows: number;
+  includeActivityLog?: boolean;
+  includePatrolSummary?: boolean;
+  patrolSummary?: PatrolSummaryResponse | null;
+  sharedFilesByCode?: Record<string, EvalSharedFileEntry[]>;
 }
 
 const SHEET_BASE_STYLE: React.CSSProperties = {
@@ -187,6 +198,10 @@ export default function EvalPrintBundle({
   includeDocs,
   includeNaPrevention,
   ppeExtraBlankRows,
+  includeActivityLog = true,
+  includePatrolSummary = true,
+  patrolSummary = null,
+  sharedFilesByCode = {},
 }: EvalPrintBundleProps) {
   const progress = calculateEvalProgress(checkStatuses);
   const plantLabel =
@@ -226,8 +241,28 @@ export default function EvalPrintBundle({
   const machineDoc = docPayloads["12.1"] || createDefaultMachineDoc();
   const ppeDoc = docPayloads["15.1"] || createDefaultPpeDoc();
   const preventionDoc = docPayloads["17.2"] || createDefaultPreventionDoc();
-  const accidentDoc =
+const accidentDoc =
     docPayloads["18.1"] || createDefaultAccidentHistoryDoc(campaign.eval_year);
+  const activityLogDoc = docPayloads["6.1"] || createDefaultActivityLogDoc();
+  const activityEntries = includeActivityLog ? activityLogDoc.entries || [] : [];
+  const shouldPrintPatrol = Boolean(includePatrolSummary && patrolSummary?.ok);
+  const patrolItems = patrolSummary?.items || [];
+  const patrolTotal = patrolSummary?.total_count ?? patrolItems.length;
+  const patrolCompleted = patrolSummary?.completed_count ?? 0;
+  const patrolRate =
+    patrolTotal > 0 ? Math.round((patrolCompleted / patrolTotal) * 100) : 100;
+
+  const attachedFileNotes: string[] = [];
+  for (const fc of EVAL_SHARED_FILE_CODES) {
+    const fl = sharedFilesByCode[fc] || [];
+    if (fl.length > 0) {
+      attachedFileNotes.push(
+        `${fc} ${EVAL_SHARED_FILE_LABELS[fc]} (${fl
+          .map((x) => x.name)
+          .join(", ")})`
+      );
+    }
+  }
 
   const shouldPrintPrevention =
     includeDocs && (preventionDoc.hasAccident || includeNaPrevention);
@@ -248,7 +283,13 @@ export default function EvalPrintBundle({
     today.getMonth() + 1
   ).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
-  if (!includeCover && !includeChecklist && !includeDocs) {
+if (
+    !includeCover &&
+    !includeChecklist &&
+    !includeDocs &&
+    activityEntries.length === 0 &&
+    !shouldPrintPatrol
+  ) {
     return (
       <div
         style={{
@@ -645,11 +686,15 @@ export default function EvalPrintBundle({
               fontSize: 10,
             }}
           >
-            <div style={{ color: "#475569", lineHeight: 1.45 }}>
+<div style={{ color: "#475569", lineHeight: 1.45 }}>
               ※ 별도 첨부 가능 항목은 기존 보유 출력물·사본을 본 묶음 뒤에 첨부해
               주세요.
-              <br />※ 6.1(무재해 활동), 7.2(순회점검 요약), 8.1~10.1(위험성평가
-              파일) 연동 출력은 2단계 기능에서 추가됩니다.
+              {attachedFileNotes.length > 0 && (
+                <>
+                  <br />※ 다운로드 후 별도 인쇄·첨부 대상:{" "}
+                  {attachedFileNotes.join(" / ")}
+                </>
+              )}
             </div>
             <table
               style={{
@@ -1688,8 +1733,244 @@ export default function EvalPrintBundle({
                 (서명 / 인)
               </div>
             </div>
-          </section>
+</section>
         </>
+      )}
+
+      {/* ========== 4. [별첨 6.1] 자체 무재해 활동 결과서 (활동 1건당 1장) ========== */}
+      {activityEntries.map((entry, idx) => {
+        const photos = entry.photos || [];
+        return (
+          <section
+            key={`pr_act_${entry.id}`}
+            className={nextSheetClass()}
+            style={SHEET_BASE_STYLE}
+          >
+            <DocHeader
+              codeLabel={`[별첨 6.1${activityEntries.length > 1 ? ` - ${idx + 1}` : ""}]`}
+              title="자체 무재해 활동 결과서"
+              companyLabel={companyDisplay}
+              campaignTitle={campaign.title}
+            />
+
+            <table style={{ ...TABLE_STYLE, marginBottom: 14 }}>
+              <tbody>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "18%" }}>활동 일자</th>
+                  <td style={{ ...TD_STYLE, width: "32%", textAlign: "center", fontWeight: 700 }}>
+                    {entry.activityDate || "-"}
+                  </td>
+                  <th style={{ ...TH_STYLE, width: "18%" }}>활동 구분</th>
+                  <td style={{ ...TD_STYLE, width: "32%", textAlign: "center", fontWeight: 700 }}>
+                    {entry.category || "-"}
+                  </td>
+                </tr>
+                <tr>
+                  <th style={TH_STYLE}>참석 인원</th>
+                  <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                    {entry.participantCount || "-"}
+                  </td>
+                  <th style={TH_STYLE}>장소 / 라인</th>
+                  <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                    {entry.location || "-"}
+                  </td>
+                </tr>
+                <tr>
+                  <th style={TH_STYLE}>활동 제목</th>
+                  <td colSpan={3} style={{ ...TD_STYLE, fontWeight: 800, padding: "7px 10px" }}>
+                    {entry.title || "-"}
+                  </td>
+                </tr>
+                <tr>
+                  <th style={{ ...TH_STYLE, height: 96 }}>주요 활동 내용</th>
+                  <td
+                    colSpan={3}
+                    style={{
+                      ...TD_STYLE,
+                      verticalAlign: "top",
+                      whiteSpace: "pre-wrap",
+                      padding: 10,
+                    }}
+                  >
+                    {entry.content || ""}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            {photos.length > 0 && (
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 12, marginBottom: 8 }}>
+                  ■ 활동 사진
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: photos.length === 1 ? "1fr" : "1fr 1fr",
+                    gap: 10,
+                  }}
+                >
+                  {photos.map((ph, pIdx) => (
+                    <div
+                      key={`pr_act_ph_${entry.id}_${pIdx}`}
+                      className="avoid-break"
+                      style={{
+                        border: "1px solid #0f172a",
+                        padding: 8,
+                        textAlign: "center",
+                      }}
+                    >
+                      <img
+                        src={ph.url}
+                        alt={`활동 사진 ${pIdx + 1}`}
+                        style={{
+                          width: "100%",
+                          maxHeight: photos.length === 1 ? 360 : 250,
+                          objectFit: "contain",
+                          display: "block",
+                          margin: "0 auto",
+                        }}
+                      />
+                      {ph.caption && (
+                        <div style={{ fontSize: 10.5, marginTop: 6, color: "#334155" }}>
+                          {ph.caption}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })}
+
+      {/* ========== 5. [별첨 7.2] 안전 순회점검 및 개선 결과 요약표 ========== */}
+      {shouldPrintPatrol && (
+        <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+          <DocHeader
+            codeLabel="[별첨 7.2]"
+            title="안전 순회점검 및 개선 결과 요약표"
+            companyLabel={companyDisplay}
+            campaignTitle={campaign.title}
+          />
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: 10.5,
+              color: "#334155",
+              marginBottom: 8,
+            }}
+          >
+            <span>
+              집계 기간:{" "}
+              <b>
+                {patrolSummary?.period_start || campaign.period_start} ~{" "}
+                {patrolSummary?.period_end || campaign.period_end}
+              </b>
+            </span>
+            <span>
+              총 <b>{patrolTotal}건</b> [불량 {patrolSummary?.bad_count ?? 0} ·
+              미흡 {patrolSummary?.warn_count ?? 0} · 양호{" "}
+              {patrolSummary?.good_count ?? 0}] / 개선완료{" "}
+              <b>{patrolCompleted}건</b> ({patrolRate}%)
+            </span>
+          </div>
+
+          {patrolItems.length === 0 ? (
+            <div
+              style={{
+                border: "1.5px solid #0f172a",
+                background: "#f8fafc",
+                padding: "46px 20px",
+                textAlign: "center",
+                fontSize: 14,
+                fontWeight: 800,
+                borderRadius: 6,
+              }}
+            >
+              해당 반기 기간 내 지적·개선 내역 없음 (전 항목 양호)
+            </div>
+          ) : (
+            <table style={{ ...TABLE_STYLE, fontSize: 9.8 }}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
+                  <th style={{ ...TH_STYLE, width: "12%" }}>일자</th>
+                  <th style={{ ...TH_STYLE, width: "14%" }}>공장/라인</th>
+                  <th style={{ ...TH_STYLE, width: "19%" }}>점검항목</th>
+                  <th style={{ ...TH_STYLE, width: "34%", textAlign: "left" }}>
+                    지적 · 조치 내용
+                  </th>
+                  <th style={{ ...TH_STYLE, width: "7%" }}>결과</th>
+                  <th style={{ ...TH_STYLE, width: "9%" }}>상태</th>
+                </tr>
+              </thead>
+              <tbody>
+                {patrolItems.map((it, idx) => (
+                  <tr key={`pr_pt_${it.id}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {idx + 1}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
+                      {it.inspection_date}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {it.plant.replace("광양 ", "")}
+                      {it.line_name ? `(${it.line_name})` : ""}
+                    </td>
+                    <td style={TD_STYLE}>
+                      <div style={{ fontSize: 8.6, color: "#475569" }}>
+                        [{it.category}]
+                      </div>
+                      {it.check_item}
+                    </td>
+                    <td style={TD_STYLE}>
+                      <div>지적: {it.finding_text}</div>
+                      {it.action_text && (
+                        <div style={{ color: "#15803d", marginTop: 2 }}>
+                          조치: {it.action_text}
+                        </div>
+                      )}
+                    </td>
+                    <td
+                      style={{
+                        ...TD_STYLE,
+                        textAlign: "center",
+                        fontWeight: 800,
+                        color:
+                          it.inspection_result === "불량"
+                            ? "#dc2626"
+                            : it.inspection_result === "미흡"
+                            ? "#b45309"
+                            : "#15803d",
+                      }}
+                    >
+                      {it.inspection_result}
+                    </td>
+                    <td
+                      style={{
+                        ...TD_STYLE,
+                        textAlign: "center",
+                        fontWeight: 800,
+                        color:
+                          it.status === "개선완료"
+                            ? "#15803d"
+                            : it.status === "개선중"
+                            ? "#b45309"
+                            : "#dc2626",
+                      }}
+                    >
+                      {it.status}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
       )}
     </div>
   );

@@ -16,12 +16,16 @@ import {
   EvalDocKind,
   EvalDocPayloads,
   EvalItemDef,
-  EvalPlantKey,
+EvalPlantKey,
   EvalSectionKey,
+  EvalSharedFileEntry,
+  PpeRow151,
   calculateEvalProgress,
   carryOverPrevHalfData,
-createInitialCheckStatuses,
+  createEvalRowId,
+  createInitialCheckStatuses,
   createInitialDocPayloads,
+  makeSharedFileKey,
 } from "@/lib/partnerEvalConfig";
 import EvalFormsPartA, {
   EVAL_FORM_PART_A_CODES,
@@ -30,7 +34,15 @@ import EvalFormsPartB, {
   EVAL_FORM_PART_B_CODES,
 } from "@/components/partner-eval/EvalFormsPartB";
 import EvalPrintBundle from "@/components/partner-eval/EvalPrintBundle";
-
+import {
+  ActivityLogForm61,
+  EVAL_SHARED_FILE_CODES,
+  EvalRosterResponse,
+  EvalRosterWorker,
+  PatrolSummaryPanel72,
+  PatrolSummaryResponse,
+  SharedFilesPanel,
+} from "@/components/partner-eval/EvalLinkedModules";
 interface EvalCampaignSummary {
   id: string;
   title: string;
@@ -295,8 +307,35 @@ const [notice, setNotice] = useState<{
   const [printIncludeDocs, setPrintIncludeDocs] = useState<boolean>(true);
   const [printIncludeNaPrevention, setPrintIncludeNaPrevention] =
     useState<boolean>(false);
-  const [printPpeExtraBlankRows, setPrintPpeExtraBlankRows] =
+const [printPpeExtraBlankRows, setPrintPpeExtraBlankRows] =
     useState<number>(3);
+  const [printIncludeActivityLog, setPrintIncludeActivityLog] =
+    useState<boolean>(true);
+  const [printIncludePatrolSummary, setPrintIncludePatrolSummary] =
+    useState<boolean>(true);
+
+  // 7.2 순회점검 자동 요약표 상태
+  const [patrolSummary, setPatrolSummary] =
+    useState<PatrolSummaryResponse | null>(null);
+  const [patrolLoading, setPatrolLoading] = useState<boolean>(false);
+  const [patrolError, setPatrolError] = useState<string>("");
+
+  // 15.1 worker_roster 명단 불러오기 모달 상태
+  const [showRosterModal, setShowRosterModal] = useState<boolean>(false);
+  const [rosterLoading, setRosterLoading] = useState<boolean>(false);
+  const [rosterError, setRosterError] = useState<string>("");
+  const [rosterWorkers, setRosterWorkers] = useState<EvalRosterWorker[]>([]);
+  const [selectedRosterKeys, setSelectedRosterKeys] = useState<
+    Record<string, boolean>
+  >({});
+  const [rosterPpeItemName, setRosterPpeItemName] = useState<string>("안전모");
+  const [rosterPpeSpec, setRosterPpeSpec] = useState<string>("");
+  const [rosterPpeQty, setRosterPpeQty] = useState<string>("1");
+  const [rosterPpeDate, setRosterPpeDate] = useState<string>(() => {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  });
 
   const isClosed = Boolean(campaign?.is_closed);
 
@@ -321,6 +360,9 @@ const [notice, setNotice] = useState<{
     setIsDirty(false);
     setExpandedCode(null);
 
+setPatrolSummary(null);
+    setPatrolError("");
+
     if (profile && res.campaign) {
       setCheckStatuses(mergeCheckStatuses(res.doc?.check_statuses));
       setDocPayloads(
@@ -332,6 +374,135 @@ const [notice, setNotice] = useState<{
         )
       );
     }
+  }
+
+  async function loadPatrolSummary(force = false) {
+    if (!token || !campaign) return;
+    if (!force && patrolSummary && !patrolError) return;
+    if (patrolLoading) return;
+
+    setPatrolLoading(true);
+    setPatrolError("");
+    const { data, error } = await supabase.rpc(
+      "eval_partner_get_patrol_summary",
+      {
+        p_token: token,
+        p_pin: activePin,
+        p_campaign_id: campaign.id,
+      }
+    );
+    setPatrolLoading(false);
+
+    if (error) {
+      setPatrolError(
+        `순회점검 조회 오류: ${error.message} (6단계 SQL 실행 여부를 확인해 주세요)`
+      );
+      return;
+    }
+
+    const res = data as PatrolSummaryResponse;
+    if (!res?.ok) {
+      setPatrolError(res?.message || "순회점검 요약을 불러오지 못했습니다.");
+      return;
+    }
+    setPatrolSummary(res);
+  }
+
+  useEffect(() => {
+    if (
+      unlocked &&
+      campaign &&
+      expandedCode === "7.2" &&
+      !patrolSummary &&
+      !patrolLoading &&
+      !patrolError
+    ) {
+      loadPatrolSummary(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unlocked, campaign, expandedCode]);
+
+  async function handleOpenRosterModal() {
+    if (!token || isClosed) return;
+    setShowRosterModal(true);
+    setRosterLoading(true);
+    setRosterError("");
+    setRosterWorkers([]);
+    setSelectedRosterKeys({});
+
+    const { data, error } = await supabase.rpc("eval_partner_get_roster", {
+      p_token: token,
+      p_pin: activePin,
+    });
+    setRosterLoading(false);
+
+    if (error) {
+      setRosterError(
+        `기준 명단 조회 오류: ${error.message} (6단계 SQL 실행 여부를 확인해 주세요)`
+      );
+      return;
+    }
+
+    const res = data as EvalRosterResponse;
+    if (!res?.ok) {
+      const colInfo =
+        res?.columns && res.columns.length > 0
+          ? ` (확인된 컬럼: ${res.columns.join(", ")})`
+          : "";
+      setRosterError(
+        `${res?.message || "기준 명단을 불러오지 못했습니다."}${colInfo}`
+      );
+      return;
+    }
+
+    const seen: Record<string, boolean> = {};
+    const list: EvalRosterWorker[] = [];
+    const defaultChecks: Record<string, boolean> = {};
+    const rawWorkers = res.workers || [];
+
+    for (let i = 0; i < rawWorkers.length; i++) {
+      const w = rawWorkers[i];
+      const key = `${w.name}__${w.role}__${w.plant}`;
+      if (seen[key]) continue;
+      seen[key] = true;
+      list.push({ ...w, key });
+      defaultChecks[key] = true;
+    }
+
+    list.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    setRosterWorkers(list);
+    setSelectedRosterKeys(defaultChecks);
+  }
+
+  function handleApplyRosterToPpe() {
+    if (isClosed) return;
+    const prevPpe = docPayloads["15.1"] || { rows: [] };
+    const nextAdded: PpeRow151[] = [];
+    for (let i = 0; i < rosterWorkers.length; i++) {
+      const w = rosterWorkers[i];
+      if (!selectedRosterKeys[w.key]) continue;
+      nextAdded.push({
+        id: createEvalRowId("ppe"),
+        workerName: w.name,
+        role: w.role,
+        itemName: rosterPpeItemName.trim(),
+        spec: rosterPpeSpec.trim(),
+        quantity: rosterPpeQty.trim() || "1",
+        issuedDate: rosterPpeDate,
+        note: "",
+      });
+    }
+
+    if (nextAdded.length === 0) {
+      alert("추가할 작업자를 1명 이상 선택해 주세요.");
+      return;
+    }
+
+    updateDocPayload("15.1", { rows: [...prevPpe.rows, ...nextAdded] });
+    setShowRosterModal(false);
+    showSuccess(
+      `기준 명단 ${nextAdded.length}명을 15.1 개인보호구 지급대장에 추가했습니다. 확인 후 [임시저장]을 눌러 주세요.`
+    );
   }
 
   async function requestBundle(
@@ -738,6 +909,9 @@ function updateCheckMemo(code: string, nextMemo: string) {
 
 function handleOpenPrintPreview() {
     setShowPrintPreview(true);
+    if (printIncludePatrolSummary && !patrolSummary && !patrolLoading) {
+      loadPatrolSummary(false);
+    }
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -1352,13 +1526,15 @@ return (
                 >
                   ← 작성 화면으로 돌아가기
                 </button>
-                <button
+<button
                   type="button"
                   className="btn"
                   disabled={
                     !printIncludeCover &&
                     !printIncludeChecklist &&
-                    !printIncludeDocs
+                    !printIncludeDocs &&
+                    !printIncludeActivityLog &&
+                    !printIncludePatrolSummary
                   }
                   onClick={handleExecutePrint}
                   style={{
@@ -1429,7 +1605,7 @@ return (
                 />
                 작성 서류 묶음 (9종)
               </label>
-              <label
+<label
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -1446,6 +1622,42 @@ return (
                   }
                 />
                 17.2 해당없음 페이지도 포함
+              </label>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={printIncludeActivityLog}
+                  onChange={(e) => setPrintIncludeActivityLog(e.target.checked)}
+                />
+                6.1 무재해 활동 일지
+              </label>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={printIncludePatrolSummary}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setPrintIncludePatrolSummary(checked);
+                    if (checked && !patrolSummary && !patrolLoading) {
+                      loadPatrolSummary(false);
+                    }
+                  }}
+                />
+                7.2 순회점검 요약표
               </label>
               <label
                 style={{
@@ -2229,7 +2441,7 @@ partner={
                                     onChangePayload={updateDocPayload}
                                     onChangeStatus={updateCheckStatus}
                                   />
-                                ) : EVAL_FORM_PART_B_CODES.indexOf(
+) : EVAL_FORM_PART_B_CODES.indexOf(
                                     item.code
                                   ) !== -1 ? (
                                   <EvalFormsPartB
@@ -2239,20 +2451,74 @@ partner={
                                     docPayloads={docPayloads}
                                     onChangePayload={updateDocPayload}
                                     onChangeStatus={updateCheckStatus}
+                                    rosterActionSlot={
+                                      item.code === "15.1" ? (
+                                        <button
+                                          type="button"
+                                          className="btn secondary"
+                                          disabled={isClosed}
+                                          onClick={handleOpenRosterModal}
+                                          style={{
+                                            padding: "5px 10px",
+                                            fontSize: 12,
+                                            fontWeight: 700,
+                                            color: "#0f766e",
+                                            borderColor: "#99f6e4",
+                                            background: "#f0fdfa",
+                                          }}
+                                        >
+                                          👥 기준 명단 불러오기
+                                        </button>
+                                      ) : undefined
+                                    }
                                   />
                                 ) : item.kind === "photo_log_check" ? (
-                                  <span style={{ color: "#475569" }}>
-                                    📷 [6.1] 자체 무재해 활동 결과서(사진 1~2장 압축 첨부·A4 출력)는 6단계에서 연결됩니다.
-                                  </span>
+                                  <ActivityLogForm61
+                                    doc={docPayloads["6.1"]}
+                                    disabled={isClosed}
+                                    onUpdate={(next) =>
+                                      updateDocPayload("6.1", next)
+                                    }
+                                    onChangeStatus={(st) =>
+                                      updateCheckStatus("6.1", st)
+                                    }
+                                  />
                                 ) : item.kind === "patrol_check" ? (
-                                  <span style={{ color: "#475569" }}>
-                                    📊 [7.2] 안전 순회점검 지적·조치 자동 요약표 연동은 6단계에서 연결됩니다.
-                                  </span>
-                                ) : (
-                                  <span style={{ color: "#475569" }}>
-                                    📥 위험성평가 업로드 파일 다운로드·인쇄 연동은 6단계에서 연결됩니다.
-                                  </span>
-                                )}
+                                  <PatrolSummaryPanel72
+                                    summary={patrolSummary}
+                                    loading={patrolLoading}
+                                    error={patrolError}
+                                    disabled={isClosed}
+                                    onRefresh={() => loadPatrolSummary(true)}
+                                    onMarkComplete={() =>
+                                      updateCheckStatus("7.2", "보유")
+                                    }
+                                  />
+                                ) : EVAL_SHARED_FILE_CODES.indexOf(
+                                    item.code
+                                  ) !== -1 ? (
+                                  <SharedFilesPanel
+                                    code={item.code}
+                                    files={
+                                      ((campaign.shared_files &&
+                                        campaign.shared_files[
+                                          makeSharedFileKey(
+                                            pinProfile?.partner ||
+                                              metaInfo?.partner ||
+                                              "",
+                                            pinProfile?.plant ||
+                                              metaInfo?.plant ||
+                                              "전체"
+                                          )
+                                        ]) ||
+                                        {})[item.code] || []
+                                    }
+                                    disabled={isClosed}
+                                    onMarkComplete={() =>
+                                      updateCheckStatus(item.code, "보유")
+                                    }
+                                  />
+                                ) : null}
                               </div>
                             )}
                           </div>
@@ -2358,7 +2624,7 @@ partner={
               : undefined
           }
         >
-          <EvalPrintBundle
+<EvalPrintBundle
             campaign={campaign}
             partner={pinProfile?.partner || metaInfo?.partner || ""}
             plant={pinProfile?.plant || metaInfo?.plant || "전체"}
@@ -2371,7 +2637,290 @@ partner={
             includeDocs={printIncludeDocs}
             includeNaPrevention={printIncludeNaPrevention}
             ppeExtraBlankRows={printPpeExtraBlankRows}
+            includeActivityLog={printIncludeActivityLog}
+            includePatrolSummary={printIncludePatrolSummary}
+            patrolSummary={patrolSummary}
+            sharedFilesByCode={
+              ((campaign.shared_files &&
+                campaign.shared_files[
+                  makeSharedFileKey(
+                    pinProfile?.partner || metaInfo?.partner || "",
+                    pinProfile?.plant || metaInfo?.plant || "전체"
+                  )
+                ]) ||
+                {}) as Record<string, EvalSharedFileEntry[]>
+            }
           />
+        </div>
+      )}
+
+      {/* 15.1 기준 명단(worker_roster) 불러오기 모달 */}
+      {showRosterModal && (
+        <div
+          className="no-print"
+          onClick={() => setShowRosterModal(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.6)",
+            zIndex: 1350,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="card"
+            style={{
+              maxWidth: 560,
+              width: "100%",
+              maxHeight: "88vh",
+              overflowY: "auto",
+              padding: 20,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                borderBottom: "1px solid #e2e8f0",
+                paddingBottom: 10,
+                marginBottom: 12,
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: 16 }}>
+                  👥 기준 명단 불러오기 (15.1 보호구 지급대장)
+                </h3>
+                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  품목·지급일을 정한 뒤 추가할 작업자를 체크해 주세요.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ padding: "4px 9px", fontSize: 12 }}
+                onClick={() => setShowRosterModal(false)}
+              >
+                닫기
+              </button>
+            </div>
+
+            {rosterLoading ? (
+              <div style={{ padding: 24, textAlign: "center", fontSize: 13 }}>
+                기준 명단을 불러오는 중...
+              </div>
+            ) : rosterError ? (
+              <div
+                style={{
+                  padding: 12,
+                  borderRadius: 8,
+                  background: "#fef2f2",
+                  border: "1px solid #fca5a5",
+                  color: "#dc2626",
+                  fontSize: 12.5,
+                  lineHeight: 1.5,
+                }}
+              >
+                ⚠️ {rosterError}
+              </div>
+            ) : rosterWorkers.length === 0 ? (
+              <div className="empty">
+                등록된 본인 업체 기준 명단이 없습니다. 15.1 표에서 직접 행을
+                추가해 주세요.
+              </div>
+            ) : (
+              <>
+                <div className="formgrid" style={{ marginBottom: 10 }}>
+                  <div className="field">
+                    <label style={{ fontSize: 12 }}>지급 품목</label>
+                    <input
+                      className="input"
+                      value={rosterPpeItemName}
+                      onChange={(e) => setRosterPpeItemName(e.target.value)}
+                      placeholder="예: 안전모"
+                    />
+                  </div>
+                  <div className="field">
+                    <label style={{ fontSize: 12 }}>규격 / 사이즈</label>
+                    <input
+                      className="input"
+                      value={rosterPpeSpec}
+                      onChange={(e) => setRosterPpeSpec(e.target.value)}
+                      placeholder="예: 프리 / 270mm"
+                    />
+                  </div>
+                  <div className="field">
+                    <label style={{ fontSize: 12 }}>수량</label>
+                    <input
+                      className="input"
+                      value={rosterPpeQty}
+                      onChange={(e) => setRosterPpeQty(e.target.value)}
+                      placeholder="1"
+                    />
+                  </div>
+                  <div className="field">
+                    <label style={{ fontSize: 12 }}>지급일</label>
+                    <input
+                      type="date"
+                      className="input"
+                      value={rosterPpeDate}
+                      onChange={(e) => setRosterPpeDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 5,
+                    flexWrap: "wrap",
+                    marginBottom: 10,
+                  }}
+                >
+                  {[
+                    "안전모",
+                    "안전화",
+                    "귀마개",
+                    "보안경",
+                    "방진마스크",
+                    "안전장갑",
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setRosterPpeItemName(preset)}
+                      style={{
+                        padding: "3px 9px",
+                        borderRadius: 999,
+                        border:
+                          rosterPpeItemName === preset
+                            ? "1.5px solid #0f766e"
+                            : "1px solid #cbd5e1",
+                        background:
+                          rosterPpeItemName === preset ? "#ccfbf1" : "#ffffff",
+                        color:
+                          rosterPpeItemName === preset ? "#0f766e" : "#334155",
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 6,
+                    fontSize: 12.5,
+                  }}
+                >
+                  <b>대상 작업자 ({rosterWorkers.length}명)</b>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      style={{ padding: "2px 8px", fontSize: 11.5 }}
+                      onClick={() => {
+                        const allOn: Record<string, boolean> = {};
+                        for (const w of rosterWorkers) allOn[w.key] = true;
+                        setSelectedRosterKeys(allOn);
+                      }}
+                    >
+                      전체 선택
+                    </button>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      style={{ padding: "2px 8px", fontSize: 11.5 }}
+                      onClick={() => setSelectedRosterKeys({})}
+                    >
+                      전체 해제
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    maxHeight: 220,
+                    overflowY: "auto",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 8,
+                    padding: 6,
+                    background: "#f8fafc",
+                    marginBottom: 14,
+                  }}
+                >
+                  {rosterWorkers.map((w) => (
+                    <label
+                      key={w.key}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        padding: "5px 8px",
+                        borderRadius: 6,
+                        cursor: "pointer",
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedRosterKeys[w.key])}
+                        onChange={(e) =>
+                          setSelectedRosterKeys((prev) => ({
+                            ...prev,
+                            [w.key]: e.target.checked,
+                          }))
+                        }
+                      />
+                      <b>{w.name}</b>
+                      <span className="muted">
+                        {w.role || ""}
+                        {w.plant ? ` · ${w.plant}` : ""}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    gap: 8,
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => setShowRosterModal(false)}
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={handleApplyRosterToPpe}
+                    style={{
+                      background: "#0f766e",
+                      borderColor: "#0f766e",
+                      fontWeight: 800,
+                    }}
+                  >
+                    선택 인원 지급대장에 추가
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

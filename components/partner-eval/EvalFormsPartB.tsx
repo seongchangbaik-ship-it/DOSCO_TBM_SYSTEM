@@ -745,9 +745,9 @@ function PpeForm151({
 
   return (
     <div>
-      <FormHeaderBar
+<FormHeaderBar
         title="15.1 개인보호구 지급대장"
-        desc="인쇄 시 우측에 수기 수령 서명란(빈칸)이 자동으로 출력됩니다. 기준 명단(worker_roster) 자동 불러오기는 6단계에서 연결됩니다."
+        desc="인쇄 시 우측에 수기 수령 서명란(빈칸)이 자동으로 출력됩니다. [기준 명단 불러오기]로 인원을 일괄 추가할 수 있습니다."
         disabled={disabled}
         onMarkComplete={onMarkComplete}
       />

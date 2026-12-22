@@ -12,13 +12,22 @@ import {
   EvalCheckStatus,
   EvalCompanyDocRow,
   EvalCompanyPinRow,
-  EvalHalf,
+EvalHalf,
   EvalPlantKey,
+  EvalSharedFileEntry,
   EvalSubmissionMode,
   calculateEvalProgress,
   createInitialCheckStatuses,
   createInitialDocPayloads,
+  makeSharedFileKey,
 } from "@/lib/partnerEvalConfig";
+import {
+  EVAL_SHARED_FILE_CODES,
+  EVAL_SHARED_FILE_LABELS,
+  formatFileSizeShort,
+} from "@/components/partner-eval/EvalLinkedModules";
+
+const EVAL_FILES_BUCKET = "eval-files";
 
 // lib/siteUrl.ts 내용을 확인한 뒤 import로 교체 가능합니다.
 const FIXED_SITE_URL = "https://dosco-tbm-system.pages.dev";
@@ -196,8 +205,13 @@ export default function PartnerEvalAdminTab() {
   const [pinDraftActive, setPinDraftActive] = useState<boolean>(true);
   const [savingPin, setSavingPin] = useState<boolean>(false);
 
-  // 25개 서류 체크 현황 미리보기 모달
+// 25개 서류 체크 현황 미리보기 모달
   const [previewSlot, setPreviewSlot] = useState<EvalTargetSlot | null>(null);
+
+  // 위험성평가 파일 업로드 모달 (8.1 / 9.1 / 10.1 / 17.1)
+  const [fileModalSlot, setFileModalSlot] = useState<EvalTargetSlot | null>(null);
+  const [uploadingFileCode, setUploadingFileCode] = useState<string | null>(null);
+  const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
 
   const selectedCampaign =
     campaigns.find((c) => c.id === selectedCampaignId) || null;
@@ -731,6 +745,185 @@ export default function PartnerEvalAdminTab() {
     }
   }
 
+function getSharedFilesCount(slot: EvalTargetSlot): number {
+    if (!selectedCampaign?.shared_files) return 0;
+    const companyMap =
+      selectedCampaign.shared_files[makeSharedFileKey(slot.partner, slot.plant)] ||
+      {};
+    let total = 0;
+    for (const code of EVAL_SHARED_FILE_CODES) {
+      total += (companyMap[code] || []).length;
+    }
+    return total;
+  }
+
+  async function handleUploadSharedFile(
+    slot: EvalTargetSlot,
+    code: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !selectedCampaign) return;
+
+    if (file.size > 20 * 1024 * 1024) {
+      alert("파일 크기는 20MB 이하만 업로드할 수 있습니다.");
+      return;
+    }
+
+    setUploadingFileCode(code);
+    let uploadedPath = "";
+    try {
+      const extMatch = file.name.match(/\.([a-zA-Z0-9]+)$/);
+      const safeExt = extMatch ? extMatch[1].toLowerCase() : "bin";
+      const safeCode = code.replace(".", "_");
+      uploadedPath = `${selectedCampaign.id}/${safeCode}/${Date.now()}_${Math.random()
+        .toString(36)
+        .slice(2, 8)}.${safeExt}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from(EVAL_FILES_BUCKET)
+        .upload(uploadedPath, file, {
+          upsert: false,
+          contentType: file.type || "application/octet-stream",
+        });
+
+      if (uploadErr) {
+        throw new Error(`Storage 업로드 실패: ${uploadErr.message}`);
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from(EVAL_FILES_BUCKET)
+        .getPublicUrl(uploadedPath);
+
+      const newEntry: EvalSharedFileEntry = {
+        id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        name: file.name,
+        url: publicUrlData.publicUrl,
+        path: uploadedPath,
+        uploaded_at: new Date().toISOString(),
+        size: file.size,
+      };
+
+      const { data: freshCamp, error: freshErr } = await supabase
+        .from("eval_campaigns")
+        .select("shared_files")
+        .eq("id", selectedCampaign.id)
+        .single();
+
+      if (freshErr) throw new Error(freshErr.message);
+
+      const prevAll =
+        ((freshCamp?.shared_files || {}) as Record<
+          string,
+          Record<string, EvalSharedFileEntry[]>
+        >);
+      const slotKey = makeSharedFileKey(slot.partner, slot.plant);
+      const prevCompany = prevAll[slotKey] || {};
+      const prevList = prevCompany[code] || [];
+
+      const nextAll: Record<string, Record<string, EvalSharedFileEntry[]>> = {
+        ...prevAll,
+        [slotKey]: {
+          ...prevCompany,
+          [code]: [...prevList, newEntry],
+        },
+      };
+
+      const { error: updErr } = await supabase
+        .from("eval_campaigns")
+        .update({ shared_files: nextAll })
+        .eq("id", selectedCampaign.id);
+
+      if (updErr) throw new Error(updErr.message);
+
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === selectedCampaign.id ? { ...c, shared_files: nextAll } : c
+        )
+      );
+      showSuccess(`[${slot.partner} · ${code}] '${file.name}' 파일이 업로드되었습니다.`);
+    } catch (err) {
+      if (uploadedPath) {
+        await supabase.storage.from(EVAL_FILES_BUCKET).remove([uploadedPath]);
+      }
+      showError(
+        err instanceof Error
+          ? `파일 업로드 실패: ${err.message}`
+          : "파일 업로드 중 오류가 발생했습니다."
+      );
+    } finally {
+      setUploadingFileCode(null);
+    }
+  }
+
+  async function handleDeleteSharedFile(
+    slot: EvalTargetSlot,
+    code: string,
+    targetFile: EvalSharedFileEntry
+  ) {
+    if (!selectedCampaign) return;
+    if (!window.confirm(`[${code}] '${targetFile.name}' 파일을 삭제하시겠습니까?`)) {
+      return;
+    }
+
+    setDeletingFileId(targetFile.id);
+    try {
+      const { data: freshCamp, error: freshErr } = await supabase
+        .from("eval_campaigns")
+        .select("shared_files")
+        .eq("id", selectedCampaign.id)
+        .single();
+
+      if (freshErr) throw new Error(freshErr.message);
+
+      const prevAll =
+        ((freshCamp?.shared_files || {}) as Record<
+          string,
+          Record<string, EvalSharedFileEntry[]>
+        >);
+      const slotKey = makeSharedFileKey(slot.partner, slot.plant);
+      const prevCompany = prevAll[slotKey] || {};
+      const nextList = (prevCompany[code] || []).filter(
+        (f) => f.id !== targetFile.id
+      );
+
+      const nextAll: Record<string, Record<string, EvalSharedFileEntry[]>> = {
+        ...prevAll,
+        [slotKey]: {
+          ...prevCompany,
+          [code]: nextList,
+        },
+      };
+
+      const { error: updErr } = await supabase
+        .from("eval_campaigns")
+        .update({ shared_files: nextAll })
+        .eq("id", selectedCampaign.id);
+
+      if (updErr) throw new Error(updErr.message);
+
+      if (targetFile.path) {
+        await supabase.storage.from(EVAL_FILES_BUCKET).remove([targetFile.path]);
+      }
+
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === selectedCampaign.id ? { ...c, shared_files: nextAll } : c
+        )
+      );
+      showSuccess(`[${slot.partner} · ${code}] 파일이 삭제되었습니다.`);
+    } catch (err) {
+      showError(
+        err instanceof Error
+          ? `파일 삭제 실패: ${err.message}`
+          : "파일 삭제 중 오류가 발생했습니다."
+      );
+    } finally {
+      setDeletingFileId(null);
+    }
+  }
+
   // 현재 회차 대상 목록 및 통계 계산
   const targetSlots: EvalTargetSlot[] = selectedCampaign
     ? getTargetsForMode(selectedCampaign.submission_mode)
@@ -834,9 +1027,8 @@ export default function PartnerEvalAdminTab() {
             <h2 style={{ margin: 0, fontSize: 17 }}>
               📁 협력업체 반기 안전보건 평가 관리
             </h2>
-            <p className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
-              반기 평가 회차를 생성하고 업체별 전용 링크·PIN, 제출 진행률, 마감 잠금 및 관리자 확인을 관리합니다.
-              (위험성평가 파일 업로드 기능은 6단계에서 연결됩니다.)
+<p className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
+              반기 평가 회차를 생성하고 업체별 전용 링크·PIN, 위험성평가 파일 업로드(8.1~10.1·17.1), 제출 진행률, 마감 잠금 및 관리자 확인을 관리합니다.
             </p>
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -1645,13 +1837,28 @@ export default function PartnerEvalAdminTab() {
                                   미보유 {progress.missingCount}건
                                 </span>
                               )}
-                              <button
+<button
                                 type="button"
                                 className="btn secondary"
                                 style={{ padding: "2px 7px", fontSize: 11 }}
                                 onClick={() => setPreviewSlot(slot)}
                               >
                                 25항목 보기
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{
+                                  padding: "2px 7px",
+                                  fontSize: 11,
+                                  color: "#b45309",
+                                  borderColor: "#fcd34d",
+                                  background: "#fffbeb",
+                                  fontWeight: 700,
+                                }}
+                                onClick={() => setFileModalSlot(slot)}
+                              >
+                                📎 위평 파일 ({getSharedFilesCount(slot)})
                               </button>
                             </div>
                           </td>
@@ -2184,9 +2391,208 @@ export default function PartnerEvalAdminTab() {
                 </div>
               );
             })}
-          </div>
+</div>
         </div>
       )}
+
+      {/* 위험성평가 파일 업로드 모달 (8.1 / 9.1 / 10.1 / 17.1) */}
+      {fileModalSlot && selectedCampaign && (() => {
+        const modalSlotKey = makeSharedFileKey(
+          fileModalSlot.partner,
+          fileModalSlot.plant
+        );
+        const modalCompanyFiles =
+          (selectedCampaign.shared_files &&
+            selectedCampaign.shared_files[modalSlotKey]) ||
+          {};
+
+        return (
+          <div
+            onClick={() => setFileModalSlot(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(15, 23, 42, 0.55)",
+              zIndex: 1300,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 16,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="card"
+              style={{
+                maxWidth: 680,
+                width: "100%",
+                maxHeight: "88vh",
+                overflowY: "auto",
+                padding: 20,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  borderBottom: "1px solid #e2e8f0",
+                  paddingBottom: 10,
+                  marginBottom: 12,
+                }}
+              >
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 16 }}>
+                    📎 {fileModalSlot.partner}
+                    {fileModalSlot.plant === "전체"
+                      ? ""
+                      : ` (${EVAL_PLANT_LABELS[fileModalSlot.plant].replace(
+                          "동아스틸(주) ",
+                          ""
+                        )})`}{" "}
+                    — 위험성평가 공유 파일 관리
+                  </h3>
+                  <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                    {selectedCampaign.title} · 업로드한 파일은 해당 업체 대표자
+                    화면에만 노출됩니다. (PDF, 엑셀, 한글, 이미지 / 최대 20MB)
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ padding: "4px 9px", fontSize: 12 }}
+                  onClick={() => setFileModalSlot(null)}
+                >
+                  닫기
+                </button>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                {EVAL_SHARED_FILE_CODES.map((code) => {
+                  const list = modalCompanyFiles[code] || [];
+                  const isUploading = uploadingFileCode === code;
+                  return (
+                    <div
+                      key={`adm_file_${code}`}
+                      style={{
+                        border: "1px solid #cbd5e1",
+                        borderRadius: 10,
+                        padding: 12,
+                        background: "#f8fafc",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          gap: 8,
+                          marginBottom: list.length > 0 ? 8 : 0,
+                        }}
+                      >
+                        <b style={{ fontSize: 13.5, color: "#0f172a" }}>
+                          {code} {EVAL_SHARED_FILE_LABELS[code]} ({list.length}건)
+                        </b>
+                        <label
+                          className="btn"
+                          style={{
+                            padding: "5px 11px",
+                            fontSize: 12,
+                            fontWeight: 700,
+                            background: "#b45309",
+                            borderColor: "#b45309",
+                            cursor: isUploading ? "wait" : "pointer",
+                            margin: 0,
+                          }}
+                        >
+                          {isUploading ? "업로드 중..." : "+ 파일 업로드"}
+                          <input
+                            type="file"
+                            disabled={isUploading}
+                            style={{ display: "none" }}
+                            onChange={(e) =>
+                              handleUploadSharedFile(fileModalSlot, code, e)
+                            }
+                          />
+                        </label>
+                      </div>
+
+                      {list.length === 0 ? (
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          등록된 파일 없음
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
+                          }}
+                        >
+                          {list.map((f) => (
+                            <div
+                              key={f.id}
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                gap: 8,
+                                background: "#ffffff",
+                                border: "1px solid #e2e8f0",
+                                borderRadius: 7,
+                                padding: "6px 10px",
+                                fontSize: 12,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <a
+                                  href={f.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{
+                                    fontWeight: 700,
+                                    color: "#1d4ed8",
+                                    wordBreak: "break-all",
+                                  }}
+                                >
+                                  {f.name}
+                                </a>
+                                <span
+                                  className="muted"
+                                  style={{ marginLeft: 6, fontSize: 11 }}
+                                >
+                                  {f.size ? formatFileSizeShort(f.size) : ""}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                disabled={deletingFileId === f.id}
+                                onClick={() =>
+                                  handleDeleteSharedFile(fileModalSlot, code, f)
+                                }
+                                style={{
+                                  padding: "3px 8px",
+                                  fontSize: 11,
+                                  color: "#dc2626",
+                                }}
+                              >
+                                {deletingFileId === f.id ? "삭제..." : "삭제"}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
