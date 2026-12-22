@@ -409,6 +409,46 @@ async function removePatrolPhotoByUrl(url: string) {
   }
 }
 
+function buildPatrolPhotoFilename(
+  row: PatrolItemRow,
+  kind: "before" | "after"
+): string {
+  const kindLabel = kind === "before" ? "개선전" : "개선후";
+  const sanitize = (s: string) =>
+    (s || "").replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, "").trim();
+  const parts = [
+    sanitize(row.inspection_date),
+    sanitize(row.plant),
+    sanitize(row.partner),
+    sanitize(row.line_name),
+    kindLabel,
+  ].filter(Boolean);
+  return `${parts.join("_")}.jpg`;
+}
+
+async function downloadPatrolPhoto(url: string, filename: string) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+    alert(
+      "자동 다운로드가 제한되어 새 창으로 원본 사진을 열었습니다.\nPC: 마우스 우클릭 → '다른 이름으로 이미지 저장'\n휴대폰: 사진을 길게 눌러 저장해 주세요."
+    );
+  }
+}
+
 export default function SuperAdminWorkspacePage() {
   // 본인(통합 관리자) 전용 인증 상태
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -451,8 +491,11 @@ const [formAction, setFormAction] = useState("");
   const [filterMonth, setFilterMonth] = useState(getCurrentYm());
   const [filterPlant, setFilterPlant] = useState<string>("전체");
   const [filterPartner, setFilterPartner] = useState<string>("전체");
-  const [filterStatus, setFilterStatus] = useState<string>("전체");
+const [filterStatus, setFilterStatus] = useState<string>("전체");
   const [uploadingAfterId, setUploadingAfterId] = useState<string | null>(null);
+  const [downloadingPhotoKey, setDownloadingPhotoKey] = useState<string | null>(
+    null
+  );
 
 // 2) 일일 순회점검 일지(기간 출력·월수금 자동 기본·공휴일 제외) 상태
   const [dailyStartDate, setDailyStartDate] = useState(
@@ -1391,6 +1434,22 @@ if (editingItem?.id === row.id) {
     }
     setItems((prev) => prev.filter((it) => it.id !== row.id));
     setDailyRangeItems((prev) => prev.filter((it) => it.id !== row.id));
+  }
+
+async function handleDownloadPhoto(
+    row: PatrolItemRow,
+    kind: "before" | "after"
+  ) {
+    const url =
+      kind === "before" ? row.before_photo_url : row.after_photo_url;
+    if (!url) return;
+    const key = `${row.id}_${kind}`;
+    setDownloadingPhotoKey(key);
+    try {
+      await downloadPatrolPhoto(url, buildPatrolPhotoFilename(row, kind));
+    } finally {
+      setDownloadingPhotoKey(null);
+    }
   }
 
   // 월별 협의체 집계표 엑셀(CSV) 다운로드
@@ -2627,7 +2686,7 @@ const rowResult = resolveItemResult(row);
                           )}
                         </div>
 
-                        {(row.before_photo_url || row.after_photo_url) && (
+{(row.before_photo_url || row.after_photo_url) && (
                           <div
                             style={{
                               display: "grid",
@@ -2656,16 +2715,75 @@ const rowResult = resolveItemResult(row);
                                 개선 전 (Before)
                               </div>
                               {row.before_photo_url ? (
-                                <img
-                                  src={row.before_photo_url}
-                                  alt="개선 전"
-                                  style={{
-                                    width: "100%",
-                                    maxHeight: 190,
-                                    objectFit: "contain",
-                                    borderRadius: 6,
-                                  }}
-                                />
+                                <>
+                                  <a
+                                    href={row.before_photo_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="클릭하여 원본 크기로 보기"
+                                    style={{ display: "block" }}
+                                  >
+                                    <img
+                                      src={row.before_photo_url}
+                                      alt="개선 전"
+                                      style={{
+                                        width: "100%",
+                                        maxHeight: 190,
+                                        objectFit: "contain",
+                                        borderRadius: 6,
+                                        display: "block",
+                                      }}
+                                    />
+                                  </a>
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      justifyContent: "center",
+                                      gap: 6,
+                                      flexWrap: "wrap",
+                                      marginTop: 6,
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="btn secondary"
+                                      disabled={
+                                        downloadingPhotoKey ===
+                                        `${row.id}_before`
+                                      }
+                                      style={{
+                                        padding: "4px 10px",
+                                        fontSize: 11.5,
+                                        fontWeight: 700,
+                                        color: "#1d4ed8",
+                                        borderColor: "#bfdbfe",
+                                        background: "#eff6ff",
+                                      }}
+                                      onClick={() =>
+                                        handleDownloadPhoto(row, "before")
+                                      }
+                                    >
+                                      {downloadingPhotoKey ===
+                                      `${row.id}_before`
+                                        ? "저장 중..."
+                                        : "📥 사진 다운로드"}
+                                    </button>
+                                    <a
+                                      href={row.before_photo_url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="btn secondary"
+                                      style={{
+                                        padding: "4px 9px",
+                                        fontSize: 11.5,
+                                        textDecoration: "none",
+                                        background: "#ffffff",
+                                      }}
+                                    >
+                                      🔍 원본 보기
+                                    </a>
+                                  </div>
+                                </>
                               ) : (
                                 <div className="muted" style={{ padding: "36px 0", fontSize: 12 }}>
                                   사진 없음
@@ -2693,16 +2811,75 @@ const rowResult = resolveItemResult(row);
                                 개선 후 (After)
                               </div>
                               {row.after_photo_url ? (
-                                <img
-                                  src={row.after_photo_url}
-                                  alt="개선 후"
-                                  style={{
-                                    width: "100%",
-                                    maxHeight: 190,
-                                    objectFit: "contain",
-                                    borderRadius: 6,
-                                  }}
-                                />
+                                <>
+                                  <a
+                                    href={row.after_photo_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="클릭하여 원본 크기로 보기"
+                                    style={{ display: "block" }}
+                                  >
+                                    <img
+                                      src={row.after_photo_url}
+                                      alt="개선 후"
+                                      style={{
+                                        width: "100%",
+                                        maxHeight: 190,
+                                        objectFit: "contain",
+                                        borderRadius: 6,
+                                        display: "block",
+                                      }}
+                                    />
+                                  </a>
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      justifyContent: "center",
+                                      gap: 6,
+                                      flexWrap: "wrap",
+                                      marginTop: 6,
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="btn secondary"
+                                      disabled={
+                                        downloadingPhotoKey ===
+                                        `${row.id}_after`
+                                      }
+                                      style={{
+                                        padding: "4px 10px",
+                                        fontSize: 11.5,
+                                        fontWeight: 700,
+                                        color: "#1d4ed8",
+                                        borderColor: "#bfdbfe",
+                                        background: "#eff6ff",
+                                      }}
+                                      onClick={() =>
+                                        handleDownloadPhoto(row, "after")
+                                      }
+                                    >
+                                      {downloadingPhotoKey ===
+                                      `${row.id}_after`
+                                        ? "저장 중..."
+                                        : "📥 사진 다운로드"}
+                                    </button>
+                                    <a
+                                      href={row.after_photo_url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="btn secondary"
+                                      style={{
+                                        padding: "4px 9px",
+                                        fontSize: 11.5,
+                                        textDecoration: "none",
+                                        background: "#ffffff",
+                                      }}
+                                    >
+                                      🔍 원본 보기
+                                    </a>
+                                  </div>
+                                </>
                               ) : (
                                 <div className="muted" style={{ padding: "36px 0", fontSize: 12 }}>
                                   조치 완료 후 첨부
