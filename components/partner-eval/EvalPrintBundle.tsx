@@ -1,0 +1,1696 @@
+"use client";
+
+import React from "react";
+import {
+  EVAL_ITEMS,
+  EVAL_PLANT_LABELS,
+  EVAL_SECTIONS,
+  EvalCampaignRow,
+  EvalCheckEntry,
+  EvalCheckStatus,
+  EvalDocKind,
+  EvalDocPayloads,
+  EvalPlantKey,
+  calculateEvalProgress,
+  createDefaultAccidentHistoryDoc,
+  createDefaultAppointmentDoc,
+  createDefaultEduPlanDoc,
+  createDefaultEmergencyDoc,
+  createDefaultMachineDoc,
+  createDefaultOrgChartDoc,
+  createDefaultPolicyDoc,
+  createDefaultPpeDoc,
+  createDefaultPreventionDoc,
+} from "@/lib/partnerEvalConfig";
+
+interface EvalPrintBundleProps {
+  campaign: EvalCampaignRow;
+  partner: string;
+  plant: EvalPlantKey;
+  ceoName: string;
+  submittedAt: string | null;
+  checkStatuses: Record<string, EvalCheckEntry>;
+  docPayloads: EvalDocPayloads;
+  includeCover: boolean;
+  includeChecklist: boolean;
+  includeDocs: boolean;
+  includeNaPrevention: boolean;
+  ppeExtraBlankRows: number;
+}
+
+const SHEET_BASE_STYLE: React.CSSProperties = {
+  background: "#ffffff",
+  color: "#0f172a",
+  width: "210mm",
+  maxWidth: "100%",
+  margin: "0 auto 18px auto",
+  padding: "14mm 13mm",
+  boxSizing: "border-box",
+  borderRadius: 6,
+  border: "1px solid #cbd5e1",
+  boxShadow: "0 4px 16px rgba(15, 23, 42, 0.14)",
+  fontSize: 11.5,
+  lineHeight: 1.45,
+};
+
+const DOC_HEADER_STYLE: React.CSSProperties = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "flex-end",
+  borderBottom: "2px solid #0f172a",
+  paddingBottom: 7,
+  marginBottom: 12,
+  gap: 8,
+};
+
+const TABLE_STYLE: React.CSSProperties = {
+  width: "100%",
+  borderCollapse: "collapse",
+  fontSize: 10.8,
+  lineHeight: 1.38,
+};
+
+const TH_STYLE: React.CSSProperties = {
+  border: "1px solid #0f172a",
+  background: "#f1f5f9",
+  padding: "5px 6px",
+  fontWeight: 800,
+  textAlign: "center",
+  color: "#0f172a",
+};
+
+const TD_STYLE: React.CSSProperties = {
+  border: "1px solid #0f172a",
+  padding: "5px 6px",
+  verticalAlign: "middle",
+  color: "#0f172a",
+  wordBreak: "keep-all",
+};
+
+function formatKoreanDate(ymd: string | null | undefined): string {
+  if (!ymd) return "____년 __월 __일";
+  const parts = ymd.split("-");
+  if (parts.length !== 3) return ymd;
+  const y = Number(parts[0]);
+  const m = Number(parts[1]);
+  const d = Number(parts[2]);
+  if (!y || !m || !d) return ymd;
+  return `${y}년 ${m}월 ${d}일`;
+}
+
+function formatDateTimeShort(iso: string | null | undefined): string {
+  if (!iso) return "제출 전 (임시저장본)";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+function getKindShortLabel(kind: EvalDocKind): string {
+  if (kind === "write") return "작성·출력";
+  if (kind === "link_check") return "연동+체크";
+  if (kind === "photo_log_check") return "사진일지/체크";
+  if (kind === "patrol_check") return "순회자동+체크";
+  if (kind === "file_check") return "위평자료+체크";
+  return "보유 체크";
+}
+
+function getStatusPrintStyle(status: EvalCheckStatus): React.CSSProperties {
+  if (status === "보유") {
+    return { background: "#dcfce7", color: "#15803d", fontWeight: 800 };
+  }
+  if (status === "미보유") {
+    return { background: "#fee2e2", color: "#dc2626", fontWeight: 800 };
+  }
+  if (status === "해당없음") {
+    return { background: "#f1f5f9", color: "#334155", fontWeight: 700 };
+  }
+  return { background: "#fef3c7", color: "#b45309", fontWeight: 700 };
+}
+
+function DocHeader({
+  codeLabel,
+  title,
+  companyLabel,
+  campaignTitle,
+}: {
+  codeLabel: string;
+  title: string;
+  companyLabel: string;
+  campaignTitle: string;
+}) {
+  return (
+    <div style={DOC_HEADER_STYLE}>
+      <div>
+        <div style={{ fontSize: 10, fontWeight: 700, color: "#475569" }}>
+          {campaignTitle} · {codeLabel}
+        </div>
+        <h2
+          style={{
+            margin: "2px 0 0 0",
+            fontSize: 18,
+            fontWeight: 900,
+            color: "#0f172a",
+            letterSpacing: "0.5px",
+          }}
+        >
+          {title}
+        </h2>
+      </div>
+      <div
+        style={{
+          fontSize: 11,
+          fontWeight: 700,
+          color: "#334155",
+          textAlign: "right",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {companyLabel}
+      </div>
+    </div>
+  );
+}
+
+export default function EvalPrintBundle({
+  campaign,
+  partner,
+  plant,
+  ceoName,
+  submittedAt,
+  checkStatuses,
+  docPayloads,
+  includeCover,
+  includeChecklist,
+  includeDocs,
+  includeNaPrevention,
+  ppeExtraBlankRows,
+}: EvalPrintBundleProps) {
+  const progress = calculateEvalProgress(checkStatuses);
+  const plantLabel =
+    plant === "전체" ? "전 공장 (업체 통합 1세트)" : EVAL_PLANT_LABELS[plant];
+  const companyDisplay = partner || "(업체명 미지정)";
+
+  let heldCount = 0;
+  let missingCount = 0;
+  let naCount = 0;
+  let pendingCount = 0;
+  for (const item of EVAL_ITEMS) {
+    const st = checkStatuses[item.code]?.status ?? item.defaultStatus;
+    if (st === "보유") heldCount += 1;
+    else if (st === "미보유") missingCount += 1;
+    else if (st === "해당없음") naCount += 1;
+    else pendingCount += 1;
+  }
+
+  // 앞 페이지 출력 여부에 따라 page-break-before 자동 계산
+  let hasPriorPage = false;
+  function nextSheetClass(extraClass = ""): string {
+    const cls = ["print-sheet"];
+    if (extraClass) cls.push(extraClass);
+    if (hasPriorPage) cls.push("page-break-before");
+    hasPriorPage = true;
+    return cls.join(" ");
+  }
+
+  const policyDoc =
+    docPayloads["1.1"] || createDefaultPolicyDoc(partner, ceoName);
+  const eduPlanDoc =
+    docPayloads["1.2"] || createDefaultEduPlanDoc(campaign.eval_year);
+  const appointmentDoc = docPayloads["2.1"] || createDefaultAppointmentDoc();
+  const orgChartDoc =
+    docPayloads["2.2"] || createDefaultOrgChartDoc(partner, ceoName);
+  const emergencyDoc = docPayloads["11.1"] || createDefaultEmergencyDoc();
+  const machineDoc = docPayloads["12.1"] || createDefaultMachineDoc();
+  const ppeDoc = docPayloads["15.1"] || createDefaultPpeDoc();
+  const preventionDoc = docPayloads["17.2"] || createDefaultPreventionDoc();
+  const accidentDoc =
+    docPayloads["18.1"] || createDefaultAccidentHistoryDoc(campaign.eval_year);
+
+  const shouldPrintPrevention =
+    includeDocs && (preventionDoc.hasAccident || includeNaPrevention);
+
+  const effectivePpeBlankRows = Math.max(0, Math.min(20, ppeExtraBlankRows));
+  const eduBlankCount = eduPlanDoc.rows.length === 0 ? 5 : 0;
+  const aptBlankCount = appointmentDoc.rows.length === 0 ? 5 : 0;
+  const macBlankCount =
+    !machineDoc.noApplicable && machineDoc.rows.length === 0 ? 5 : 0;
+  const accRows =
+    accidentDoc.rows && accidentDoc.rows.length > 0
+      ? accidentDoc.rows
+      : createDefaultAccidentHistoryDoc(campaign.eval_year).rows;
+  const accTotal = accRows.reduce((sum, r) => sum + (Number(r.count) || 0), 0);
+
+  const today = new Date();
+  const todayYmd = `${today.getFullYear()}-${String(
+    today.getMonth() + 1
+  ).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+
+  if (!includeCover && !includeChecklist && !includeDocs) {
+    return (
+      <div
+        style={{
+          ...SHEET_BASE_STYLE,
+          textAlign: "center",
+          padding: "40px 20px",
+        }}
+      >
+        출력할 항목이 선택되지 않았습니다. 상단 옵션에서 최소 1개 이상 체크해 주세요.
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {/* ========== 1. 표지 ========== */}
+      {includeCover && (
+        <section
+          className={nextSheetClass("eval-cover-sheet")}
+          style={{
+            ...SHEET_BASE_STYLE,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div>
+            <div
+              style={{
+                borderTop: "4px solid #0f172a",
+                borderBottom: "1.5px solid #0f172a",
+                padding: "10px 4px",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                fontSize: 12,
+                fontWeight: 800,
+                color: "#334155",
+              }}
+            >
+              <span>DOSCO SAFETY SYSTEM</span>
+              <span>동아스틸(주) 안전환경팀 제출용</span>
+            </div>
+
+            <div style={{ textAlign: "center", marginTop: 42, marginBottom: 34 }}>
+              <div
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 800,
+                  color: "#475569",
+                  letterSpacing: "1px",
+                  marginBottom: 10,
+                }}
+              >
+                협력업체 안전보건 반기평가 제출 서류
+              </div>
+              <h1
+                style={{
+                  margin: 0,
+                  fontSize: 27,
+                  fontWeight: 900,
+                  color: "#0f172a",
+                  lineHeight: 1.32,
+                  wordBreak: "keep-all",
+                }}
+              >
+                {campaign.title}
+              </h1>
+              <div
+                style={{
+                  display: "inline-block",
+                  marginTop: 18,
+                  padding: "8px 26px",
+                  border: "2px solid #0f172a",
+                  borderRadius: 6,
+                  fontSize: 22,
+                  fontWeight: 900,
+                  background: "#f8fafc",
+                }}
+              >
+                {companyDisplay}
+              </div>
+            </div>
+
+            <table style={{ ...TABLE_STYLE, fontSize: 12.2, marginBottom: 22 }}>
+              <tbody>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "28%", padding: "9px 10px" }}>
+                    협력사명
+                  </th>
+                  <td style={{ ...TD_STYLE, padding: "9px 12px", fontWeight: 800 }}>
+                    {companyDisplay}
+                  </td>
+                </tr>
+                <tr>
+                  <th style={{ ...TH_STYLE, padding: "9px 10px" }}>제출 구분</th>
+                  <td style={{ ...TD_STYLE, padding: "9px 12px" }}>{plantLabel}</td>
+                </tr>
+                <tr>
+                  <th style={{ ...TH_STYLE, padding: "9px 10px" }}>대표자</th>
+                  <td style={{ ...TD_STYLE, padding: "9px 12px" }}>
+                    {ceoName || policyDoc.ceoName || "(기재)"}
+                  </td>
+                </tr>
+                <tr>
+                  <th style={{ ...TH_STYLE, padding: "9px 10px" }}>평가 기간</th>
+                  <td style={{ ...TD_STYLE, padding: "9px 12px" }}>
+                    {campaign.period_start} ~ {campaign.period_end}
+                  </td>
+                </tr>
+                <tr>
+                  <th style={{ ...TH_STYLE, padding: "9px 10px" }}>
+                    서류 점검 현황 (25종)
+                  </th>
+                  <td style={{ ...TD_STYLE, padding: "9px 12px" }}>
+                    <b>
+                      완료 {progress.completedCount} / {progress.totalCount}건 (
+                      {progress.pct}%)
+                    </b>
+                    <span style={{ marginLeft: 10, fontSize: 11, color: "#334155" }}>
+                      [보유 {heldCount} · 해당없음 {naCount} · 미보유{" "}
+                      {missingCount} · 미작성 {pendingCount}]
+                    </span>
+                  </td>
+                </tr>
+                <tr>
+                  <th style={{ ...TH_STYLE, padding: "9px 10px" }}>
+                    최종 제출 일시
+                  </th>
+                  <td style={{ ...TD_STYLE, padding: "9px 12px" }}>
+                    {formatDateTimeShort(submittedAt)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div
+              style={{
+                fontWeight: 800,
+                fontSize: 12.5,
+                marginBottom: 6,
+                color: "#0f172a",
+              }}
+            >
+              ■ 평가 영역별 서류 준비 현황
+            </div>
+            <table style={{ ...TABLE_STYLE, fontSize: 11.5 }}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "44%" }}>평가 영역</th>
+                  <th style={{ ...TH_STYLE, width: "16%" }}>배점</th>
+                  <th style={{ ...TH_STYLE, width: "20%" }}>완료 / 전체</th>
+                  <th style={{ ...TH_STYLE, width: "20%" }}>이행률</th>
+                </tr>
+              </thead>
+              <tbody>
+                {EVAL_SECTIONS.map((sec) => {
+                  const st = progress.bySection[sec.key];
+                  const secPct =
+                    st.total > 0
+                      ? Math.round((st.completed / st.total) * 100)
+                      : 0;
+                  return (
+                    <tr key={`cover_sec_${sec.key}`}>
+                      <td style={{ ...TD_STYLE, padding: "7px 10px", fontWeight: 700 }}>
+                        {sec.key}. {sec.label}
+                      </td>
+                      <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                        {sec.points}점
+                      </td>
+                      <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                        {st.completed} / {st.total}건
+                      </td>
+                      <td
+                        style={{
+                          ...TD_STYLE,
+                          textAlign: "center",
+                          fontWeight: 800,
+                        }}
+                      >
+                        {secPct}%
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr style={{ background: "#f8fafc", fontWeight: 800 }}>
+                  <td style={{ ...TD_STYLE, textAlign: "center" }}>합계</td>
+                  <td style={{ ...TD_STYLE, textAlign: "center" }}>100점</td>
+                  <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                    {progress.completedCount} / {progress.totalCount}건
+                  </td>
+                  <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                    {progress.pct}%
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div
+            style={{
+              textAlign: "center",
+              paddingTop: 22,
+              borderTop: "1px solid #94a3b8",
+            }}
+          >
+            <div style={{ fontSize: 12.5, marginBottom: 14, color: "#334155" }}>
+              위와 같이 {campaign.title} 서류를 제출합니다.
+            </div>
+            <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 14 }}>
+              {formatKoreanDate(todayYmd)}
+            </div>
+            <div style={{ fontSize: 15, fontWeight: 900, color: "#0f172a" }}>
+              {companyDisplay} &nbsp;&nbsp; 대표이사{" "}
+              <span style={{ display: "inline-block", minWidth: 80 }}>
+                {ceoName || policyDoc.ceoName || "____________"}
+              </span>{" "}
+              (서명 / 인)
+            </div>
+            <div style={{ fontSize: 10.5, color: "#475569", marginTop: 14 }}>
+              ※ 본 서류 묶음 뒤에 기존 보유 자료(교육 결과지, 위탁 점검보고서,
+              협의체 공유본, 위험성평가 파일 등)를 함께 철하여 제출해 주세요.
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ========== 2. [별첨 1.] 총괄 체크리스트 (A4 1장 압축) ========== */}
+      {includeChecklist && (
+        <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+          <DocHeader
+            codeLabel="[별첨 1.]"
+            title="평가항목별 제출 서류 총괄 체크리스트"
+            companyLabel={`${companyDisplay} · ${plant === "전체" ? "통합 1세트" : plant}`}
+            campaignTitle={campaign.title}
+          />
+
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: 10.2,
+              color: "#334155",
+              marginBottom: 6,
+            }}
+          >
+            <span>
+              평가기간: <b>{campaign.period_start} ~ {campaign.period_end}</b>
+            </span>
+            <span>
+              보유 <b>{heldCount}</b> · 해당없음 <b>{naCount}</b> · 미보유{" "}
+              <b>{missingCount}</b> · 미작성 <b>{pendingCount}</b> (진행률{" "}
+              <b>{progress.pct}%</b>)
+            </span>
+          </div>
+
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: 9.6,
+              lineHeight: 1.25,
+            }}
+          >
+            <thead>
+              <tr>
+                <th style={{ ...TH_STYLE, padding: "4px 4px", width: "13%" }}>
+                  영역
+                </th>
+                <th style={{ ...TH_STYLE, padding: "4px 3px", width: "6%" }}>
+                  번호
+                </th>
+                <th
+                  style={{
+                    ...TH_STYLE,
+                    padding: "4px 6px",
+                    textAlign: "left",
+                    width: "40%",
+                  }}
+                >
+                  세부 제출 서류명
+                </th>
+                <th style={{ ...TH_STYLE, padding: "4px 3px", width: "12%" }}>
+                  구분
+                </th>
+                <th style={{ ...TH_STYLE, padding: "4px 3px", width: "9%" }}>
+                  상태
+                </th>
+                <th
+                  style={{
+                    ...TH_STYLE,
+                    padding: "4px 5px",
+                    textAlign: "left",
+                    width: "20%",
+                  }}
+                >
+                  비고
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {EVAL_SECTIONS.map((sec) => {
+                const secItems = EVAL_ITEMS.filter(
+                  (it) => it.section === sec.key
+                );
+                return secItems.map((item, idx) => {
+                  const entry = checkStatuses[item.code];
+                  const status: EvalCheckStatus =
+                    entry?.status ?? item.defaultStatus;
+                  return (
+                    <tr key={`chk_${item.code}`}>
+                      {idx === 0 && (
+                        <td
+                          rowSpan={secItems.length}
+                          style={{
+                            ...TD_STYLE,
+                            padding: "4px 4px",
+                            textAlign: "center",
+                            fontWeight: 800,
+                            background: "#f8fafc",
+                            fontSize: 9.4,
+                          }}
+                        >
+                          {sec.key}. {sec.label}
+                          <br />({sec.points}점)
+                        </td>
+                      )}
+                      <td
+                        style={{
+                          ...TD_STYLE,
+                          padding: "3.5px 3px",
+                          textAlign: "center",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {item.code}
+                      </td>
+                      <td style={{ ...TD_STYLE, padding: "3.5px 6px" }}>
+                        {item.title}
+                        {item.separateAttachAllowed && (
+                          <span style={{ color: "#64748b", fontSize: 8.6 }}>
+                            {" "}
+                            (별도 첨부 가능)
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        style={{
+                          ...TD_STYLE,
+                          padding: "3.5px 3px",
+                          textAlign: "center",
+                          fontSize: 9,
+                          color: "#334155",
+                        }}
+                      >
+                        {getKindShortLabel(item.kind)}
+                      </td>
+                      <td
+                        style={{
+                          ...TD_STYLE,
+                          padding: "3.5px 3px",
+                          textAlign: "center",
+                          ...getStatusPrintStyle(status),
+                        }}
+                      >
+                        {status}
+                      </td>
+                      <td
+                        style={{
+                          ...TD_STYLE,
+                          padding: "3.5px 5px",
+                          fontSize: 9,
+                          color: "#334155",
+                          wordBreak: "break-word",
+                        }}
+                      >
+                        {entry?.memo || ""}
+                      </td>
+                    </tr>
+                  );
+                });
+              })}
+            </tbody>
+          </table>
+
+          <div
+            className="avoid-break"
+            style={{
+              marginTop: 10,
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-end",
+              gap: 12,
+              fontSize: 10,
+            }}
+          >
+            <div style={{ color: "#475569", lineHeight: 1.45 }}>
+              ※ 별도 첨부 가능 항목은 기존 보유 출력물·사본을 본 묶음 뒤에 첨부해
+              주세요.
+              <br />※ 6.1(무재해 활동), 7.2(순회점검 요약), 8.1~10.1(위험성평가
+              파일) 연동 출력은 2단계 기능에서 추가됩니다.
+            </div>
+            <table
+              style={{
+                borderCollapse: "collapse",
+                fontSize: 10,
+                textAlign: "center",
+                flexShrink: 0,
+              }}
+            >
+              <tbody>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: 78, padding: "4px 6px" }}>
+                    제출자(대표)
+                  </th>
+                  <th style={{ ...TH_STYLE, width: 78, padding: "4px 6px" }}>
+                    관리자 확인
+                  </th>
+                </tr>
+                <tr>
+                  <td style={{ ...TD_STYLE, height: 34 }}>(인)</td>
+                  <td style={{ ...TD_STYLE, height: 34 }}>(인)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ========== 3. 직접 작성 서류 묶음 ========== */}
+      {includeDocs && (
+        <>
+          {/* 1.1 안전보건경영방침 */}
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <div
+              style={{
+                border: "3px double #0f172a",
+                padding: "14mm 12mm",
+                minHeight: "238mm",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                boxSizing: "border-box",
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 700,
+                    color: "#475569",
+                    textAlign: "right",
+                  }}
+                >
+                  [별첨 1.1] {campaign.title}
+                </div>
+                <h2
+                  style={{
+                    margin: "12px 0 6px 0",
+                    fontSize: 28,
+                    fontWeight: 900,
+                    textAlign: "center",
+                    letterSpacing: "4px",
+                    color: "#0f172a",
+                  }}
+                >
+                  안전보건경영방침
+                </h2>
+                <div
+                  style={{
+                    width: 90,
+                    height: 3,
+                    background: "#0f172a",
+                    margin: "0 auto 24px auto",
+                  }}
+                />
+
+                <div
+                  style={{
+                    fontSize: 13.5,
+                    lineHeight: 1.85,
+                    whiteSpace: "pre-wrap",
+                    color: "#0f172a",
+                    marginBottom: 26,
+                  }}
+                >
+                  {policyDoc.policyStatement || "(안전보건경영방침 내용 미입력)"}
+                </div>
+
+                {policyDoc.goals &&
+                  policyDoc.goals.filter((g) => g.trim()).length > 0 && (
+                    <div
+                      style={{
+                        border: "1.5px solid #0f172a",
+                        background: "#f8fafc",
+                        borderRadius: 6,
+                        padding: "14px 18px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 13.5,
+                          fontWeight: 900,
+                          marginBottom: 10,
+                          color: "#0f172a",
+                        }}
+                      >
+                        ■ 안전보건 추진 목표
+                      </div>
+                      <div
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                          fontSize: 12.8,
+                        }}
+                      >
+                        {policyDoc.goals
+                          .filter((g) => g.trim())
+                          .map((goal, idx) => (
+                            <div key={`pg_${idx}`} style={{ fontWeight: 700 }}>
+                              {idx + 1}. {goal}
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+              </div>
+
+              <div style={{ textAlign: "center", paddingTop: 28 }}>
+                <div
+                  style={{
+                    fontSize: 14,
+                    fontWeight: 700,
+                    marginBottom: 18,
+                  }}
+                >
+                  {formatKoreanDate(policyDoc.effectiveDate)}
+                </div>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 14,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: 17, fontWeight: 900 }}>
+                    {policyDoc.companyName || companyDisplay} &nbsp; 대표이사{" "}
+                    {policyDoc.ceoName || ceoName || "________"}
+                  </span>
+                  {policyDoc.signatureDataUrl ? (
+                    <img
+                      src={policyDoc.signatureDataUrl}
+                      alt="대표자 서명"
+                      style={{
+                        maxHeight: 58,
+                        maxWidth: 180,
+                        objectFit: "contain",
+                        borderBottom: "1px solid #0f172a",
+                      }}
+                    />
+                  ) : (
+                    <span style={{ fontSize: 15, fontWeight: 700 }}>
+                      (서명 / 인)
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 1.2 안전보건 교육 계획표 */}
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              codeLabel="[별첨 1.2]"
+              title={`${eduPlanDoc.planYear || campaign.eval_year}년 안전보건 교육 계획표`}
+              companyLabel={companyDisplay}
+              campaignTitle={campaign.title}
+            />
+
+            <table style={TABLE_STYLE}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "16%" }}>교육 구분</th>
+                  <th style={{ ...TH_STYLE, width: "11%" }}>대상</th>
+                  <th style={{ ...TH_STYLE, width: "26%" }}>주요 교육 내용</th>
+                  <th style={{ ...TH_STYLE, width: "11%" }}>방법</th>
+                  <th style={{ ...TH_STYLE, width: "12%" }}>시기 / 일정</th>
+                  <th style={{ ...TH_STYLE, width: "8%" }}>시간</th>
+                  <th style={{ ...TH_STYLE, width: "8%" }}>강사</th>
+                  <th style={{ ...TH_STYLE, width: "8%" }}>비고</th>
+                </tr>
+              </thead>
+              <tbody>
+                {eduPlanDoc.rows.map((row) => (
+                  <tr key={`pr_edu_${row.id}`}>
+                    <td style={{ ...TD_STYLE, fontWeight: 700, textAlign: "center" }}>
+                      {row.eduType}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.target}
+                    </td>
+                    <td style={TD_STYLE}>{row.content}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.method}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.schedule}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.hours}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.instructor}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.note}
+                    </td>
+                  </tr>
+                ))}
+                {Array.from({ length: eduBlankCount }).map((_, idx) => (
+                  <tr key={`pr_edu_blank_${idx}`}>
+                    {Array.from({ length: 8 }).map((__, cIdx) => (
+                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div
+              style={{
+                marginTop: 12,
+                fontSize: 10.5,
+                color: "#475569",
+                lineHeight: 1.5,
+              }}
+            >
+              ※ 법정 교육 실시 후 교육일지·서명부 및 교육 사진은 [별첨 4.1 /
+              5.1] 증빙 자료로 별도 보관·제출합니다.
+            </div>
+          </section>
+
+          {/* 2.1 안전보건관리 선임 현황 */}
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              codeLabel="[별첨 2.1]"
+              title="안전보건관리 선임 현황 (관리감독자 등)"
+              companyLabel={companyDisplay}
+              campaignTitle={campaign.title}
+            />
+
+            <table style={TABLE_STYLE}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "6%" }}>No</th>
+                  <th style={{ ...TH_STYLE, width: "22%" }}>직책 / 선임 구분</th>
+                  <th style={{ ...TH_STYLE, width: "12%" }}>성명</th>
+                  <th style={{ ...TH_STYLE, width: "16%" }}>소속 / 라인</th>
+                  <th style={{ ...TH_STYLE, width: "14%" }}>선임일</th>
+                  <th style={{ ...TH_STYLE, width: "14%" }}>교육 이수일</th>
+                  <th style={{ ...TH_STYLE, width: "16%" }}>비고</th>
+                </tr>
+              </thead>
+              <tbody>
+                {appointmentDoc.rows.map((row, idx) => (
+                  <tr key={`pr_apt_${row.id}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {idx + 1}
+                    </td>
+                    <td style={{ ...TD_STYLE, fontWeight: 700, textAlign: "center" }}>
+                      {row.role}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
+                      {row.name}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.department}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.appointedDate}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.eduCompletedDate}
+                    </td>
+                    <td style={TD_STYLE}>{row.note}</td>
+                  </tr>
+                ))}
+                {Array.from({ length: aptBlankCount }).map((_, idx) => (
+                  <tr key={`pr_apt_blank_${idx}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
+                      {idx + 1}
+                    </td>
+                    {Array.from({ length: 6 }).map((__, cIdx) => (
+                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div style={{ marginTop: 12, fontSize: 10.5, color: "#475569" }}>
+              ※ 선임장·교육수료증 사본이 있는 경우 본 현황표 뒤에 첨부해 주세요.
+            </div>
+          </section>
+
+          {/* 2.2 안전보건관리 조직도 */}
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              codeLabel="[별첨 2.2]"
+              title={orgChartDoc.title || "안전보건관리 조직도"}
+              companyLabel={companyDisplay}
+              campaignTitle={campaign.title}
+            />
+
+            <div
+              style={{
+                textAlign: "right",
+                fontSize: 11,
+                color: "#475569",
+                marginBottom: 18,
+              }}
+            >
+              기준 / 개정 일자: <b>{orgChartDoc.updatedDate || "-"}</b>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                padding: "20px 8px",
+                border: "1px solid #cbd5e1",
+                borderRadius: 6,
+                background: "#ffffff",
+              }}
+            >
+              {/* 대표이사 + 참모 */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexWrap: "wrap",
+                  gap: 0,
+                }}
+              >
+                <div
+                  className="avoid-break"
+                  style={{
+                    border: "2.5px solid #0f172a",
+                    background: "#eff6ff",
+                    borderRadius: 8,
+                    padding: "12px 24px",
+                    minWidth: 210,
+                    textAlign: "center",
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 800,
+                      color: "#1e3a8a",
+                    }}
+                  >
+                    {orgChartDoc.ceo.role || "대표이사"}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 17,
+                      fontWeight: 900,
+                      color: "#0f172a",
+                      marginTop: 4,
+                    }}
+                  >
+                    {orgChartDoc.ceo.name || "(미입력)"}
+                  </div>
+                  {orgChartDoc.ceo.affiliation && (
+                    <div style={{ fontSize: 11.5, color: "#334155", marginTop: 2 }}>
+                      {orgChartDoc.ceo.affiliation}
+                    </div>
+                  )}
+                </div>
+
+                {orgChartDoc.safetyAdvisor.enabled && (
+                  <div style={{ display: "flex", alignItems: "center" }}>
+                    <div
+                      style={{
+                        width: 28,
+                        borderTop: "2px dashed #475569",
+                      }}
+                    />
+                    <div
+                      className="avoid-break"
+                      style={{
+                        border: "1.5px dashed #475569",
+                        background: "#f8fafc",
+                        borderRadius: 8,
+                        padding: "10px 16px",
+                        minWidth: 170,
+                        textAlign: "center",
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          color: "#334155",
+                        }}
+                      >
+                        {orgChartDoc.safetyAdvisor.role || "안전관리 위탁기관"}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 13.5,
+                          fontWeight: 800,
+                          color: "#0f172a",
+                          marginTop: 3,
+                        }}
+                      >
+                        {orgChartDoc.safetyAdvisor.name || "(미입력)"}
+                      </div>
+                      {orgChartDoc.safetyAdvisor.affiliation && (
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: "#475569",
+                            marginTop: 2,
+                          }}
+                        >
+                          {orgChartDoc.safetyAdvisor.affiliation}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {orgChartDoc.supervisors.length > 0 && (
+                <>
+                  <div
+                    style={{
+                      width: 2,
+                      height: 30,
+                      background: "#0f172a",
+                    }}
+                  />
+                  <div
+                    style={{
+                      width: "82%",
+                      borderTop: "2px solid #0f172a",
+                    }}
+                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "center",
+                      alignItems: "flex-start",
+                      flexWrap: "wrap",
+                      gap: 14,
+                      width: "100%",
+                      paddingTop: 14,
+                    }}
+                  >
+                    {orgChartDoc.supervisors.map((sup) => (
+                      <div
+                        key={`pr_org_${sup.id}`}
+                        className="avoid-break"
+                        style={{
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          minWidth: 150,
+                          maxWidth: 205,
+                        }}
+                      >
+                        <div
+                          style={{
+                            border: "2px solid #334155",
+                            background: "#f5f3ff",
+                            borderRadius: 7,
+                            padding: "10px 14px",
+                            width: "100%",
+                            textAlign: "center",
+                            boxSizing: "border-box",
+                          }}
+                        >
+                          <div
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 800,
+                              color: "#5b21b6",
+                            }}
+                          >
+                            {sup.role || "관리감독자"}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 14,
+                              fontWeight: 900,
+                              color: "#0f172a",
+                              marginTop: 3,
+                            }}
+                          >
+                            {sup.name || "(미입력)"}
+                          </div>
+                          {sup.affiliation && (
+                            <div
+                              style={{
+                                fontSize: 11,
+                                color: "#334155",
+                                marginTop: 2,
+                              }}
+                            >
+                              {sup.affiliation}
+                            </div>
+                          )}
+                        </div>
+                        <div
+                          style={{
+                            width: 1.5,
+                            height: 16,
+                            background: "#475569",
+                          }}
+                        />
+                        <div
+                          style={{
+                            border: "1px solid #475569",
+                            background: "#ffffff",
+                            borderRadius: 6,
+                            padding: "8px 10px",
+                            width: "100%",
+                            fontSize: 11,
+                            color: "#0f172a",
+                            textAlign: "center",
+                            boxSizing: "border-box",
+                            wordBreak: "keep-all",
+                          }}
+                        >
+                          {sup.membersText || "소속 작업자"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+
+          {/* 11.1 비상연락망 */}
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              codeLabel="[별첨 11.1]"
+              title="비상연락망"
+              companyLabel={companyDisplay}
+              campaignTitle={campaign.title}
+            />
+
+            <div
+              style={{
+                fontWeight: 800,
+                fontSize: 12.5,
+                marginBottom: 6,
+                color: "#0f172a",
+              }}
+            >
+              1) 사내 비상연락망
+            </div>
+            <table style={{ ...TABLE_STYLE, marginBottom: 18 }}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "22%" }}>역할 / 직책</th>
+                  <th style={{ ...TH_STYLE, width: "18%" }}>성명</th>
+                  <th style={{ ...TH_STYLE, width: "26%" }}>연락처</th>
+                  <th style={{ ...TH_STYLE, width: "34%" }}>비고 / 비상 시 임무</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emergencyDoc.companyContacts.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} style={{ ...TD_STYLE, height: 32, textAlign: "center" }}>
+                      등록된 사내 연락처 없음
+                    </td>
+                  </tr>
+                ) : (
+                  emergencyDoc.companyContacts.map((row) => (
+                    <tr key={`pr_em_${row.id}`}>
+                      <td style={{ ...TD_STYLE, fontWeight: 700, textAlign: "center" }}>
+                        {row.role}
+                      </td>
+                      <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
+                        {row.name}
+                      </td>
+                      <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
+                        {row.phone}
+                      </td>
+                      <td style={TD_STYLE}>{row.note}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+
+            <div
+              style={{
+                fontWeight: 800,
+                fontSize: 12.5,
+                marginBottom: 6,
+                color: "#0f172a",
+              }}
+            >
+              2) 유관기관 및 원청 비상연락망
+            </div>
+            <table style={{ ...TABLE_STYLE, marginBottom: 18 }}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "34%" }}>기관명</th>
+                  <th style={{ ...TH_STYLE, width: "26%" }}>전화번호</th>
+                  <th style={{ ...TH_STYLE, width: "40%" }}>비고</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emergencyDoc.agencyContacts.map((row) => (
+                  <tr key={`pr_ag_${row.id}`}>
+                    <td style={{ ...TD_STYLE, fontWeight: 700 }}>
+                      {row.orgName}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 800 }}>
+                      {row.phone}
+                    </td>
+                    <td style={TD_STYLE}>{row.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div
+              className="avoid-break"
+              style={{
+                border: "1.5px solid #0f172a",
+                background: "#f8fafc",
+                borderRadius: 6,
+                padding: "10px 14px",
+                fontSize: 11,
+                lineHeight: 1.6,
+              }}
+            >
+              <b>■ 비상 상황 발생 시 행동 요령</b>
+              <div>
+                1. 인명 피해·화재 발견 즉시 <b>119 신고</b> 및 주변 작업자 대피
+                안내
+                <br />
+                2. 설비 비상정지 및 전원 차단 후 <b>관리감독자·대표자·원청 안전환경팀</b>에
+                즉시 보고
+                <br />
+                3. 응급 구호 조치 및 사고 현장 보존 (2차 재해 예방 통제선 설치)
+              </div>
+            </div>
+          </section>
+
+          {/* 12.1 유해위험기계기구 보유 현황 */}
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              codeLabel="[별첨 12.1]"
+              title="유해·위험기계기구 보유 현황"
+              companyLabel={companyDisplay}
+              campaignTitle={campaign.title}
+            />
+
+            {machineDoc.noApplicable ? (
+              <div
+                style={{
+                  border: "1.5px solid #0f172a",
+                  background: "#f8fafc",
+                  padding: "46px 20px",
+                  textAlign: "center",
+                  fontSize: 15,
+                  fontWeight: 800,
+                  borderRadius: 6,
+                }}
+              >
+                해당없음 (보유 중인 유해·위험기계기구 없음)
+              </div>
+            ) : (
+              <table style={TABLE_STYLE}>
+                <thead>
+                  <tr>
+                    <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
+                    <th style={{ ...TH_STYLE, width: "17%" }}>기계·기구명</th>
+                    <th style={{ ...TH_STYLE, width: "13%" }}>규격/용량</th>
+                    <th style={{ ...TH_STYLE, width: "7%" }}>수량</th>
+                    <th style={{ ...TH_STYLE, width: "14%" }}>설치/사용장소</th>
+                    <th style={{ ...TH_STYLE, width: "16%" }}>안전인증·검사번호</th>
+                    <th style={{ ...TH_STYLE, width: "13%" }}>최근 검사일</th>
+                    <th style={{ ...TH_STYLE, width: "15%" }}>비고</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {machineDoc.rows.map((row, idx) => (
+                    <tr key={`pr_mac_${row.id}`}>
+                      <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                        {idx + 1}
+                      </td>
+                      <td style={{ ...TD_STYLE, fontWeight: 700, textAlign: "center" }}>
+                        {row.name}
+                      </td>
+                      <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                        {row.spec}
+                      </td>
+                      <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                        {row.quantity}
+                      </td>
+                      <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                        {row.location}
+                      </td>
+                      <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                        {row.safetyCertNo}
+                      </td>
+                      <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                        {row.inspectionDate}
+                      </td>
+                      <td style={TD_STYLE}>{row.note}</td>
+                    </tr>
+                  ))}
+                  {Array.from({ length: macBlankCount }).map((_, idx) => (
+                    <tr key={`pr_mac_blank_${idx}`}>
+                      <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
+                        {idx + 1}
+                      </td>
+                      {Array.from({ length: 7 }).map((__, cIdx) => (
+                        <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          {/* 15.1 개인보호구 지급대장 */}
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              codeLabel="[별첨 15.1]"
+              title="개인보호구 지급대장"
+              companyLabel={companyDisplay}
+              campaignTitle={campaign.title}
+            />
+
+            <div
+              style={{
+                fontSize: 10.5,
+                color: "#334155",
+                marginBottom: 8,
+              }}
+            >
+              ※ 출력 후 실제 보호구 수령인이 우측 <b>[수령 서명]</b> 칸에 직접
+              서명해 주세요.
+            </div>
+
+            <table style={TABLE_STYLE}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
+                  <th style={{ ...TH_STYLE, width: "11%" }}>성명</th>
+                  <th style={{ ...TH_STYLE, width: "12%" }}>직책/소속</th>
+                  <th style={{ ...TH_STYLE, width: "15%" }}>지급 품목</th>
+                  <th style={{ ...TH_STYLE, width: "12%" }}>규격/사이즈</th>
+                  <th style={{ ...TH_STYLE, width: "7%" }}>수량</th>
+                  <th style={{ ...TH_STYLE, width: "13%" }}>지급일</th>
+                  <th style={{ ...TH_STYLE, width: "12%" }}>비고</th>
+                  <th style={{ ...TH_STYLE, width: "13%" }}>수령 서명</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ppeDoc.rows.map((row, idx) => (
+                  <tr key={`pr_ppe_${row.id}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
+                      {idx + 1}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
+                      {row.workerName}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.role}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.itemName}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.spec}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.quantity}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
+                      {row.issuedDate}
+                    </td>
+                    <td style={TD_STYLE}>{row.note}</td>
+                    <td style={{ ...TD_STYLE, height: 30 }} />
+                  </tr>
+                ))}
+                {Array.from({ length: effectivePpeBlankRows }).map((_, idx) => (
+                  <tr key={`pr_ppe_blank_${idx}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
+                      {ppeDoc.rows.length + idx + 1}
+                    </td>
+                    {Array.from({ length: 8 }).map((__, cIdx) => (
+                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+
+          {/* 17.2 재발방지대책 수립 여부 */}
+          {shouldPrintPrevention && (
+            <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+              <DocHeader
+                codeLabel="[별첨 17.2]"
+                title="재발방지대책 수립 보고서"
+                companyLabel={companyDisplay}
+                campaignTitle={campaign.title}
+              />
+
+              {!preventionDoc.hasAccident ? (
+                <div
+                  style={{
+                    border: "1.5px solid #0f172a",
+                    background: "#f8fafc",
+                    padding: "46px 20px",
+                    textAlign: "center",
+                    fontSize: 15,
+                    fontWeight: 800,
+                    borderRadius: 6,
+                  }}
+                >
+                  해당없음 (평가 기간 중 산업재해 미발생)
+                </div>
+              ) : (
+                <table style={TABLE_STYLE}>
+                  <tbody>
+                    <tr>
+                      <th style={{ ...TH_STYLE, width: "18%" }}>재해 발생일</th>
+                      <td style={{ ...TD_STYLE, width: "32%" }}>
+                        {preventionDoc.accidentDate || "-"}
+                      </td>
+                      <th style={{ ...TH_STYLE, width: "18%" }}>발생 장소 / 라인</th>
+                      <td style={{ ...TD_STYLE, width: "32%" }}>
+                        {preventionDoc.location || "-"}
+                      </td>
+                    </tr>
+                    <tr>
+                      <th style={TH_STYLE}>이행 책임자</th>
+                      <td style={TD_STYLE}>{preventionDoc.ownerName || "-"}</td>
+                      <th style={TH_STYLE}>조치 완료(예정)일</th>
+                      <td style={TD_STYLE}>{preventionDoc.dueDate || "-"}</td>
+                    </tr>
+                    <tr>
+                      <th style={{ ...TH_STYLE, height: 74 }}>재해 개요</th>
+                      <td
+                        colSpan={3}
+                        style={{
+                          ...TD_STYLE,
+                          verticalAlign: "top",
+                          whiteSpace: "pre-wrap",
+                          padding: 9,
+                        }}
+                      >
+                        {preventionDoc.summary || ""}
+                      </td>
+                    </tr>
+                    <tr>
+                      <th style={{ ...TH_STYLE, height: 74 }}>원인 분석</th>
+                      <td
+                        colSpan={3}
+                        style={{
+                          ...TD_STYLE,
+                          verticalAlign: "top",
+                          whiteSpace: "pre-wrap",
+                          padding: 9,
+                        }}
+                      >
+                        {preventionDoc.rootCause || ""}
+                      </td>
+                    </tr>
+                    <tr>
+                      <th style={{ ...TH_STYLE, height: 84 }}>
+                        단기(즉시) 조치
+                      </th>
+                      <td
+                        colSpan={3}
+                        style={{
+                          ...TD_STYLE,
+                          verticalAlign: "top",
+                          whiteSpace: "pre-wrap",
+                          padding: 9,
+                        }}
+                      >
+                        {preventionDoc.shortTermAction || ""}
+                      </td>
+                    </tr>
+                    <tr>
+                      <th style={{ ...TH_STYLE, height: 84 }}>
+                        장기(재발방지) 대책
+                      </th>
+                      <td
+                        colSpan={3}
+                        style={{
+                          ...TD_STYLE,
+                          verticalAlign: "top",
+                          whiteSpace: "pre-wrap",
+                          padding: 9,
+                        }}
+                      >
+                        {preventionDoc.longTermAction || ""}
+                      </td>
+                    </tr>
+                    <tr>
+                      <th style={TH_STYLE}>이행 결과 검증 / 비고</th>
+                      <td colSpan={3} style={{ ...TD_STYLE, padding: 9 }}>
+                        {preventionDoc.verificationNote || ""}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              )}
+            </section>
+          )}
+
+          {/* 18.1 최근 3년간 산업재해 발생 여부 */}
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              codeLabel="[별첨 18.1]"
+              title="최근 3년간 산업재해 발생 현황"
+              companyLabel={companyDisplay}
+              campaignTitle={campaign.title}
+            />
+
+            <table style={{ ...TABLE_STYLE, fontSize: 12, marginBottom: 14 }}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "22%" }}>연도</th>
+                  <th style={{ ...TH_STYLE, width: "20%" }}>발생 건수</th>
+                  <th style={{ ...TH_STYLE, width: "58%" }}>
+                    재해 유형 / 상세 및 비고
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {accRows.map((row, idx) => (
+                  <tr key={`pr_acc_${row.year}_${idx}`}>
+                    <td
+                      style={{
+                        ...TD_STYLE,
+                        textAlign: "center",
+                        fontWeight: 800,
+                        padding: "9px 8px",
+                      }}
+                    >
+                      {row.year}년
+                    </td>
+                    <td
+                      style={{
+                        ...TD_STYLE,
+                        textAlign: "center",
+                        fontWeight: 900,
+                        color: row.count > 0 ? "#dc2626" : "#15803d",
+                      }}
+                    >
+                      {row.count}건
+                    </td>
+                    <td style={{ ...TD_STYLE, padding: "9px 10px" }}>
+                      {row.detail || (row.count === 0 ? "해당없음" : "")}
+                    </td>
+                  </tr>
+                ))}
+                <tr style={{ background: "#f8fafc", fontWeight: 900 }}>
+                  <td style={{ ...TD_STYLE, textAlign: "center", padding: "9px" }}>
+                    3개년 합계
+                  </td>
+                  <td
+                    style={{
+                      ...TD_STYLE,
+                      textAlign: "center",
+                      color: accTotal > 0 ? "#dc2626" : "#15803d",
+                    }}
+                  >
+                    {accTotal}건
+                  </td>
+                  <td style={{ ...TD_STYLE, padding: "9px 10px" }}>
+                    {accTotal > 0
+                      ? "산업재해 발생 이력 있음 (16.1 · 17.1 · 17.2 자료 첨부)"
+                      : "최근 3년간 무재해"}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+            {accidentDoc.note && (
+              <div
+                style={{
+                  border: "1px solid #cbd5e1",
+                  borderRadius: 6,
+                  padding: "9px 12px",
+                  fontSize: 11.5,
+                  marginBottom: 20,
+                  background: "#f8fafc",
+                }}
+              >
+                <b>비고:</b> {accidentDoc.note}
+              </div>
+            )}
+
+            <div
+              className="avoid-break"
+              style={{
+                textAlign: "center",
+                marginTop: 40,
+                paddingTop: 22,
+                borderTop: "1px solid #94a3b8",
+              }}
+            >
+              <div style={{ fontSize: 13, marginBottom: 14 }}>
+                위 기재 내용은 사실과 다름없음을 확인합니다.
+              </div>
+              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 14 }}>
+                {formatKoreanDate(todayYmd)}
+              </div>
+              <div style={{ fontSize: 15, fontWeight: 900 }}>
+                {companyDisplay} &nbsp;&nbsp; 대표이사{" "}
+                <span style={{ display: "inline-block", minWidth: 80 }}>
+                  {ceoName || policyDoc.ceoName || "____________"}
+                </span>{" "}
+                (서명 / 인)
+              </div>
+            </div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

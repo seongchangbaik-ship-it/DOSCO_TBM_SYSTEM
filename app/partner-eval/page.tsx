@@ -29,6 +29,7 @@ import EvalFormsPartA, {
 import EvalFormsPartB, {
   EVAL_FORM_PART_B_CODES,
 } from "@/components/partner-eval/EvalFormsPartB";
+import EvalPrintBundle from "@/components/partner-eval/EvalPrintBundle";
 
 interface EvalCampaignSummary {
   id: string;
@@ -281,10 +282,21 @@ function PartnerEvalContent() {
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [loadingCampaign, setLoadingCampaign] = useState<boolean>(false);
-  const [notice, setNotice] = useState<{
+const [notice, setNotice] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  // A4 일괄 인쇄 미리보기 및 옵션
+  const [showPrintPreview, setShowPrintPreview] = useState<boolean>(false);
+  const [printIncludeCover, setPrintIncludeCover] = useState<boolean>(true);
+  const [printIncludeChecklist, setPrintIncludeChecklist] =
+    useState<boolean>(true);
+  const [printIncludeDocs, setPrintIncludeDocs] = useState<boolean>(true);
+  const [printIncludeNaPrevention, setPrintIncludeNaPrevention] =
+    useState<boolean>(false);
+  const [printPpeExtraBlankRows, setPrintPpeExtraBlankRows] =
+    useState<number>(3);
 
   const isClosed = Boolean(campaign?.is_closed);
 
@@ -724,8 +736,17 @@ function updateCheckMemo(code: string, nextMemo: string) {
     );
   }
 
-  function handlePrintPlaceholder() {
-    alert("전체 서류 A4 일괄 인쇄 / PDF 묶음 출력은 Step 5에서 연결됩니다.");
+function handleOpenPrintPreview() {
+    setShowPrintPreview(true);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function handleExecutePrint() {
+    if (typeof window !== "undefined") {
+      window.print();
+    }
   }
 
   // ---- 화면 분기: 초기 로딩 / 오류 / PIN 입력 ----
@@ -1194,14 +1215,275 @@ if (metaError || (urlToken && !metaInfo)) {
     filteredItems.some((item) => item.section === sec.key)
   );
 
-  return (
+return (
     <div
-      className="print-reset"
-      style={{ background: "#f1f5f9", minHeight: "100vh", paddingBottom: 92 }}
+      className={`print-reset${showPrintPreview ? " is-print-preview" : ""}`}
+      style={{
+        background: "#f1f5f9",
+        minHeight: "100vh",
+        paddingBottom: showPrintPreview ? 0 : 92,
+      }}
     >
+      <style>{`
+        .eval-print-only {
+          display: none;
+        }
+        .is-print-preview .editor-screen {
+          display: none !important;
+        }
+        .eval-cover-sheet {
+          min-height: 252mm;
+        }
+        @media print {
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
+          body {
+            background: #ffffff !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+          .no-print {
+            display: none !important;
+          }
+          .eval-print-only {
+            display: block !important;
+          }
+          .eval-print-preview-stage {
+            background: #ffffff !important;
+            padding: 0 !important;
+            min-height: auto !important;
+          }
+          .print-reset {
+            background: #ffffff !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            max-width: none !important;
+            min-height: auto !important;
+          }
+          .print-sheet {
+            box-shadow: none !important;
+            border: none !important;
+            border-radius: 0 !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            min-height: auto !important;
+          }
+          .eval-cover-sheet {
+            min-height: 245mm !important;
+          }
+          .page-break-before {
+            page-break-before: always !important;
+            break-before: page !important;
+          }
+          .avoid-break {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          thead {
+            display: table-header-group;
+          }
+          tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
+          }
+        }
+      `}</style>
+
+      {/* A4 인쇄 미리보기 전용 상단 제어 바 */}
+      {showPrintPreview && campaign && (
+        <div
+          className="no-print"
+          style={{
+            position: "sticky",
+            top: 0,
+            zIndex: 1200,
+            background: "#0f172a",
+            color: "#f8fafc",
+            padding: "12px 18px",
+            borderBottom: "1px solid #334155",
+          }}
+        >
+          <div
+            style={{
+              maxWidth: 1060,
+              margin: "0 auto",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 8,
+              }}
+            >
+              <div>
+                <b style={{ fontSize: 15.5 }}>
+                  🖨️ A4 일괄 인쇄 / PDF 미리보기
+                </b>
+                <span
+                  style={{ fontSize: 12, color: "#cbd5e1", marginLeft: 10 }}
+                >
+                  인쇄 창에서 &apos;PDF로 저장&apos;, 용지 A4 세로, 배경 그래픽
+                  켬 권장
+                </span>
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => setShowPrintPreview(false)}
+                  style={{
+                    background: "#1e293b",
+                    color: "#f8fafc",
+                    borderColor: "#475569",
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    padding: "7px 14px",
+                  }}
+                >
+                  ← 작성 화면으로 돌아가기
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={
+                    !printIncludeCover &&
+                    !printIncludeChecklist &&
+                    !printIncludeDocs
+                  }
+                  onClick={handleExecutePrint}
+                  style={{
+                    background: "#0284c7",
+                    borderColor: "#0284c7",
+                    fontSize: 13,
+                    fontWeight: 800,
+                    padding: "7px 16px",
+                  }}
+                >
+                  🖨️ 지금 인쇄 / PDF로 저장
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                flexWrap: "wrap",
+                fontSize: 12.5,
+                color: "#e2e8f0",
+              }}
+            >
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={printIncludeCover}
+                  onChange={(e) => setPrintIncludeCover(e.target.checked)}
+                />
+                표지
+              </label>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={printIncludeChecklist}
+                  onChange={(e) => setPrintIncludeChecklist(e.target.checked)}
+                />
+                [별첨 1.] 체크리스트 (1장)
+              </label>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={printIncludeDocs}
+                  onChange={(e) => setPrintIncludeDocs(e.target.checked)}
+                />
+                작성 서류 묶음 (9종)
+              </label>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  disabled={!printIncludeDocs}
+                  checked={printIncludeNaPrevention}
+                  onChange={(e) =>
+                    setPrintIncludeNaPrevention(e.target.checked)
+                  }
+                />
+                17.2 해당없음 페이지도 포함
+              </label>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                }}
+              >
+                15.1 추가 빈 줄:
+                <select
+                  disabled={!printIncludeDocs}
+                  value={printPpeExtraBlankRows}
+                  onChange={(e) =>
+                    setPrintPpeExtraBlankRows(Number(e.target.value) || 0)
+                  }
+                  style={{
+                    background: "#1e293b",
+                    color: "#f8fafc",
+                    border: "1px solid #475569",
+                    borderRadius: 6,
+                    padding: "2px 6px",
+                    fontSize: 12,
+                  }}
+                >
+                  <option value={0}>0줄</option>
+                  <option value={3}>3줄</option>
+                  <option value={5}>5줄</option>
+                  <option value={10}>10줄</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 상단 고정 헤더 */}
       <header
-        className="no-print"
+        className="no-print editor-screen"
         style={{
           background: "#0f172a",
           color: "#f8fafc",
@@ -1284,7 +1566,10 @@ if (metaError || (urlToken && !metaInfo)) {
         </div>
       </header>
 
-      <main className="shell no-print" style={{ maxWidth: 1060, paddingTop: 16 }}>
+<main
+        className="shell no-print editor-screen"
+        style={{ maxWidth: 1060, paddingTop: 16 }}
+      >
         {!campaign ? (
           <div className="card" style={{ textAlign: "center", padding: 36 }}>
             <b style={{ fontSize: 16 }}>현재 오픈된 평가 회차가 없습니다.</b>
@@ -1457,10 +1742,10 @@ if (metaError || (urlToken && !metaInfo)) {
                     📋 직전 반기 불러오기
                     {prevDoc ? ` (${prevDoc.eval_year} ${prevDoc.eval_half})` : ""}
                   </button>
-                  <button
+<button
                     type="button"
                     className="btn secondary"
-                    onClick={handlePrintPlaceholder}
+                    onClick={handleOpenPrintPreview}
                     style={{
                       fontSize: 12.5,
                       fontWeight: 700,
@@ -1982,10 +2267,10 @@ partner={
         )}
       </main>
 
-      {/* 하단 고정 저장 바 */}
+{/* 하단 고정 저장 바 */}
       {campaign && (
         <div
-          className="no-print"
+          className="no-print editor-screen"
           style={{
             position: "fixed",
             left: 0,
@@ -2038,7 +2323,7 @@ partner={
               >
                 {saving ? "저장 중..." : "💾 임시저장"}
               </button>
-              <button
+<button
                 type="button"
                 className="btn"
                 disabled={isClosed || saving}
@@ -2054,6 +2339,39 @@ partner={
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* A4 일괄 인쇄 묶음 (평소 숨김, 미리보기·인쇄 시 표시) */}
+      {campaign && (
+        <div
+          className={
+            showPrintPreview ? "eval-print-preview-stage" : "eval-print-only"
+          }
+          style={
+            showPrintPreview
+              ? {
+                  background: "#cbd5e1",
+                  padding: "20px 14px 48px",
+                  minHeight: "calc(100vh - 64px)",
+                }
+              : undefined
+          }
+        >
+          <EvalPrintBundle
+            campaign={campaign}
+            partner={pinProfile?.partner || metaInfo?.partner || ""}
+            plant={pinProfile?.plant || metaInfo?.plant || "전체"}
+            ceoName={pinProfile?.ceo_name || ""}
+            submittedAt={docMeta?.submitted_at || null}
+            checkStatuses={checkStatuses}
+            docPayloads={docPayloads}
+            includeCover={printIncludeCover}
+            includeChecklist={printIncludeChecklist}
+            includeDocs={printIncludeDocs}
+            includeNaPrevention={printIncludeNaPrevention}
+            ppeExtraBlankRows={printPpeExtraBlankRows}
+          />
         </div>
       )}
     </div>
