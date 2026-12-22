@@ -163,6 +163,37 @@ type ExcludedDateRow = {
   created_at: string;
 };
 
+type ItemMemoEntry = {
+  symbol?: "" | "○" | "△" | "X";
+  note?: string;
+};
+
+type DailyNoteRow = {
+  id: string;
+  inspection_date: string;
+  plant: PlantKey;
+  inspector_override: string;
+  extra_notes: string;
+  worker_opinion: string;
+  item_memos: Record<string, ItemMemoEntry> | null;
+  updated_at: string;
+};
+
+function hasDailyNoteContent(n: DailyNoteRow | null | undefined): boolean {
+  if (!n) return false;
+  const hasMemo =
+    Boolean(n.item_memos) &&
+    Object.values(n.item_memos || {}).some(
+      (m) => (m?.symbol && m.symbol !== "") || (m?.note && m.note.trim() !== "")
+    );
+  return Boolean(
+    (n.inspector_override && n.inspector_override.trim()) ||
+      (n.extra_notes && n.extra_notes.trim()) ||
+      (n.worker_opinion && n.worker_opinion.trim()) ||
+      hasMemo
+  );
+}
+
 type DailySheetEntry = {
   date: string;
   weekdayLabel: string;
@@ -171,6 +202,7 @@ type DailySheetEntry = {
   inspectionKind: "regular" | "extra";
   kindLabel: string;
   items: PatrolItemRow[];
+  dailyNote: DailyNoteRow | null;
   holidayOrExcludeLabel: string;
 };
 
@@ -422,8 +454,22 @@ const [includeApprovalBox, setIncludeApprovalBox] = useState(false);
   const [inspectorSelect, setInspectorSelect] = useState<string>("백승창");
   const [customInspectorName, setCustomInspectorName] = useState<string>("");
 
-  const [dailyRangeItems, setDailyRangeItems] = useState<PatrolItemRow[]>([]);
+const [dailyRangeItems, setDailyRangeItems] = useState<PatrolItemRow[]>([]);
   const [dailyRangeLoading, setDailyRangeLoading] = useState(false);
+
+  const [dailyRangeNotes, setDailyRangeNotes] = useState<DailyNoteRow[]>([]);
+  const [dailyNoteLoadError, setDailyNoteLoadError] = useState("");
+  const [showDailyNoteModal, setShowDailyNoteModal] = useState(false);
+  const [editingNoteDate, setEditingNoteDate] = useState(getTodayYmd());
+  const [editingNotePlant, setEditingNotePlant] = useState<PlantKey>("광양 공장");
+  const [noteModalLocked, setNoteModalLocked] = useState(true);
+  const [noteDraftInspector, setNoteDraftInspector] = useState("");
+  const [noteDraftExtra, setNoteDraftExtra] = useState("");
+  const [noteDraftOpinion, setNoteDraftOpinion] = useState("");
+  const [noteDraftItemMemos, setNoteDraftItemMemos] = useState<
+    Record<string, ItemMemoEntry>
+  >({});
+  const [savingDailyNote, setSavingDailyNote] = useState(false);
 
   const [excludedDates, setExcludedDates] = useState<ExcludedDateRow[]>([]);
   const [excludedLoadError, setExcludedLoadError] = useState("");
@@ -666,9 +712,194 @@ async function loadDailyRangeItems(
     }
   }, [isOwnerAdmin]);
 
+async function loadDailyRangeNotes(
+    startYmd = dailyStartDate,
+    endYmd = dailyEndDate
+  ) {
+    if (!configured || !startYmd || !endYmd || startYmd > endYmd) {
+      setDailyRangeNotes([]);
+      return;
+    }
+    setDailyNoteLoadError("");
+    const { data, error } = await supabase
+      .from("patrol_daily_notes")
+      .select("*")
+      .gte("inspection_date", startYmd)
+      .lte("inspection_date", endYmd);
+
+    if (error) {
+      setDailyNoteLoadError(error.message);
+      setDailyRangeNotes([]);
+      return;
+    }
+    setDailyRangeNotes((data || []) as DailyNoteRow[]);
+  }
+
+  async function loadDraftForDatePlant(
+    targetDate: string,
+    targetPlant: PlantKey
+  ) {
+    const cached = dailyRangeNotes.find(
+      (n) => n.inspection_date === targetDate && n.plant === targetPlant
+    );
+    if (cached) {
+      setNoteDraftInspector(cached.inspector_override || "");
+      setNoteDraftExtra(cached.extra_notes || "");
+      setNoteDraftOpinion(cached.worker_opinion || "");
+      setNoteDraftItemMemos(cached.item_memos ? { ...cached.item_memos } : {});
+      return;
+    }
+    const { data } = await supabase
+      .from("patrol_daily_notes")
+      .select("*")
+      .eq("inspection_date", targetDate)
+      .eq("plant", targetPlant)
+      .maybeSingle();
+    const row = data as DailyNoteRow | null;
+    setNoteDraftInspector(row?.inspector_override || "");
+    setNoteDraftExtra(row?.extra_notes || "");
+    setNoteDraftOpinion(row?.worker_opinion || "");
+    setNoteDraftItemMemos(row?.item_memos ? { ...row.item_memos } : {});
+  }
+
+  function openDailyNoteEditor(
+    targetDate: string,
+    targetPlant: PlantKey,
+    lockDateAndPlant: boolean
+  ) {
+    setEditingNoteDate(targetDate);
+    setEditingNotePlant(targetPlant);
+    setNoteModalLocked(lockDateAndPlant);
+    const cached = dailyRangeNotes.find(
+      (n) => n.inspection_date === targetDate && n.plant === targetPlant
+    );
+    setNoteDraftInspector(cached?.inspector_override || "");
+    setNoteDraftExtra(cached?.extra_notes || "");
+    setNoteDraftOpinion(cached?.worker_opinion || "");
+    setNoteDraftItemMemos(cached?.item_memos ? { ...cached.item_memos } : {});
+    setShowDailyNoteModal(true);
+    if (!lockDateAndPlant) {
+      loadDraftForDatePlant(targetDate, targetPlant);
+    }
+  }
+
+  function appendTimeSlotLine(label: "오전" | "오후" | "수시") {
+    const prefix = `[${label} 순회] `;
+    setNoteDraftExtra((prev) => {
+      const trimmed = prev.replace(/\s+$/, "");
+      return trimmed ? `${trimmed}\n${prefix}` : prefix;
+    });
+  }
+
+  async function handleSaveDailyNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (savingDailyNote || !editingNoteDate) return;
+
+    const cleanedMemos: Record<string, ItemMemoEntry> = {};
+    for (const [k, v] of Object.entries(noteDraftItemMemos)) {
+      const sym = v?.symbol || "";
+      const txt = (v?.note || "").trim();
+      if (sym || txt) {
+        cleanedMemos[k] = {
+          ...(sym ? { symbol: sym } : {}),
+          ...(txt ? { note: txt } : {}),
+        };
+      }
+    }
+
+    const cleanInspector = noteDraftInspector.trim();
+    const cleanExtra = noteDraftExtra.trim();
+    const cleanOpinion = noteDraftOpinion.trim();
+    const hasAnything =
+      Boolean(cleanInspector) ||
+      Boolean(cleanExtra) ||
+      Boolean(cleanOpinion) ||
+      Object.keys(cleanedMemos).length > 0;
+
+    setSavingDailyNote(true);
+    try {
+      if (!hasAnything) {
+        const { error } = await supabase
+          .from("patrol_daily_notes")
+          .delete()
+          .eq("inspection_date", editingNoteDate)
+          .eq("plant", editingNotePlant);
+        if (error) throw new Error(error.message);
+        setNotice(
+          `[${editingNoteDate} · ${PLANT_SHEET_LABELS[editingNotePlant]}] 추가 내용이 비워져 기본 상태로 복구되었습니다.`
+        );
+      } else {
+        const { error } = await supabase
+          .from("patrol_daily_notes")
+          .upsert(
+            {
+              inspection_date: editingNoteDate,
+              plant: editingNotePlant,
+              inspector_override: cleanInspector,
+              extra_notes: cleanExtra,
+              worker_opinion: cleanOpinion,
+              item_memos: cleanedMemos,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "inspection_date,plant" }
+          );
+        if (error) throw new Error(error.message);
+        setNotice(
+          `[${editingNoteDate} · ${PLANT_SHEET_LABELS[editingNotePlant]}] 일지 수정·덧붙이기 내용이 1장으로 통합 저장되었습니다.`
+        );
+      }
+
+      setShowDailyNoteModal(false);
+      if (editingNoteDate < dailyStartDate) setDailyStartDate(editingNoteDate);
+      if (editingNoteDate > dailyEndDate) setDailyEndDate(editingNoteDate);
+      await loadDailyRangeNotes(
+        editingNoteDate < dailyStartDate ? editingNoteDate : dailyStartDate,
+        editingNoteDate > dailyEndDate ? editingNoteDate : dailyEndDate
+      );
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? "일지 저장 실패: " + err.message
+          : "일지 저장 중 오류가 발생했습니다."
+      );
+    } finally {
+      setSavingDailyNote(false);
+    }
+  }
+
+  async function handleDeleteDailyNote() {
+    if (!editingNoteDate) return;
+    if (
+      !window.confirm(
+        `[${editingNoteDate} · ${PLANT_SHEET_LABELS[editingNotePlant]}] 추가 메모·의견청취·수동 보정 내용을 모두 삭제하시겠습니까?\n(현장 즉시 등록 지적사항은 그대로 유지됩니다.)`
+      )
+    ) {
+      return;
+    }
+    setSavingDailyNote(true);
+    try {
+      const { error } = await supabase
+        .from("patrol_daily_notes")
+        .delete()
+        .eq("inspection_date", editingNoteDate)
+        .eq("plant", editingNotePlant);
+      if (error) throw new Error(error.message);
+      setShowDailyNoteModal(false);
+      setNotice(
+        `[${editingNoteDate} · ${PLANT_SHEET_LABELS[editingNotePlant]}] 추가 일지 내용이 삭제되었습니다.`
+      );
+      await loadDailyRangeNotes(dailyStartDate, dailyEndDate);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "삭제 중 오류가 발생했습니다.");
+    } finally {
+      setSavingDailyNote(false);
+    }
+  }
+
   useEffect(() => {
     if (isOwnerAdmin && activeTab === "daily") {
       loadDailyRangeItems(dailyStartDate, dailyEndDate);
+      loadDailyRangeNotes(dailyStartDate, dailyEndDate);
     }
   }, [isOwnerAdmin, activeTab, dailyStartDate, dailyEndDate]);
 
@@ -2201,12 +2432,17 @@ for (const p of PLANTS) {
             (p) => dailyPrintTarget === "all" || dailyPrintTarget === p.key
           );
 
-          const itemsByDatePlant = new Map<string, PatrolItemRow[]>();
+const itemsByDatePlant = new Map<string, PatrolItemRow[]>();
           for (const it of dailyRangeItems) {
             const k = `${it.inspection_date}__${it.plant}`;
             const arr = itemsByDatePlant.get(k) || [];
             arr.push(it);
             itemsByDatePlant.set(k, arr);
+          }
+
+          const notesByDatePlant = new Map<string, DailyNoteRow>();
+          for (const n of dailyRangeNotes) {
+            notesByDatePlant.set(`${n.inspection_date}__${n.plant}`, n);
           }
 
           const excludedByDate = new Map<string, ExcludedDateRow[]>();
@@ -2241,11 +2477,12 @@ for (const p of PLANTS) {
             const isMwf = dow === 1 || dow === 3 || dow === 5;
 
             for (const plantObj of targetPlants) {
-              const dayItems =
-                itemsByDatePlant.get(`${ymd}__${plantObj.key}`) || [];
+              const mapKey = `${ymd}__${plantObj.key}`;
+              const dayItems = itemsByDatePlant.get(mapKey) || [];
+              const dayNote = notesByDatePlant.get(mapKey) || null;
               const exclReason = findExclusion(ymd, plantObj.key);
 
-              if (dayItems.length > 0) {
+              if (dayItems.length > 0 || hasDailyNoteContent(dayNote)) {
                 allBuiltEntries.push({
                   date: ymd,
                   weekdayLabel,
@@ -2254,6 +2491,7 @@ for (const p of PLANTS) {
                   inspectionKind: isMwf ? "regular" : "extra",
                   kindLabel: isMwf ? "정기 순회점검" : "수시·추가 점검",
                   items: dayItems,
+                  dailyNote: dayNote,
                   holidayOrExcludeLabel: exclReason,
                 });
               } else if (isMwf) {
@@ -2275,6 +2513,7 @@ for (const p of PLANTS) {
                     inspectionKind: "regular",
                     kindLabel: "정기 순회점검",
                     items: [],
+                    dailyNote: null,
                     holidayOrExcludeLabel: "",
                   });
                 }
@@ -2327,6 +2566,27 @@ for (const p of PLANTS) {
                     </div>
                   </div>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+<button
+                      type="button"
+                      className="btn"
+                      style={{
+                        fontSize: 12.5,
+                        background: "#0f766e",
+                        borderColor: "#0f766e",
+                        fontWeight: 800,
+                      }}
+                      onClick={() =>
+                        openDailyNoteEditor(
+                          getTodayYmd(),
+                          dailyPrintTarget === "all"
+                            ? "광양 공장"
+                            : dailyPrintTarget,
+                          false
+                        )
+                      }
+                    >
+                      📝 날짜 지정 일지 작성·덧붙이기
+                    </button>
                     <button
                       type="button"
                       className="btn secondary"
@@ -2608,9 +2868,14 @@ for (const p of PLANTS) {
                     ※ 한 번에 최대 366일(1년)까지 조회·인쇄할 수 있습니다.
                   </div>
                 )}
-                {excludedLoadError && (
+{excludedLoadError && (
                   <div style={{ marginTop: 8, color: "#b91c1c", fontSize: 12.5 }}>
                     ※ 휴무·임시공휴일 테이블(<code>patrol_excluded_dates</code>) 조회 실패: {excludedLoadError}
+                  </div>
+                )}
+                {dailyNoteLoadError && (
+                  <div style={{ marginTop: 8, color: "#b91c1c", fontSize: 12.5 }}>
+                    ※ 일지 추가내용 테이블(<code>patrol_daily_notes</code>) 조회 실패: {dailyNoteLoadError} (1단계 SQL 실행 후 새로고침해 주세요)
                   </div>
                 )}
                 {skippedMwfNotices.length > 0 && (
@@ -2970,10 +3235,31 @@ for (const p of PLANTS) {
                             const un = entry.items.filter((x) => x.status === "미개선").length;
                             const ing = entry.items.filter((x) => x.status === "개선중").length;
                             const done = entry.items.filter((x) => x.status === "개선완료").length;
+const manualVals = Object.values(
+                              entry.dailyNote?.item_memos || {}
+                            );
+                            const manualX = manualVals.filter(
+                              (m) => m?.symbol === "X"
+                            ).length;
+                            const manualTri = manualVals.filter(
+                              (m) => m?.symbol === "△"
+                            ).length;
+                            const hasNoteText = Boolean(
+                              entry.dailyNote?.extra_notes?.trim() ||
+                                entry.dailyNote?.worker_opinion?.trim()
+                            );
                             const summaryText =
-                              entry.items.length === 0
-                                ? "전 항목 ○ (특이사항 없음)"
-                                : `불량(X) ${un} / 미흡(△) ${ing} / 조치완료(○) ${done}`;
+                              entry.items.length > 0
+                                ? `불량(X) ${un} / 미흡(△) ${ing} / 조치완료(○) ${done}${
+                                    hasNoteText ? " + 메모" : ""
+                                  }`
+                                : manualX > 0 || manualTri > 0
+                                ? `수동 불량(X) ${manualX} / 미흡(△) ${manualTri}${
+                                    hasNoteText ? " + 메모" : ""
+                                  }`
+                                : hasNoteText
+                                ? "전 항목 ○ (추가메모·의견 반영)"
+                                : "전 항목 ○ (특이사항 없음)";
                             return (
                               <tr key={`${entry.date}_${entry.plantObj.key}`}>
                                 <td style={{ border: "1px solid #334155", padding: "4px 6px", textAlign: "center" }}>
@@ -3034,7 +3320,12 @@ for (const p of PLANTS) {
 
                   {/* 일자·공장별 개별 A4 현장 순회 점검표 */}
                   {visibleEntries.map((entry, idx) => {
-                    const dayPlantItems = entry.items;
+const dayPlantItems = entry.items;
+                    const dayNote = entry.dailyNote;
+                    const hasNoteContent = hasDailyNoteContent(dayNote);
+                    const sheetInspectorName =
+                      dayNote?.inspector_override?.trim() ||
+                      resolvedInspectorName;
                     const needsPageBreak = includeSummaryCover || idx > 0;
                     const photoItems = dayPlantItems.filter(
                       (it) => it.before_photo_url || it.after_photo_url
@@ -3090,8 +3381,12 @@ for (const p of PLANTS) {
                                       : "#1d4ed8",
                                 }}
                               >
-                                {entry.mode === "auto"
+{entry.mode === "auto"
                                   ? "자동 기본 (전 항목 ○ · 특이사항 없음)"
+                                  : dayPlantItems.length > 0 && hasNoteContent
+                                  ? "직접 등록 (지적사항 + 추가메모 통합 1장)"
+                                  : dayPlantItems.length === 0 && hasNoteContent
+                                  ? "직접 작성/수정됨 (추가메모·의견 반영)"
                                   : entry.inspectionKind === "extra"
                                   ? "직접 등록 (화·목·주말 추가점검)"
                                   : "직접 등록 (월·수·금 자동 양호 대체)"}
@@ -3102,7 +3397,27 @@ for (const p of PLANTS) {
                                 </span>
                               )}
                             </div>
-                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+<div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{
+                                  padding: "3px 9px",
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  background: "#0f766e",
+                                  borderColor: "#0f766e",
+                                }}
+                                onClick={() =>
+                                  openDailyNoteEditor(
+                                    entry.date,
+                                    entry.plantObj.key,
+                                    true
+                                  )
+                                }
+                              >
+                                📝 일지 수정·내용 덧붙이기
+                              </button>
                               <button
                                 type="button"
                                 className="btn secondary"
@@ -3115,8 +3430,8 @@ for (const p of PLANTS) {
                                 }
                               >
                                 {entry.mode === "auto"
-                                  ? "✏️ 특이사항 등록(대체)"
-                                  : "+ 이 날짜·공장 추가등록"}
+                                  ? "✏️ 지적사항 등록(대체)"
+                                  : "+ 지적사항 추가 (1번 탭)"}
                               </button>
                               {entry.mode === "auto" && (
                                 <button
@@ -3258,14 +3573,14 @@ for (const p of PLANTS) {
                                       color: "#0f172a",
                                     }}
                                   >
-                                    <span
+<span
                                       style={{
                                         display: "inline-block",
                                         minWidth: 110,
                                         textAlign: "center",
                                       }}
                                     >
-                                      {resolvedInspectorName}
+                                      {sheetInspectorName}
                                     </span>
                                     <span style={{ marginLeft: 18 }}>(인)</span>
                                   </td>
@@ -3331,7 +3646,7 @@ for (const p of PLANTS) {
                                     </td>
                                   </tr>
                                   <tr>
-                                    <td
+<td
                                       style={{
                                         border: "1px solid #0f172a",
                                         height: 36,
@@ -3340,7 +3655,7 @@ for (const p of PLANTS) {
                                         fontSize: 10,
                                       }}
                                     >
-                                      {resolvedInspectorName}
+                                      {sheetInspectorName}
                                     </td>
                                     <td style={{ border: "1px solid #0f172a", height: 36 }} />
                                     <td style={{ border: "1px solid #0f172a", height: 36 }} />
@@ -3428,26 +3743,35 @@ for (const p of PLANTS) {
                             <tbody>
                               {CHECKLIST_GROUPS.map((grp) =>
                                 grp.items.map((cItem, itemIdx) => {
-                                  const matched = dayPlantItems.filter(
+const matched = dayPlantItems.filter(
                                     (it) => it.check_item === cItem
                                   );
+                                  const manualMemo =
+                                    dayNote?.item_memos?.[cItem];
                                   const hasUnimproved = matched.some(
                                     (it) => it.status === "미개선"
                                   );
                                   const hasInProgress = matched.some(
                                     (it) => it.status === "개선중"
                                   );
-                                  const resultSymbol = hasUnimproved
+                                  const autoSymbol = hasUnimproved
                                     ? "X"
                                     : hasInProgress
                                     ? "△"
                                     : "○";
-                                  const resultColor = hasUnimproved
-                                    ? "#dc2626"
-                                    : hasInProgress
-                                    ? "#b45309"
-                                    : "#0f172a";
-                                  const noteText = Array.from(
+                                  const resultSymbol =
+                                    manualMemo?.symbol === "○" ||
+                                    manualMemo?.symbol === "△" ||
+                                    manualMemo?.symbol === "X"
+                                      ? manualMemo.symbol
+                                      : autoSymbol;
+                                  const resultColor =
+                                    resultSymbol === "X"
+                                      ? "#dc2626"
+                                      : resultSymbol === "△"
+                                      ? "#b45309"
+                                      : "#0f172a";
+                                  const noteParts = Array.from(
                                     new Set(
                                       matched.map((it) => {
                                         const who = it.line_name
@@ -3458,7 +3782,11 @@ for (const p of PLANTS) {
                                           : who;
                                       })
                                     )
-                                  ).join(", ");
+                                  );
+                                  if (manualMemo?.note?.trim()) {
+                                    noteParts.push(manualMemo.note.trim());
+                                  }
+                                  const noteText = noteParts.join(", ");
 
                                   return (
                                     <tr key={cItem}>
@@ -3563,8 +3891,9 @@ for (const p of PLANTS) {
                                     verticalAlign: "top",
                                   }}
                                 >
-                                  <div style={{ minHeight: 155, lineHeight: 1.55 }}>
-                                    {dayPlantItems.length === 0 ? (
+<div style={{ minHeight: 155, lineHeight: 1.55 }}>
+                                    {dayPlantItems.length === 0 &&
+                                    !dayNote?.extra_notes?.trim() ? (
                                       <div style={{ color: "#334155", fontWeight: 600 }}>
                                         특이사항 없음 (전 항목 양호)
                                       </div>
@@ -3638,6 +3967,36 @@ for (const p of PLANTS) {
                                             </div>
                                           </div>
                                         ))}
+</div>
+                                    )}
+                                    {dayNote?.extra_notes?.trim() && (
+                                      <div
+                                        style={{
+                                          marginTop:
+                                            dayPlantItems.length > 0 ? 8 : 0,
+                                          paddingTop:
+                                            dayPlantItems.length > 0 ? 6 : 0,
+                                          borderTop:
+                                            dayPlantItems.length > 0
+                                              ? "1px dashed #94a3b8"
+                                              : "none",
+                                          whiteSpace: "pre-wrap",
+                                          color: "#0f172a",
+                                        }}
+                                      >
+                                        {dayPlantItems.length > 0 && (
+                                          <div
+                                            style={{
+                                              fontSize: 10,
+                                              fontWeight: 800,
+                                              color: "#0f766e",
+                                              marginBottom: 2,
+                                            }}
+                                          >
+                                            [추가 순회·특이사항 메모]
+                                          </div>
+                                        )}
+                                        {dayNote.extra_notes}
                                       </div>
                                     )}
                                   </div>
@@ -3649,7 +4008,16 @@ for (const p of PLANTS) {
                                     verticalAlign: "top",
                                   }}
                                 >
-                                  <div style={{ minHeight: 155 }} />
+                                  <div
+                                    style={{
+                                      minHeight: 155,
+                                      lineHeight: 1.55,
+                                      whiteSpace: "pre-wrap",
+                                      color: "#0f172a",
+                                    }}
+                                  >
+                                    {dayNote?.worker_opinion || ""}
+                                  </div>
                                 </td>
                               </tr>
                             </tbody>
@@ -4044,8 +4412,485 @@ const plantMonthItems = monthlyItems.filter(
 {/* ==================== 탭 4: 위험성평가 공유·서명 관리 ==================== */}
         {activeTab === "risk" && <RiskAssessmentAdminTab />}
 
-        {/* ==================== 탭 5: 작업환경측정 결과 공유·서명 관리 ==================== */}
+{/* ==================== 탭 5: 작업환경측정 결과 공유·서명 관리 ==================== */}
         {activeTab === "work_env" && <WorkEnvAdminTab />}
+
+        {/* ==================== 일일 점검표 수정·내용 덧붙이기 모달 ==================== */}
+        {showDailyNoteModal && (() => {
+          const modalExistingNote = dailyRangeNotes.find(
+            (n) =>
+              n.inspection_date === editingNoteDate &&
+              n.plant === editingNotePlant
+          );
+          const modalDayItems = dailyRangeItems.filter(
+            (it) =>
+              it.inspection_date === editingNoteDate &&
+              it.plant === editingNotePlant
+          );
+          const noteInCurrentRange =
+            editingNoteDate >= dailyStartDate &&
+            editingNoteDate <= dailyEndDate;
+
+          return (
+            <div
+              className="no-print"
+              onClick={() => setShowDailyNoteModal(false)}
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(15, 23, 42, 0.6)",
+                zIndex: 1300,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 16,
+                overflowY: "auto",
+              }}
+            >
+              <form
+                onSubmit={handleSaveDailyNote}
+                onClick={(e) => e.stopPropagation()}
+                className="card"
+                style={{
+                  maxWidth: 700,
+                  width: "100%",
+                  maxHeight: "92vh",
+                  overflowY: "auto",
+                  padding: 20,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: 8,
+                    borderBottom: "1px solid #e2e8f0",
+                    paddingBottom: 10,
+                    marginBottom: 14,
+                  }}
+                >
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: 17 }}>
+                      📝 현장 순회 점검표 수정 · 내용 덧붙이기
+                    </h3>
+                    <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+                      오전·오후 나눠 돌아도 일지를 두 번 만들지 않고, 이 날짜·공장 <b>1장 안에 통합</b>됩니다.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    style={{ padding: "5px 10px", fontSize: 12 }}
+                    onClick={() => setShowDailyNoteModal(false)}
+                  >
+                    닫기
+                  </button>
+                </div>
+
+                {/* 날짜·공장 */}
+                {noteModalLocked ? (
+                  <div
+                    style={{
+                      background: "#f0fdfa",
+                      border: "1px solid #99f6e4",
+                      borderRadius: 10,
+                      padding: "9px 12px",
+                      marginBottom: 12,
+                      fontSize: 13.5,
+                      fontWeight: 800,
+                      color: "#0f766e",
+                    }}
+                  >
+                    {formatKoreanDateWithDay(editingNoteDate)} ·{" "}
+                    {PLANT_SHEET_LABELS[editingNotePlant]}
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: 10,
+                      marginBottom: 12,
+                    }}
+                  >
+                    <div className="field" style={{ margin: 0 }}>
+                      <label style={{ fontSize: 12.5 }}>점검일자 *</label>
+                      <input
+                        type="date"
+                        className="input"
+                        value={editingNoteDate}
+                        onChange={(e) => {
+                          const nextDate = e.target.value;
+                          setEditingNoteDate(nextDate);
+                          if (nextDate) {
+                            loadDraftForDatePlant(nextDate, editingNotePlant);
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="field" style={{ margin: 0 }}>
+                      <label style={{ fontSize: 12.5 }}>점검장소 *</label>
+                      <select
+                        className="input"
+                        value={editingNotePlant}
+                        onChange={(e) => {
+                          const nextPlant = e.target.value as PlantKey;
+                          setEditingNotePlant(nextPlant);
+                          loadDraftForDatePlant(editingNoteDate, nextPlant);
+                        }}
+                      >
+                        <option value="광양 공장">동아스틸 제1공장</option>
+                        <option value="광양 제2공장">동아스틸 제2공장</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {/* 순찰자 개별 지정 */}
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 12.5 }}>
+                    순찰자 (이 날짜·공장만 다르게 표기할 때 입력, 비우면 상단 기본값 적용)
+                  </label>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    <input
+                      className="input"
+                      style={{ flex: 1, minWidth: 160, padding: "7px 10px", fontSize: 13 }}
+                      placeholder={`비워두면 '${inspectorSelect === "직접입력" ? customInspectorName.trim() || "미지정" : inspectorSelect}' 표시`}
+                      value={noteDraftInspector}
+                      onChange={(e) => setNoteDraftInspector(e.target.value)}
+                    />
+                    {["백승창", "박일동", "백승창, 박일동"].map((nm) => (
+                      <button
+                        key={nm}
+                        type="button"
+                        className="btn secondary"
+                        style={{ padding: "5px 9px", fontSize: 11.5 }}
+                        onClick={() => setNoteDraftInspector(nm)}
+                      >
+                        {nm}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 이 날짜·공장의 기존 지적사항(1번 탭 연동) */}
+                {noteInCurrentRange && (
+                  <div
+                    style={{
+                      background: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: 10,
+                      padding: 10,
+                      marginBottom: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 6,
+                        marginBottom: modalDayItems.length > 0 ? 6 : 0,
+                      }}
+                    >
+                      <b style={{ fontSize: 12.5, color: "#0f172a" }}>
+                        연동된 현장 지적사항 ({modalDayItems.length}건)
+                      </b>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{ padding: "3px 8px", fontSize: 11.5, fontWeight: 700 }}
+                        onClick={() => {
+                          setShowDailyNoteModal(false);
+                          openNewPatrolFromDaily(
+                            editingNoteDate,
+                            editingNotePlant
+                          );
+                        }}
+                      >
+                        + 지적사항 추가 (사진 포함·1번 탭)
+                      </button>
+                    </div>
+                    {modalDayItems.length > 0 && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                        {modalDayItems.map((it, idx) => (
+                          <div
+                            key={it.id}
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: 8,
+                              background: "#ffffff",
+                              border: "1px solid #e2e8f0",
+                              borderRadius: 7,
+                              padding: "6px 8px",
+                              fontSize: 12,
+                            }}
+                          >
+                            <div style={{ flex: 1 }}>
+                              <b>
+                                {idx + 1}. [{it.partner}
+                                {it.line_name ? `/${it.line_name}` : ""}]
+                              </b>{" "}
+                              {it.finding_text} ({it.status})
+                            </div>
+                            <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{ padding: "2px 6px", fontSize: 11, color: "#b45309" }}
+                                onClick={() => {
+                                  setShowDailyNoteModal(false);
+                                  startEditPatrolItem(it);
+                                }}
+                              >
+                                수정
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{ padding: "2px 6px", fontSize: 11, color: "#dc2626" }}
+                                onClick={() => handleDeleteItem(it)}
+                              >
+                                삭제
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 특이사항 · 순회 내용 덧붙이기 */}
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 6,
+                      marginBottom: 4,
+                    }}
+                  >
+                    <label style={{ fontSize: 12.5, margin: 0 }}>
+                      특이사항 · 추가 순회 내용 (줄바꿈 그대로 인쇄)
+                    </label>
+                    <div style={{ display: "flex", gap: 4 }}>
+                      {(["오전", "오후", "수시"] as const).map((slot) => (
+                        <button
+                          key={slot}
+                          type="button"
+                          onClick={() => appendTimeSlotLine(slot)}
+                          style={{
+                            padding: "2px 8px",
+                            borderRadius: 999,
+                            border: "1px solid #99f6e4",
+                            background: "#f0fdfa",
+                            color: "#0f766e",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          + [{slot}] 추가
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <textarea
+                    style={{
+                      width: "100%",
+                      minHeight: 105,
+                      padding: "9px 11px",
+                      fontSize: 13,
+                      borderRadius: 8,
+                      border: "1px solid #cbd5e1",
+                      lineHeight: 1.5,
+                    }}
+                    placeholder={`예:\n[오전 순회] P5 라인 보호구 착용 및 정리정돈 양호\n[오후 순회] SL2 바닥 기름 제거 상태 재확인 완료`}
+                    value={noteDraftExtra}
+                    onChange={(e) => setNoteDraftExtra(e.target.value)}
+                  />
+                </div>
+
+                {/* 근로자 의견청취란 */}
+                <div className="field" style={{ marginBottom: 12 }}>
+                  <label style={{ fontSize: 12.5 }}>
+                    근로자 의견청취란 (비워두면 수기 작성용 빈칸으로 인쇄)
+                  </label>
+                  <textarea
+                    style={{
+                      width: "100%",
+                      minHeight: 80,
+                      padding: "9px 11px",
+                      fontSize: 13,
+                      borderRadius: 8,
+                      border: "1px solid #cbd5e1",
+                      lineHeight: 1.5,
+                    }}
+                    placeholder="예: 작업자 건의 - SCP1 통로 조도 개선 요청 (공무팀 전달)"
+                    value={noteDraftOpinion}
+                    onChange={(e) => setNoteDraftOpinion(e.target.value)}
+                  />
+                </div>
+
+                {/* 점검항목별 수동 보정 (접이식) */}
+                <details
+                  style={{
+                    border: "1px solid #e2e8f0",
+                    borderRadius: 10,
+                    padding: "8px 10px",
+                    marginBottom: 14,
+                    background: "#f8fafc",
+                  }}
+                >
+                  <summary
+                    style={{
+                      cursor: "pointer",
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: "#334155",
+                    }}
+                  >
+                    점검항목별 결과(○·△·X) · 비고 칸 수동 보정 (필요할 때만 펼치기)
+                  </summary>
+                  <div style={{ fontSize: 11.5, color: "#64748b", margin: "6px 0" }}>
+                    ‘자동’으로 두면 현장 지적사항 상태에 따라 자동으로 ○ / △ / X가 찍힙니다. 특정 줄만 비고 메모를 붙이거나 기호를 바꿀 때만 수정하세요.
+                  </div>
+                  <div
+                    style={{
+                      maxHeight: 240,
+                      overflowY: "auto",
+                      background: "#ffffff",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: 8,
+                    }}
+                  >
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                      <thead>
+                        <tr style={{ background: "#f1f5f9" }}>
+                          <th style={{ padding: "5px 6px", textAlign: "left" }}>점검사항</th>
+                          <th style={{ padding: "5px 4px", width: 72 }}>결과</th>
+                          <th style={{ padding: "5px 6px", width: 155 }}>추가 비고</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {CHECKLIST_GROUPS.map((grp) =>
+                          grp.items.map((cItem) => {
+                            const cur = noteDraftItemMemos[cItem] || {};
+                            return (
+                              <tr key={cItem} style={{ borderTop: "1px solid #f1f5f9" }}>
+                                <td style={{ padding: "4px 6px" }}>
+                                  {CHECKLIST_PRINT_LABELS[cItem] || cItem}
+                                </td>
+                                <td style={{ padding: "4px" }}>
+                                  <select
+                                    className="input"
+                                    style={{ padding: "3px 4px", fontSize: 12 }}
+                                    value={cur.symbol || ""}
+                                    onChange={(e) => {
+                                      const val = e.target.value as
+                                        | ""
+                                        | "○"
+                                        | "△"
+                                        | "X";
+                                      setNoteDraftItemMemos((prev) => ({
+                                        ...prev,
+                                        [cItem]: {
+                                          ...(prev[cItem] || {}),
+                                          symbol: val,
+                                        },
+                                      }));
+                                    }}
+                                  >
+                                    <option value="">자동</option>
+                                    <option value="○">○ 양호</option>
+                                    <option value="△">△ 미흡</option>
+                                    <option value="X">X 불량</option>
+                                  </select>
+                                </td>
+                                <td style={{ padding: "4px 6px" }}>
+                                  <input
+                                    className="input"
+                                    style={{ padding: "3px 6px", fontSize: 12 }}
+                                    placeholder="예: 오후 확인 완료"
+                                    value={cur.note || ""}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setNoteDraftItemMemos((prev) => ({
+                                        ...prev,
+                                        [cItem]: {
+                                          ...(prev[cItem] || {}),
+                                          note: val,
+                                        },
+                                      }));
+                                    }}
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    {modalExistingNote && (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={savingDailyNote}
+                        style={{ color: "#dc2626", fontSize: 12.5 }}
+                        onClick={handleDeleteDailyNote}
+                      >
+                        추가 내용 전체 삭제
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => setShowDailyNoteModal(false)}
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn"
+                      disabled={savingDailyNote}
+                      style={{
+                        background: "#0f766e",
+                        borderColor: "#0f766e",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {savingDailyNote
+                        ? "저장 중..."
+                        : "💾 일지 저장 (1장으로 통합)"}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          );
+        })()}
       </main>
     </div>
   );
