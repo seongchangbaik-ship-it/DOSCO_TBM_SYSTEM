@@ -2042,36 +2042,76 @@ for (const p of PLANTS) {
                   marginTop: 12,
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <b style={{ fontSize: 13 }}>진행 상태:</b>
-                  {(["미개선", "개선중", "개선완료"] as StatusKey[]).map((st) => (
-                    <label
-                      key={st}
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "5px 10px",
-                        borderRadius: 8,
-                        border:
-                          formStatus === st
-                            ? "1.5px solid #1d4ed8"
+<div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <b style={{ fontSize: 13 }}>점검결과 / 진행 상태:</b>
+                  {(
+                    [
+                      {
+                        value: "미개선",
+                        label: "X 불량 (미개선)",
+                        border: "#dc2626",
+                        bg: "#fef2f2",
+                        color: "#dc2626",
+                      },
+                      {
+                        value: "개선중",
+                        label: "△ 미흡 (개선중)",
+                        border: "#d97706",
+                        bg: "#fffbeb",
+                        color: "#b45309",
+                      },
+                      {
+                        value: "개선완료",
+                        label: "○ 양호 (개선완료)",
+                        border: "#15803d",
+                        bg: "#f0fdf4",
+                        color: "#15803d",
+                      },
+                    ] as {
+                      value: StatusKey;
+                      label: string;
+                      border: string;
+                      bg: string;
+                      color: string;
+                    }[]
+                  ).map((opt) => {
+                    const active = formStatus === opt.value;
+                    return (
+                      <label
+                        key={opt.value}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          padding: "5px 10px",
+                          borderRadius: 8,
+                          border: active
+                            ? `1.5px solid ${opt.border}`
                             : "1px solid #cbd5e1",
-                        background: formStatus === st ? "#eff6ff" : "#f8fafc",
-                        fontSize: 13,
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="formStatus"
-                        checked={formStatus === st}
-                        onChange={() => setFormStatus(st)}
-                      />
-                      {st}
-                    </label>
-                  ))}
+                          background: active ? opt.bg : "#f8fafc",
+                          color: active ? opt.color : "#334155",
+                          fontSize: 13,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="formStatus"
+                          checked={active}
+                          onChange={() => setFormStatus(opt.value)}
+                        />
+                        {opt.label}
+                      </label>
+                    );
+                  })}
                 </div>
 
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -2235,22 +2275,22 @@ for (const p of PLANTS) {
                           </div>
 
                           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                            <select
+<select
                               className="input"
                               style={{
                                 padding: "4px 8px",
                                 fontSize: 12,
                                 fontWeight: 700,
-                                width: 100,
+                                width: 142,
                               }}
                               value={row.status}
                               onChange={(e) =>
                                 handleStatusChange(row, e.target.value as StatusKey)
                               }
                             >
-                              <option value="미개선">미개선</option>
-                              <option value="개선중">개선중</option>
-                              <option value="개선완료">개선완료</option>
+                              <option value="미개선">X 불량 (미개선)</option>
+                              <option value="개선중">△ 미흡 (개선중)</option>
+                              <option value="개선완료">○ 양호 (개선완료)</option>
                             </select>
 
                             <label
