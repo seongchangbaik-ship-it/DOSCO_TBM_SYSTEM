@@ -17,6 +17,8 @@ EvalHalf,
   EvalSharedFileEntry,
   EvalSubmissionMode,
 EvalCheckEntry,
+  EvalRiskCampaignLite,
+  buildLinkedRiskFilesForSlot,
   calculateEvalProgress,
   createInitialCheckStatuses,
   createInitialDocPayloads,
@@ -169,10 +171,13 @@ function statusBadgeColors(status: EvalCheckStatus): {
 }
 
 export default function PartnerEvalAdminTab() {
-  const [campaigns, setCampaigns] = useState<EvalCampaignRow[]>([]);
+const [campaigns, setCampaigns] = useState<EvalCampaignRow[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>("");
   const [pins, setPins] = useState<EvalCompanyPinRow[]>([]);
   const [docs, setDocs] = useState<EvalCompanyDocRow[]>([]);
+  const [riskCampaigns, setRiskCampaigns] = useState<EvalRiskCampaignLite[]>(
+    []
+  );
   const [adminNoteDrafts, setAdminNoteDrafts] = useState<Record<string, string>>(
     {}
   );
@@ -319,15 +324,27 @@ export default function PartnerEvalAdminTab() {
   async function loadCampaignsAndPins(preferredCampaignId?: string) {
     if (!configured) return;
     setLoading(true);
-    const [campRes, pinRows] = await Promise.all([
+const [campRes, pinRows, riskRes] = await Promise.all([
       supabase
         .from("eval_campaigns")
         .select("*")
         .order("eval_year", { ascending: false })
         .order("created_at", { ascending: false }),
       loadPins(),
+      supabase
+        .from("risk_assessment_campaigns")
+        .select(
+          "id, title, eval_type, plant1_eval_url, plant1_eval_name, plant1_result_url, plant1_result_name, plant2_eval_url, plant2_eval_name, plant2_result_url, plant2_result_name, is_active, created_at"
+        )
+        .order("created_at", { ascending: false }),
     ]);
     setLoading(false);
+
+    if (!riskRes.error && riskRes.data) {
+      setRiskCampaigns(riskRes.data as EvalRiskCampaignLite[]);
+    } else {
+      setRiskCampaigns([]);
+    }
 
     if (campRes.error) {
       showError(
@@ -748,11 +765,26 @@ export default function PartnerEvalAdminTab() {
     }
   }
 
-function getSharedFilesCount(slot: EvalTargetSlot): number {
-    return getMergedRiskFiles(
+function getLinkedRiskFilesForSlot(
+    slot: EvalTargetSlot,
+    camp: EvalCampaignRow | null = selectedCampaign
+  ): EvalSharedFileEntry[] {
+    if (!camp) return [];
+    return buildLinkedRiskFilesForSlot(
+      riskCampaigns,
+      camp,
+      slot.partner,
+      slot.plant
+    );
+  }
+
+  function getSharedFilesCount(slot: EvalTargetSlot): number {
+    const manualCount = getMergedRiskFiles(
       selectedCampaign?.shared_files,
       makeSharedFileKey(slot.partner, slot.plant)
     ).length;
+    const linkedCount = getLinkedRiskFilesForSlot(slot).length;
+    return manualCount + linkedCount;
   }
 
   function getEffectiveCheckStatuses(
@@ -773,8 +805,10 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
       base["8.1"] = {
         status: "보유",
         memo:
-          !prevMemo || prevMemo.indexOf("관리자 위평 자료") === 0
-            ? `관리자 위평 자료 자동 연동 (${riskCount}건)`
+          !prevMemo ||
+          prevMemo.indexOf("관리자 위평 자료") === 0 ||
+          prevMemo.indexOf("위험성평가 자료 자동 연동") === 0
+            ? `위험성평가 자료 자동 연동 (${riskCount}건)`
             : prevMemo,
         updated_at: base["8.1"]?.updated_at,
       };
@@ -811,13 +845,15 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
       };
       const prevMemo = nextChecks["8.1"]?.memo || "";
       const isAutoMemo =
-        !prevMemo || prevMemo.indexOf("관리자 위평 자료") === 0;
+        !prevMemo ||
+        prevMemo.indexOf("관리자 위평 자료") === 0 ||
+        prevMemo.indexOf("위험성평가 자료 자동 연동") === 0;
 
       if (fileCount > 0) {
         nextChecks["8.1"] = {
           status: "보유",
           memo: isAutoMemo
-            ? `관리자 위평 자료 자동 연동 (${fileCount}건)`
+            ? `위험성평가 자료 자동 연동 (${fileCount}건)`
             : prevMemo,
           updated_at: nowIso,
         };
@@ -967,7 +1003,9 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
         )
       );
 
-      const mergedCount = getMergedRiskFiles(nextAll, slotKey).length;
+const mergedCount =
+        getMergedRiskFiles(nextAll, slotKey).length +
+        getLinkedRiskFilesForSlot(slot, selectedCampaign).length;
       await syncRiskCheckStatusInDocs(
         selectedCampaign.id,
         selectedCampaign.eval_year,
@@ -1048,7 +1086,9 @@ function getSharedFilesCount(slot: EvalTargetSlot): number {
         )
       );
 
-      const mergedCount = getMergedRiskFiles(nextAll, slotKey).length;
+const mergedCount =
+        getMergedRiskFiles(nextAll, slotKey).length +
+        getLinkedRiskFilesForSlot(slot, selectedCampaign).length;
       await syncRiskCheckStatusInDocs(
         selectedCampaign.id,
         selectedCampaign.eval_year,
@@ -2554,9 +2594,13 @@ const progress = calculateEvalProgress(
           fileModalSlot.partner,
           fileModalSlot.plant
         );
-        const mergedEntries = getMergedRiskFileEntries(
+const mergedEntries = getMergedRiskFileEntries(
           selectedCampaign.shared_files,
           modalSlotKey
+        );
+        const linkedEntries = getLinkedRiskFilesForSlot(
+          fileModalSlot,
+          selectedCampaign
         );
         const uploadCode = EVAL_SHARED_FILE_CODES[0];
         const isUploading = uploadingFileCode === uploadCode;
@@ -2623,6 +2667,85 @@ const progress = calculateEvalProgress(
                 </button>
               </div>
 
+{/* 위험성평가 공유·서명 관리 탭 자동 연동 자료 */}
+              <div
+                style={{
+                  border: "1px solid #86efac",
+                  borderRadius: 10,
+                  padding: 14,
+                  background: "#f0fdf4",
+                  marginBottom: 12,
+                }}
+              >
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: 13.5,
+                    color: "#15803d",
+                    marginBottom: 4,
+                  }}
+                >
+                  🔗 [위험성평가 공유·서명 관리] 탭 자동 연동 자료 (
+                  {linkedEntries.length}건)
+                </div>
+                <div className="muted" style={{ fontSize: 11.5, marginBottom: 8 }}>
+                  평가 기간({selectedCampaign.period_start} ~{" "}
+                  {selectedCampaign.period_end}) 또는 제목({selectedCampaign.eval_year}년{" "}
+                  {selectedCampaign.eval_half})과 일치하는 공장 PDF가 자동 연결됩니다.
+                  (파일 추가·교체는 위험성평가 공유·서명 관리 탭에서 진행)
+                </div>
+
+                {linkedEntries.length === 0 ? (
+                  <div className="muted" style={{ fontSize: 12 }}>
+                    자동 매칭된 위험성평가 공유·서명 PDF가 없습니다.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    {linkedEntries.map((f) => (
+                      <div
+                        key={f.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
+                          background: "#ffffff",
+                          border: "1px solid #bbf7d0",
+                          borderRadius: 7,
+                          padding: "7px 10px",
+                          fontSize: 12,
+                        }}
+                      >
+                        <a
+                          href={f.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            fontWeight: 700,
+                            color: "#15803d",
+                            wordBreak: "break-all",
+                          }}
+                        >
+                          📄 {f.name}
+                        </a>
+                        <span
+                          className="muted"
+                          style={{ fontSize: 11, whiteSpace: "nowrap" }}
+                        >
+                          {f.uploaded_at ? f.uploaded_at.slice(0, 10) : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div
                 style={{
                   border: "1px solid #cbd5e1",
@@ -2642,7 +2765,8 @@ const progress = calculateEvalProgress(
                   }}
                 >
                   <b style={{ fontSize: 13.5, color: "#0f172a" }}>
-                    {EVAL_SHARED_FILE_LABELS[uploadCode]} ({mergedEntries.length}건)
+                    업체별 추가 업로드 — {EVAL_SHARED_FILE_LABELS[uploadCode]} (
+                    {mergedEntries.length}건)
                   </b>
                   <label
                     className="btn"

@@ -28,8 +28,6 @@ interface EvalFormsExtraProps {
     nextValue: EvalDocPayloads[K]
   ) => void;
   onChangeStatus: (code: string, nextStatus: EvalCheckStatus) => void;
-  patrolImportSlot?: React.ReactNode;
-  patrolSummarySlot?: React.ReactNode;
 }
 
 const TH_STYLE: React.CSSProperties = {
@@ -359,15 +357,11 @@ function EduResultForm41({
 function SiteInspectionForm72({
   doc,
   disabled,
-  patrolImportSlot,
-  patrolSummarySlot,
   onUpdate,
   onMarkComplete,
 }: {
   doc: SiteInspectionDoc72;
   disabled: boolean;
-  patrolImportSlot?: React.ReactNode;
-  patrolSummarySlot?: React.ReactNode;
   onUpdate: (next: SiteInspectionDoc72) => void;
   onMarkComplete: () => void;
 }) {
@@ -397,9 +391,9 @@ function SiteInspectionForm72({
 
   return (
     <div>
-      <FormHeaderBar
+<FormHeaderBar
         title="나-3. 현장 안전점검 실시 기록"
-        desc="자체 점검 및 순회점검 지적·개선 내역을 직접 작성하거나, 기존 순회점검 기록을 불러와 출력할 수 있습니다."
+        desc="업체 자체 현장 순회점검 및 개선 조치 내역을 직접 작성하고 저장·출력하여 제출해 주세요. (관리자 순회점검과 별도)"
         disabled={disabled}
         onMarkComplete={onMarkComplete}
       />
@@ -425,7 +419,6 @@ function SiteInspectionForm72({
               + {kindName} 추가
             </button>
           ))}
-          {patrolImportSlot}
         </div>
       )}
 
@@ -458,8 +451,8 @@ function SiteInspectionForm72({
                     fontSize: 12.5,
                   }}
                 >
-                  입력된 현장 안전점검 기록이 없습니다. 직접 추가하거나{" "}
-                  <b>[순회점검 내역 불러오기]</b>를 눌러 주세요.
+입력된 현장 안전점검 기록이 없습니다. 위 버튼으로 점검 항목을
+                  추가해 직접 작성해 주세요.
                 </td>
               </tr>
             ) : (
@@ -564,29 +557,7 @@ function SiteInspectionForm72({
         </table>
       </div>
 
-      {patrolSummarySlot && (
-        <details
-          style={{
-            marginTop: 12,
-            border: "1px solid #cbd5e1",
-            borderRadius: 8,
-            background: "#ffffff",
-            padding: "8px 10px",
-          }}
-        >
-          <summary
-            style={{
-              cursor: "pointer",
-              fontSize: 12.5,
-              fontWeight: 700,
-              color: "#0f766e",
-            }}
-          >
-            📊 참고: 등록된 원청 순회점검 자동 요약표 펼쳐보기
-          </summary>
-          <div style={{ marginTop: 10 }}>{patrolSummarySlot}</div>
-        </details>
-      )}
+{/* 원청 순회점검 요약표 연동 제거됨 */}
     </div>
   );
 }
@@ -810,8 +781,6 @@ export default function EvalFormsExtra({
   docPayloads,
   onChangePayload,
   onChangeStatus,
-  patrolImportSlot,
-  patrolSummarySlot,
 }: EvalFormsExtraProps) {
   if (code === "4.1") {
     const doc = docPayloads["4.1"] || createDefaultEduResultDoc();
@@ -825,14 +794,12 @@ export default function EvalFormsExtra({
     );
   }
 
-  if (code === "7.2") {
+if (code === "7.2") {
     const doc = docPayloads["7.2"] || createDefaultSiteInspectionDoc();
     return (
       <SiteInspectionForm72
         doc={doc}
         disabled={disabled}
-        patrolImportSlot={patrolImportSlot}
-        patrolSummarySlot={patrolSummarySlot}
         onUpdate={(next) => onChangePayload("7.2", next)}
         onMarkComplete={() => onChangeStatus("7.2", "보유")}
       />

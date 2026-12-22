@@ -20,7 +20,6 @@ EvalPlantKey,
   EvalSectionKey,
 EvalSharedFileEntry,
   PpeRow151,
-  SiteInspectionRow72,
   calculateEvalProgress,
   carryOverPrevHalfData,
   createEvalRowId,
@@ -44,8 +43,6 @@ import {
   EVAL_SHARED_FILE_CODES,
   EvalRosterResponse,
   EvalRosterWorker,
-  PatrolSummaryPanel72,
-  PatrolSummaryResponse,
   SharedFilesPanel,
 } from "@/components/partner-eval/EvalLinkedModules";
 interface EvalCampaignSummary {
@@ -94,6 +91,7 @@ interface EvalLoadBundleResponse {
   campaign?: EvalCampaignRow | null;
   doc?: EvalCompanyDocRow | null;
   prev_doc?: EvalPrevDocSummary | null;
+  linked_risk_files?: EvalSharedFileEntry[];
 }
 
 interface EvalSaveDocResponse {
@@ -283,8 +281,11 @@ function PartnerEvalContent() {
   const [pinProfile, setPinProfile] = useState<EvalPinPublic | null>(null);
   const [campaigns, setCampaigns] = useState<EvalCampaignSummary[]>([]);
   const [campaign, setCampaign] = useState<EvalCampaignRow | null>(null);
-  const [docMeta, setDocMeta] = useState<EvalCompanyDocRow | null>(null);
+const [docMeta, setDocMeta] = useState<EvalCompanyDocRow | null>(null);
   const [prevDoc, setPrevDoc] = useState<EvalPrevDocSummary | null>(null);
+  const [linkedRiskFiles, setLinkedRiskFiles] = useState<EvalSharedFileEntry[]>(
+    []
+  );
 
   const [checkStatuses, setCheckStatuses] = useState<
     Record<string, EvalCheckEntry>
@@ -312,16 +313,8 @@ const [notice, setNotice] = useState<{
   const [printIncludeDocs, setPrintIncludeDocs] = useState<boolean>(true);
   const [printPpeExtraBlankRows, setPrintPpeExtraBlankRows] =
     useState<number>(3);
-  const [printIncludeActivityLog, setPrintIncludeActivityLog] =
+const [printIncludeActivityLog, setPrintIncludeActivityLog] =
     useState<boolean>(true);
-  const [printIncludePatrolSummary, setPrintIncludePatrolSummary] =
-    useState<boolean>(true);
-
-  // 7.2 순회점검 자동 요약표 상태
-  const [patrolSummary, setPatrolSummary] =
-    useState<PatrolSummaryResponse | null>(null);
-  const [patrolLoading, setPatrolLoading] = useState<boolean>(false);
-  const [patrolError, setPatrolError] = useState<string>("");
 
   // 15.1 worker_roster 명단 불러오기 모달 상태
   const [showRosterModal, setShowRosterModal] = useState<boolean>(false);
@@ -363,20 +356,27 @@ const [notice, setNotice] = useState<{
     setIsDirty(false);
     setExpandedCode(null);
 
-setPatrolSummary(null);
-    setPatrolError("");
+const incomingLinkedRiskFiles = res.linked_risk_files || [];
+    setLinkedRiskFiles(incomingLinkedRiskFiles);
 
-if (profile && res.campaign) {
+    if (profile && res.campaign) {
       const slotKey = makeSharedFileKey(profile.partner, profile.plant);
-      const riskFiles = getMergedRiskFiles(res.campaign.shared_files, slotKey);
+      const manualRiskFiles = getMergedRiskFiles(
+        res.campaign.shared_files,
+        slotKey
+      );
+      const totalRiskCount =
+        incomingLinkedRiskFiles.length + manualRiskFiles.length;
       const mergedChecks = mergeCheckStatuses(res.doc?.check_statuses);
-      if (riskFiles.length > 0) {
+      if (totalRiskCount > 0) {
         const prevMemo = mergedChecks["8.1"]?.memo || "";
         mergedChecks["8.1"] = {
           status: "보유",
           memo:
-            !prevMemo || prevMemo.indexOf("관리자 위평 자료") === 0
-              ? `관리자 위평 자료 자동 연동 (${riskFiles.length}건)`
+            !prevMemo ||
+            prevMemo.indexOf("관리자 위평 자료") === 0 ||
+            prevMemo.indexOf("위험성평가 자료 자동 연동") === 0
+              ? `위험성평가 자료 자동 연동 (${totalRiskCount}건)`
               : prevMemo,
           updated_at: mergedChecks["8.1"]?.updated_at,
         };
@@ -393,119 +393,9 @@ if (profile && res.campaign) {
     }
   }
 
-  async function handleImportPatrolIntoSiteDoc() {
-    if (!token || !campaign || isClosed) return;
-    setPatrolLoading(true);
-    setPatrolError("");
-    const { data, error } = await supabase.rpc(
-      "eval_partner_get_patrol_summary",
-      {
-        p_token: token,
-        p_pin: activePin,
-        p_campaign_id: campaign.id,
-      }
-    );
-    setPatrolLoading(false);
+// (원청 순회점검 내역 불러오기 제거됨)
 
-    if (error) {
-      setPatrolError(`순회점검 조회 오류: ${error.message}`);
-      showError(`순회점검 불러오기 실패: ${error.message}`);
-      return;
-    }
-
-    const res = data as PatrolSummaryResponse;
-    if (!res?.ok) {
-      const msg = res?.message || "순회점검 내역을 불러오지 못했습니다.";
-      setPatrolError(msg);
-      showError(msg);
-      return;
-    }
-
-    setPatrolSummary(res);
-    const rows = res.items || [];
-    if (rows.length === 0) {
-      showSuccess(
-        "해당 반기 기간에 등록된 본인 업체 순회점검 지적 내역이 없습니다. (양호)"
-      );
-      return;
-    }
-
-    const prevSiteDoc = docPayloads["7.2"] || { rows: [] };
-    if (
-      prevSiteDoc.rows.length > 0 &&
-      !window.confirm(
-        `기존 작성된 ${prevSiteDoc.rows.length}건 아래에 순회점검 내역 ${rows.length}건을 추가하시겠습니까?`
-      )
-    ) {
-      return;
-    }
-
-    const importedRows: SiteInspectionRow72[] = rows.map((it) => ({
-      id: createEvalRowId("insp"),
-      inspectionDate: it.inspection_date || "",
-      kind: "정기순회",
-      location:
-        it.plant.replace("광양 ", "") +
-        (it.line_name ? ` (${it.line_name})` : ""),
-      inspector: "동아스틸 순찰자",
-      findingText: `[${it.check_item}] ${it.finding_text} (${it.inspection_result})`,
-      actionText: it.action_text
-        ? `${it.action_text} [${it.status}]`
-        : `[${it.status}]`,
-      note: "",
-    }));
-
-    updateDocPayload("7.2", { rows: [...prevSiteDoc.rows, ...importedRows] });
-    showSuccess(
-      `순회점검 지적·조치 내역 ${importedRows.length}건을 현장 안전점검표에 추가했습니다.`
-    );
-  }
-
-  async function loadPatrolSummary(force = false) {
-    if (!token || !campaign) return;
-    if (!force && patrolSummary && !patrolError) return;
-    if (patrolLoading) return;
-
-    setPatrolLoading(true);
-    setPatrolError("");
-    const { data, error } = await supabase.rpc(
-      "eval_partner_get_patrol_summary",
-      {
-        p_token: token,
-        p_pin: activePin,
-        p_campaign_id: campaign.id,
-      }
-    );
-    setPatrolLoading(false);
-
-    if (error) {
-      setPatrolError(
-        `순회점검 조회 오류: ${error.message} (6단계 SQL 실행 여부를 확인해 주세요)`
-      );
-      return;
-    }
-
-    const res = data as PatrolSummaryResponse;
-    if (!res?.ok) {
-      setPatrolError(res?.message || "순회점검 요약을 불러오지 못했습니다.");
-      return;
-    }
-    setPatrolSummary(res);
-  }
-
-  useEffect(() => {
-    if (
-      unlocked &&
-      campaign &&
-      expandedCode === "7.2" &&
-      !patrolSummary &&
-      !patrolLoading &&
-      !patrolError
-    ) {
-      loadPatrolSummary(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unlocked, campaign, expandedCode]);
+// (원청 순회점검 자동 요약 조회 제거됨)
 
   async function handleOpenRosterModal() {
     if (!token || isClosed) return;
@@ -929,8 +819,21 @@ const confirmed = window.confirm(
       pinProfile.ceo_name || ""
     );
 
+const nextSlotKey = makeSharedFileKey(pinProfile.partner, pinProfile.plant);
+    const totalRiskCount =
+      linkedRiskFiles.length +
+      getMergedRiskFiles(campaign.shared_files, nextSlotKey).length;
+    const nextChecks = { ...carried.checkStatuses };
+    if (totalRiskCount > 0) {
+      nextChecks["8.1"] = {
+        status: "보유",
+        memo: `위험성평가 자료 자동 연동 (${totalRiskCount}건)`,
+        updated_at: new Date().toISOString(),
+      };
+    }
+
     setDocPayloads(carried.docPayloads);
-    setCheckStatuses(carried.checkStatuses);
+    setCheckStatuses(nextChecks);
     setIsDirty(true);
     showSuccess(
       `[${prevDoc.title}] 내용을 불러왔습니다. 변경 사항을 확인한 뒤 [임시저장]을 눌러 주세요.`
@@ -994,9 +897,6 @@ const confirmed = window.confirm(
 
 function handleOpenPrintPreview() {
     setShowPrintPreview(true);
-    if (printIncludePatrolSummary && !patrolSummary && !patrolLoading) {
-      loadPatrolSummary(false);
-    }
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -1614,12 +1514,11 @@ return (
 <button
                   type="button"
                   className="btn"
-                  disabled={
+disabled={
                     !printIncludeCover &&
                     !printIncludeChecklist &&
                     !printIncludeDocs &&
-                    !printIncludeActivityLog &&
-                    !printIncludePatrolSummary
+                    !printIncludeActivityLog
                   }
                   onClick={handleExecutePrint}
                   style={{
@@ -1705,27 +1604,7 @@ return (
                 />
                 나-2 활동 일지 (사진)
               </label>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={printIncludePatrolSummary}
-                  onChange={(e) => {
-                    const checked = e.target.checked;
-                    setPrintIncludePatrolSummary(checked);
-                    if (checked && !patrolSummary && !patrolLoading) {
-                      loadPatrolSummary(false);
-                    }
-                  }}
-                />
-                나-3 순회점검 자동 요약표
-              </label>
+{/* 원청 순회점검 요약표 인쇄 옵션 제거됨 */}
               <label
                 style={{
                   display: "inline-flex",
@@ -2227,12 +2106,15 @@ return (
                           pinProfile?.partner || metaInfo?.partner || "",
                           pinProfile?.plant || metaInfo?.plant || "전체"
                         );
-                        const riskFiles =
+const riskFiles =
                           item.code === "8.1"
-                            ? getMergedRiskFiles(
-                                campaign.shared_files,
-                                currentSlotKey
-                              )
+                            ? [
+                                ...linkedRiskFiles,
+                                ...getMergedRiskFiles(
+                                  campaign.shared_files,
+                                  currentSlotKey
+                                ),
+                              ]
                             : [];
                         const isRiskAutoHeld =
                           item.code === "8.1" && riskFiles.length > 0;
@@ -2390,7 +2272,7 @@ flexShrink: 0,
                                       padding: "5px 10px",
                                     }}
                                   >
-                                    🔗 관리자 위평 자료 {riskFiles.length}건 연동 → 자동 보유 처리됨
+🔗 위험성평가 자료 {riskFiles.length}건 자동 연동 → 보유 처리됨
                                   </span>
                                 ) : (
                                   statusOptions.map((st) => {
@@ -2574,52 +2456,12 @@ partner={
                                   />
 ) : EVAL_FORM_EXTRA_CODES.indexOf(item.code) !==
                                   -1 ? (
-                                  <EvalFormsExtra
+<EvalFormsExtra
                                     code={item.code}
                                     disabled={isClosed}
                                     docPayloads={docPayloads}
                                     onChangePayload={updateDocPayload}
                                     onChangeStatus={updateCheckStatus}
-                                    patrolImportSlot={
-                                      item.code === "7.2" ? (
-                                        <button
-                                          type="button"
-                                          className="btn secondary"
-                                          disabled={isClosed || patrolLoading}
-                                          onClick={
-                                            handleImportPatrolIntoSiteDoc
-                                          }
-                                          style={{
-                                            padding: "4px 10px",
-                                            fontSize: 12,
-                                            fontWeight: 700,
-                                            color: "#0f766e",
-                                            borderColor: "#99f6e4",
-                                            background: "#f0fdfa",
-                                          }}
-                                        >
-                                          {patrolLoading
-                                            ? "불러오는 중..."
-                                            : "📥 순회점검 내역 불러오기"}
-                                        </button>
-                                      ) : undefined
-                                    }
-                                    patrolSummarySlot={
-                                      item.code === "7.2" ? (
-                                        <PatrolSummaryPanel72
-                                          summary={patrolSummary}
-                                          loading={patrolLoading}
-                                          error={patrolError}
-                                          disabled={isClosed}
-                                          onRefresh={() =>
-                                            loadPatrolSummary(true)
-                                          }
-                                          onMarkComplete={() =>
-                                            updateCheckStatus("7.2", "보유")
-                                          }
-                                        />
-                                      ) : undefined
-                                    }
                                   />
                                 ) : item.kind === "photo_log_check" ? (
                                   <ActivityLogForm61
@@ -2762,19 +2604,26 @@ includeCover={printIncludeCover}
             includeChecklist={printIncludeChecklist}
             includeDocs={printIncludeDocs}
             ppeExtraBlankRows={printPpeExtraBlankRows}
-            includeActivityLog={printIncludeActivityLog}
-            includePatrolSummary={printIncludePatrolSummary}
-            patrolSummary={patrolSummary}
-            sharedFilesByCode={
-              ((campaign.shared_files &&
-                campaign.shared_files[
-                  makeSharedFileKey(
-                    pinProfile?.partner || metaInfo?.partner || "",
-                    pinProfile?.plant || metaInfo?.plant || "전체"
-                  )
-                ]) ||
-                {}) as Record<string, EvalSharedFileEntry[]>
-            }
+includeActivityLog={printIncludeActivityLog}
+            includePatrolSummary={false}
+            patrolSummary={null}
+sharedFilesByCode={(() => {
+              const slotKey = makeSharedFileKey(
+                pinProfile?.partner || metaInfo?.partner || "",
+                pinProfile?.plant || metaInfo?.plant || "전체"
+              );
+              const companyFiles =
+                ((campaign.shared_files && campaign.shared_files[slotKey]) ||
+                  {}) as Record<string, EvalSharedFileEntry[]>;
+              const mergedRisk = [
+                ...linkedRiskFiles,
+                ...getMergedRiskFiles(campaign.shared_files, slotKey),
+              ];
+              return {
+                ...companyFiles,
+                "8.1": mergedRisk,
+              };
+            })()}
           />
         </div>
       )}

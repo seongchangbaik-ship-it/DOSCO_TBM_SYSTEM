@@ -36,7 +36,7 @@ export const EVAL_PLANT_LABELS: Record<EvalPlantKey, string> = {
 // 실제 프로젝트 라우트 경로가 다르면 이 두 줄만 수정하면 전체 연동 버튼에 반영됩니다.
 export const EVAL_LINK_PATHS: Record<EvalLinkTarget, string> = {
   education: "/safety-edu",
-  msds: "/msds",
+  msds: "",
 };
 
 export interface EvalSectionDef {
@@ -145,7 +145,7 @@ export const EVAL_ITEMS: EvalItemDef[] = [
     hint: "자체 활동 결과서 직접 작성·출력 (사진 1~2장 압축 첨부 지원)",
     supportsNotApplicable: true,
   },
-  {
+{
     code: "7.2",
     displayNo: "나-3",
     groupCode: "나",
@@ -153,10 +153,10 @@ export const EVAL_ITEMS: EvalItemDef[] = [
     title: "현장 안전점검",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "현장 점검 기록 직접 작성·출력 (순회점검 내역 불러오기 연동 지원)",
+    hint: "협력업체 자체 현장 안전점검 기록 직접 작성·출력",
     separateAttachAllowed: true,
   },
-  {
+{
     code: "8.1",
     displayNo: "나-4",
     groupCode: "나",
@@ -164,7 +164,7 @@ export const EVAL_ITEMS: EvalItemDef[] = [
     title: "위험성평가",
     kind: "file_check",
     defaultStatus: "미작성",
-    hint: "관리자가 위평 결과·실시 자료를 업로드하면 자동 연동되어 보유로 전환됩니다.",
+    hint: "위험성평가 공유·서명 관리 탭 또는 개별 위평 파일 등록 시 자동 연동되어 보유로 전환됩니다.",
     separateAttachAllowed: true,
   },
 
@@ -191,16 +191,15 @@ export const EVAL_ITEMS: EvalItemDef[] = [
     hint: "비상 대피·소화·응급처치 등 교육/훈련 실시 결과 직접 작성·출력",
     separateAttachAllowed: true,
   },
-  {
+{
     code: "12.2",
     displayNo: "다-3",
     groupCode: "다",
     section: "다",
     title: "물질안전보건자료",
-    kind: "link_check",
+    kind: "check",
     defaultStatus: "미작성",
-    hint: "MSDS 페이지에서 사용 물질별 자료 확인 후 보유 체크",
-    linkTarget: "msds",
+    hint: "사용 물질별 물질안전보건자료(MSDS) 보유 여부 확인 후 체크",
   },
   {
     code: "13.1",
@@ -614,6 +613,120 @@ export function getMergedRiskFiles(
   slotKey: string
 ): EvalSharedFileEntry[] {
   return getMergedRiskFileEntries(sharedFiles, slotKey).map((x) => x.file);
+}
+
+export interface EvalRiskCampaignLite {
+  id: string;
+  title: string;
+  eval_type: string;
+  plant1_eval_url: string;
+  plant1_eval_name: string;
+  plant1_result_url: string;
+  plant1_result_name: string;
+  plant2_eval_url: string;
+  plant2_eval_name: string;
+  plant2_result_url: string;
+  plant2_result_name: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+function toKstDateYmd(iso: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const kst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${kst.getUTCFullYear()}-${pad(kst.getUTCMonth() + 1)}-${pad(
+    kst.getUTCDate()
+  )}`;
+}
+
+export function buildLinkedRiskFilesForSlot(
+  riskCampaigns: EvalRiskCampaignLite[],
+  evalCampaign: Pick<
+    EvalCampaignRow,
+    "eval_year" | "eval_half" | "period_start" | "period_end"
+  >,
+  partner: string,
+  plant: EvalPlantKey
+): EvalSharedFileEntry[] {
+  const result: EvalSharedFileEntry[] = [];
+  const yearText = String(evalCampaign.eval_year);
+  const otherHalf = evalCampaign.eval_half === "상반기" ? "하반기" : "상반기";
+  const includeP1 =
+    plant === "광양 공장" || (plant === "전체" && partner.trim() !== "나로스틸");
+  const includeP2 = plant === "광양 제2공장" || plant === "전체";
+
+  for (let i = 0; i < riskCampaigns.length; i++) {
+    const rc = riskCampaigns[i];
+    if (rc.is_active === false) continue;
+
+    const title = rc.title || "";
+    const createdYmd = toKstDateYmd(rc.created_at);
+    const matchesTitle =
+      title.indexOf(yearText) !== -1 &&
+      title.indexOf(evalCampaign.eval_half) !== -1;
+    const mentionsOtherHalf =
+      title.indexOf(otherHalf) !== -1 &&
+      title.indexOf(evalCampaign.eval_half) === -1;
+    const matchesPeriod = Boolean(
+      createdYmd &&
+        createdYmd >= evalCampaign.period_start &&
+        createdYmd <= evalCampaign.period_end
+    );
+
+    if (!matchesTitle && !(matchesPeriod && !mentionsOtherHalf)) continue;
+
+    const typeLabel = (rc.eval_type || "").trim() || "정기";
+
+    if (includeP1 && (rc.plant1_eval_url || "").trim()) {
+      result.push({
+        id: `risk_${rc.id}_p1_eval`,
+        name: `[${typeLabel} · 1공장 위험성평가] ${
+          (rc.plant1_eval_name || "").trim() || `${title}.pdf`
+        }`,
+        url: rc.plant1_eval_url,
+        path: "",
+        uploaded_at: rc.created_at,
+      });
+    }
+    if (includeP1 && (rc.plant1_result_url || "").trim()) {
+      result.push({
+        id: `risk_${rc.id}_p1_result`,
+        name: `[${typeLabel} · 1공장 개선결과] ${
+          (rc.plant1_result_name || "").trim() || `${title}_개선결과.pdf`
+        }`,
+        url: rc.plant1_result_url,
+        path: "",
+        uploaded_at: rc.created_at,
+      });
+    }
+    if (includeP2 && (rc.plant2_eval_url || "").trim()) {
+      result.push({
+        id: `risk_${rc.id}_p2_eval`,
+        name: `[${typeLabel} · 2공장 위험성평가] ${
+          (rc.plant2_eval_name || "").trim() || `${title}.pdf`
+        }`,
+        url: rc.plant2_eval_url,
+        path: "",
+        uploaded_at: rc.created_at,
+      });
+    }
+    if (includeP2 && (rc.plant2_result_url || "").trim()) {
+      result.push({
+        id: `risk_${rc.id}_p2_result`,
+        name: `[${typeLabel} · 2공장 개선결과] ${
+          (rc.plant2_result_name || "").trim() || `${title}_개선결과.pdf`
+        }`,
+        url: rc.plant2_result_url,
+        path: "",
+        uploaded_at: rc.created_at,
+      });
+    }
+  }
+
+  return result;
 }
 
 export function createDefaultPolicyDoc(
