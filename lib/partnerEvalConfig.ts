@@ -35,7 +35,7 @@ export const EVAL_PLANT_LABELS: Record<EvalPlantKey, string> = {
 
 // 실제 프로젝트 라우트 경로가 다르면 이 두 줄만 수정하면 전체 연동 버튼에 반영됩니다.
 export const EVAL_LINK_PATHS: Record<EvalLinkTarget, string> = {
-  education: "/education",
+  education: "/safety-edu",
   msds: "/msds",
 };
 
