@@ -280,7 +280,7 @@ export default function Home() {
             </Link>
           </div>
 
-          <div
+<div
             className="card"
             style={{ padding: 22, display: "flex", flexDirection: "column" }}
           >
@@ -304,21 +304,21 @@ export default function Home() {
                   whiteSpace: "nowrap",
                 }}
               >
-                🔒 개발중 · 관리자 전용
+                🔒 개발중 · PIN 전용
               </span>
             </div>
             <h2 style={{ marginTop: 12, marginBottom: 6, fontSize: 19 }}>
-              협력업체 반기평가
+              협력업체 대표자 전용
             </h2>
             <p
               className="muted"
               style={{ marginBottom: 20, fontSize: 13.5, lineHeight: 1.5 }}
             >
-              반기별 안전보건 제출 서류 체크리스트 점검, 직접 작성 서류 입력 및 A4 일괄 출력 관리
+              협력사 선택 및 전용 PIN 로그인 후 반기 안전보건 평가 체크리스트 점검, 서류 작성 및 A4 출력
             </p>
             <Link
               className="btn"
-              href="/partner-eval-admin"
+              href="/partner-eval"
               style={{
                 display: "block",
                 textAlign: "center",
@@ -330,7 +330,7 @@ export default function Home() {
                 borderColor: "#6d28d9",
               }}
             >
-              협력업체 반기평가 이동
+              협력업체 대표자 전용 이동
             </Link>
           </div>
         </div>

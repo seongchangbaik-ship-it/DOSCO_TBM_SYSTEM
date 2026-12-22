@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { supabase, configured } from "@/lib/supabase";
 import {
@@ -83,6 +84,39 @@ interface EvalSaveDocResponse {
   message?: string;
   doc?: EvalCompanyDocRow;
 }
+
+interface EvalCompanyCardItem {
+  partner: string;
+  plant: EvalPlantKey;
+  pin_required: boolean;
+  is_active: boolean;
+  placeholder?: boolean;
+}
+
+interface EvalListCompaniesResponse {
+  ok: boolean;
+  mode?: "company" | "plant";
+  latest_campaign_title?: string | null;
+  latest_campaign_closed?: boolean;
+  items?: EvalCompanyCardItem[];
+}
+
+interface EvalVerifyPinResponse {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  access_token?: string;
+  partner?: string;
+  plant?: EvalPlantKey;
+  pin_required?: boolean;
+}
+
+const DEFAULT_PARTNER_CARDS: EvalCompanyCardItem[] = [
+  { partner: "다인스틸", plant: "전체", pin_required: true, is_active: true, placeholder: true },
+  { partner: "나로스틸", plant: "전체", pin_required: true, is_active: true, placeholder: true },
+  { partner: "세현스틸", plant: "전체", pin_required: true, is_active: true, placeholder: true },
+  { partner: "에스로지스", plant: "전체", pin_required: true, is_active: true, placeholder: true },
+];
 
 type SectionFilterKey = "all" | EvalSectionKey | "pending";
 
@@ -201,8 +235,16 @@ function getPlantDisplay(plant: EvalPlantKey): string {
 
 function PartnerEvalContent() {
   const searchParams = useSearchParams();
-  const token = (searchParams.get("token") || "").trim();
+  const urlToken = (searchParams.get("token") || "").trim();
+  const [portalToken, setPortalToken] = useState<string>("");
+  const token = urlToken || portalToken;
   const queryCampaignId = (searchParams.get("campaign") || "").trim();
+
+  // 포털(업체 카드 선택) 상태
+  const [companyCards, setCompanyCards] = useState<EvalCompanyCardItem[]>([]);
+  const [portalCampaignTitle, setPortalCampaignTitle] = useState<string>("");
+  const [portalCampaignClosed, setPortalCampaignClosed] = useState<boolean>(false);
+  const [selectedCard, setSelectedCard] = useState<EvalCompanyCardItem | null>(null);
 
   // 초기 접속·인증 상태
   const [loadingMeta, setLoadingMeta] = useState<boolean>(true);
@@ -331,21 +373,40 @@ function PartnerEvalContent() {
         return;
       }
 
-      if (!token) {
-        setMetaError(
-          "전용 링크 주소가 올바르지 않습니다. 관리자에게 전달받은 전체 링크로 접속해 주세요."
-        );
+setLoadingMeta(true);
+      setMetaError("");
+      setUnlocked(false);
+      setNotice(null);
+      setSelectedCard(null);
+      setPortalToken("");
+
+      if (!urlToken) {
+        const { data, error } = await supabase.rpc("eval_partner_list_companies");
+        if (cancelled) return;
+
+        if (error) {
+          setMetaError(
+            `업체 목록 조회 오류: ${error.message} (업체 선택·PIN 검증 SQL 실행 여부를 확인해 주세요)`
+          );
+          setLoadingMeta(false);
+          return;
+        }
+
+        const listRes = data as EvalListCompaniesResponse;
+        const rows =
+          listRes?.ok && listRes.items && listRes.items.length > 0
+            ? listRes.items
+            : DEFAULT_PARTNER_CARDS;
+        setCompanyCards(rows);
+        setPortalCampaignTitle(listRes?.latest_campaign_title || "");
+        setPortalCampaignClosed(Boolean(listRes?.latest_campaign_closed));
+        setMetaInfo(null);
         setLoadingMeta(false);
         return;
       }
 
-      setLoadingMeta(true);
-      setMetaError("");
-      setUnlocked(false);
-      setNotice(null);
-
       const { data, error } = await supabase.rpc("eval_partner_get_meta", {
-        p_token: token,
+        p_token: urlToken,
       });
 
       if (cancelled) return;
@@ -374,11 +435,11 @@ function PartnerEvalContent() {
       setCampaigns(res.campaigns || []);
 
       if (!pinRequired) {
-        await requestBundle(token, "", queryCampaignId || null, true);
+        await requestBundle(urlToken, "", queryCampaignId || null, true);
       } else {
-        const cachedPin = readStoredPin(token);
+        const cachedPin = readStoredPin(urlToken);
         if (cachedPin) {
-          await requestBundle(token, cachedPin, queryCampaignId || null, true);
+          await requestBundle(urlToken, cachedPin, queryCampaignId || null, true);
         }
       }
 
@@ -393,7 +454,7 @@ function PartnerEvalContent() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, queryCampaignId]);
+  }, [urlToken, queryCampaignId]);
 
   useEffect(() => {
     if (!isDirty || isClosed || typeof window === "undefined") return;
@@ -404,6 +465,85 @@ function PartnerEvalContent() {
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [isDirty, isClosed]);
+
+function openCompanyLoginModal(card: EvalCompanyCardItem) {
+    if (!card.is_active) {
+      alert("현재 비활성화된 업체입니다. 관리자에게 문의해 주세요.");
+      return;
+    }
+    if (card.placeholder) {
+      alert(
+        "아직 평가 회차 및 업체 PIN이 생성되지 않았습니다. 관리자에게 회차 생성을 요청해 주세요."
+      );
+      return;
+    }
+    setSelectedCard(card);
+    setPinInput("");
+    setPinError("");
+  }
+
+  function closeCompanyLoginModal() {
+    if (unlocking) return;
+    setSelectedCard(null);
+    setPinInput("");
+    setPinError("");
+  }
+
+  async function handlePortalPinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (unlocking || !selectedCard) return;
+
+    const cleanPin = pinInput.trim();
+    if (selectedCard.pin_required && !/^\d{4}$/.test(cleanPin)) {
+      setPinError("숫자 4자리 PIN 번호를 입력해 주세요.");
+      return;
+    }
+
+    setUnlocking(true);
+    setPinError("");
+
+    const { data, error } = await supabase.rpc("eval_partner_verify_pin", {
+      p_partner: selectedCard.partner,
+      p_plant: selectedCard.plant,
+      p_pin: selectedCard.pin_required ? cleanPin : "",
+    });
+
+    if (error) {
+      setUnlocking(false);
+      setPinError(`PIN 확인 오류: ${error.message}`);
+      return;
+    }
+
+    const res = data as EvalVerifyPinResponse;
+    if (!res?.ok || !res.access_token) {
+      setUnlocking(false);
+      setPinError(res?.message || "전용 PIN 번호 4자리가 일치하지 않습니다.");
+      return;
+    }
+
+    const issuedToken = res.access_token;
+    const pinToUse = selectedCard.pin_required ? cleanPin : "";
+    setPortalToken(issuedToken);
+    setMetaInfo({
+      partner: res.partner || selectedCard.partner,
+      plant: res.plant || selectedCard.plant,
+      pinRequired: Boolean(res.pin_required),
+    });
+
+    const ok = await requestBundle(
+      issuedToken,
+      pinToUse,
+      queryCampaignId || null,
+      false
+    );
+    setUnlocking(false);
+
+    if (ok) {
+      setSelectedCard(null);
+      setPinInput("");
+      setPinError("");
+    }
+  }
 
   async function handlePinSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -425,18 +565,25 @@ function PartnerEvalContent() {
       isDirty &&
       !isClosed &&
       !window.confirm(
-        "저장되지 않은 변경사항이 있습니다. 잠금(로그아웃)하시겠습니까?"
+        "저장되지 않은 변경사항이 있습니다. 이전 화면(잠금)으로 돌아가시겠습니까?"
       )
     ) {
       return;
     }
-    writeStoredPin(token, "");
+    if (token) {
+      writeStoredPin(token, "");
+    }
     setUnlocked(false);
     setActivePin("");
     setPinInput("");
     setPinError("");
     setIsDirty(false);
     setNotice(null);
+    if (!urlToken) {
+      setPortalToken("");
+      setMetaInfo(null);
+      setSelectedCard(null);
+    }
   }
 
   async function handleChangeCampaign(nextCampaignId: string) {
@@ -593,7 +740,7 @@ function updateCheckMemo(code: string, nextMemo: string) {
     );
   }
 
-  if (metaError || !metaInfo) {
+if (metaError || (urlToken && !metaInfo)) {
     return (
       <main className="shell" style={{ maxWidth: 500, paddingTop: 60 }}>
         <div className="card" style={{ padding: 24 }}>
@@ -602,12 +749,349 @@ function updateCheckMemo(code: string, nextMemo: string) {
           <p style={{ color: "#dc2626", fontSize: 14, lineHeight: 1.6 }}>
             {metaError || "유효한 전용 링크 정보를 확인할 수 없습니다."}
           </p>
+          <Link
+            href="/"
+            className="btn secondary"
+            style={{
+              display: "block",
+              marginTop: 14,
+              textAlign: "center",
+              textDecoration: "none",
+            }}
+          >
+            메인 화면으로 돌아가기
+          </Link>
         </div>
       </main>
     );
   }
 
   if (!unlocked) {
+    if (!urlToken) {
+      return (
+        <div style={{ background: "#f1f5f9", minHeight: "100vh", paddingBottom: 48 }}>
+          <style>{`
+            .partner-pick-card {
+              background: #ffffff;
+              border: 1.5px solid #e2e8f0;
+              border-radius: 14px;
+              padding: 22px;
+              display: flex;
+              flex-direction: column;
+              cursor: pointer;
+              transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+              box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+            }
+            .partner-pick-card:hover {
+              border-color: #6d28d9;
+              background: #faf8ff;
+              transform: translateY(-2px);
+            }
+          `}</style>
+
+          <header className="topbar">
+            <div className="brand">
+              DOSCO SAFETY SYSTEM
+              <small>협력업체 대표자 전용</small>
+            </div>
+            <nav className="nav">
+              <Link
+                href="/"
+                style={{
+                  fontSize: 12.5,
+                  padding: "6px 12px",
+                  borderRadius: 8,
+                  background: "rgba(255, 255, 255, 0.12)",
+                  border: "1px solid rgba(255, 255, 255, 0.22)",
+                  color: "#f8fafc",
+                  textDecoration: "none",
+                  fontWeight: 600,
+                }}
+              >
+                ← 메인 화면
+              </Link>
+            </nav>
+          </header>
+
+          <main className="shell" style={{ maxWidth: 1080, paddingTop: 28 }}>
+            <div className="pagehead">
+              <div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  <h1 style={{ margin: 0 }}>협력업체 대표자 전용</h1>
+                  {portalCampaignTitle && (
+                    <span
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 800,
+                        padding: "3px 10px",
+                        borderRadius: 999,
+                        background: portalCampaignClosed ? "#fee2e2" : "#ede9fe",
+                        color: portalCampaignClosed ? "#dc2626" : "#5b21b6",
+                      }}
+                    >
+                      {portalCampaignClosed ? "마감됨 · " : ""}
+                      {portalCampaignTitle}
+                    </span>
+                  )}
+                </div>
+                <div className="muted" style={{ marginTop: 6 }}>
+                  소속 협력사를 선택한 뒤, 관리자에게 받은 전용 PIN 번호를 입력해 주세요.
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(225px, 1fr))",
+                gap: 16,
+                marginTop: 18,
+              }}
+            >
+              {companyCards.map((card) => {
+                const subLabel =
+                  card.plant === "전체"
+                    ? "협력업체 안전보건 반기평가 서류 점검 및 작성"
+                    : `${getPlantDisplay(card.plant)} · 반기평가 서류 점검 및 작성`;
+                const disabledCard = !card.is_active || Boolean(card.placeholder);
+
+                return (
+                  <div
+                    key={`${card.partner}__${card.plant}`}
+                    className="partner-pick-card"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openCompanyLoginModal(card)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openCompanyLoginModal(card);
+                      }
+                    }}
+                    style={{
+                      opacity: disabledCard ? 0.65 : 1,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: 12,
+                      }}
+                    >
+                      <svg
+                        width="26"
+                        height="26"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="#0f172a"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <rect x="4" y="2" width="16" height="20" rx="2" />
+                        <path d="M9 22v-4h6v4" />
+                        <path d="M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01" />
+                      </svg>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 800,
+                          padding: "3px 8px",
+                          borderRadius: 999,
+                          background: disabledCard ? "#f1f5f9" : "#f5f3ff",
+                          color: disabledCard ? "#64748b" : "#5b21b6",
+                        }}
+                      >
+                        {!card.is_active
+                          ? "비활성"
+                          : card.placeholder
+                          ? "준비중"
+                          : card.pin_required
+                          ? "🔒 PIN 인증"
+                          : "바로 입장"}
+                      </span>
+                    </div>
+
+                    <h2 style={{ margin: "0 0 6px 0", fontSize: 19, color: "#0f172a" }}>
+                      {card.partner}
+                    </h2>
+                    <p
+                      className="muted"
+                      style={{
+                        margin: "0 0 20px 0",
+                        fontSize: 13.5,
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      {subLabel}
+                    </p>
+
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCompanyLoginModal(card);
+                      }}
+                      style={{
+                        width: "100%",
+                        padding: "11px 14px",
+                        fontSize: 14,
+                        fontWeight: 800,
+                        marginTop: "auto",
+                        background: disabledCard ? "#94a3b8" : "#1e3a5f",
+                        borderColor: disabledCard ? "#94a3b8" : "#1e3a5f",
+                      }}
+                    >
+                      {card.partner} 입장
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </main>
+
+          {/* 업체 클릭 시 PIN 로그인 모달 */}
+          {selectedCard && (
+            <div
+              onClick={closeCompanyLoginModal}
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(15, 23, 42, 0.6)",
+                zIndex: 1300,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: 16,
+              }}
+            >
+              <form
+                onSubmit={handlePortalPinSubmit}
+                onClick={(e) => e.stopPropagation()}
+                className="card"
+                style={{ maxWidth: 420, width: "100%", padding: 24, borderRadius: 14 }}
+              >
+                <div className="brand">DOSCO PARTNER EVAL</div>
+                <h2 style={{ margin: "4px 0 8px 0", fontSize: 20 }}>
+                  🔒 {selectedCard.partner} 대표자 전용
+                </h2>
+                <div
+                  style={{
+                    background: "#f5f3ff",
+                    border: "1px solid #ddd6fe",
+                    borderRadius: 10,
+                    padding: "9px 12px",
+                    marginBottom: 14,
+                    fontSize: 13,
+                  }}
+                >
+                  <div>
+                    <span className="muted">선택 업체: </span>
+                    <b>{selectedCard.partner}</b>
+                  </div>
+                  {selectedCard.plant !== "전체" && (
+                    <div style={{ marginTop: 2 }}>
+                      <span className="muted">구분: </span>
+                      <b>{getPlantDisplay(selectedCard.plant)}</b>
+                    </div>
+                  )}
+                </div>
+
+                {selectedCard.pin_required ? (
+                  <>
+                    <p
+                      style={{
+                        fontSize: 13.5,
+                        color: "#334155",
+                        marginBottom: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      관리자에게 받은 전용 PIN 번호를 입력하세요.
+                    </p>
+                    <div className="field">
+                      <label>전용 PIN 번호 (숫자 4자리)</label>
+                      <input
+                        className="input"
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        placeholder="0000"
+                        autoFocus
+                        value={pinInput}
+                        onChange={(e) =>
+                          setPinInput(
+                            e.target.value.replace(/\D/g, "").slice(0, 4)
+                          )
+                        }
+                        style={{
+                          fontSize: 20,
+                          letterSpacing: "8px",
+                          textAlign: "center",
+                          fontWeight: 800,
+                        }}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="muted" style={{ fontSize: 13.5, marginBottom: 14 }}>
+                    이 업체는 PIN 미사용으로 설정되어 있습니다. 아래 버튼을 누르면 서류 화면이 열립니다.
+                  </p>
+                )}
+
+                {pinError && (
+                  <p
+                    style={{
+                      color: "#dc2626",
+                      fontSize: 13,
+                      fontWeight: 700,
+                      marginTop: 8,
+                    }}
+                  >
+                    ⚠️ {pinError}
+                  </p>
+                )}
+
+                <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={unlocking}
+                    onClick={closeCompanyLoginModal}
+                    style={{ flex: 1, padding: "11px 12px" }}
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn"
+                    disabled={unlocking}
+                    style={{
+                      flex: 2,
+                      padding: "11px 14px",
+                      fontWeight: 800,
+                      background: "#6d28d9",
+                      borderColor: "#6d28d9",
+                    }}
+                  >
+                    {unlocking
+                      ? "확인 중..."
+                      : selectedCard.pin_required
+                      ? "확인하고 입장하기"
+                      : "서류 화면 입장"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      );
+    }
+
     return (
       <main className="shell" style={{ maxWidth: 440, paddingTop: 60 }}>
         <form className="card" onSubmit={handlePinSubmit} style={{ padding: 24 }}>
@@ -627,16 +1111,16 @@ function updateCheckMemo(code: string, nextMemo: string) {
           >
             <div>
               <span className="muted">대상 업체: </span>
-              <b>{metaInfo.partner}</b>
+              <b>{metaInfo?.partner || ""}</b>
             </div>
             <div style={{ marginTop: 3 }}>
               <span className="muted">제출 구분: </span>
-              <b>{getPlantDisplay(metaInfo.plant)}</b>
+              <b>{getPlantDisplay(metaInfo?.plant || "전체")}</b>
             </div>
           </div>
 
           <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
-            관리자에게 전달받은 <b>4자리 PIN 번호</b>를 입력해 주세요.
+            관리자에게 받은 전용 PIN 번호를 입력하세요.
           </p>
 
           <div className="field">
@@ -739,8 +1223,8 @@ function updateCheckMemo(code: string, nextMemo: string) {
             <div style={{ fontSize: 11, color: "#94a3b8", fontWeight: 700 }}>
               DOSCO 협력업체 안전보건 반기평가
             </div>
-            <div style={{ fontSize: 16, fontWeight: 900, marginTop: 1 }}>
-              {pinProfile?.partner || metaInfo.partner}
+<div style={{ fontSize: 16, fontWeight: 900, marginTop: 1 }}>
+              {pinProfile?.partner || metaInfo?.partner || ""}
               <span
                 style={{
                   fontSize: 12.5,
@@ -749,7 +1233,7 @@ function updateCheckMemo(code: string, nextMemo: string) {
                   marginLeft: 8,
                 }}
               >
-                {getPlantDisplay(pinProfile?.plant || metaInfo.plant)}
+                {getPlantDisplay(pinProfile?.plant || metaInfo?.plant || "전체")}
                 {pinProfile?.ceo_name ? ` · 대표 ${pinProfile.ceo_name}` : ""}
               </span>
             </div>
@@ -780,7 +1264,7 @@ function updateCheckMemo(code: string, nextMemo: string) {
               </select>
             )}
 
-            {metaInfo.pinRequired && (
+{(metaInfo?.pinRequired || !urlToken) && (
               <button
                 type="button"
                 className="btn secondary"
@@ -793,7 +1277,7 @@ function updateCheckMemo(code: string, nextMemo: string) {
                   padding: "6px 10px",
                 }}
               >
-                🔒 잠금
+                {!urlToken ? "← 업체 선택" : "🔒 잠금"}
               </button>
             )}
           </div>
@@ -1448,8 +1932,10 @@ function updateCheckMemo(code: string, nextMemo: string) {
                                 -1 ? (
                                   <EvalFormsPartA
                                     code={item.code}
-                                    partner={
-                                      pinProfile?.partner || metaInfo.partner
+partner={
+                                      pinProfile?.partner ||
+                                      metaInfo?.partner ||
+                                      ""
                                     }
                                     ceoName={pinProfile?.ceo_name || ""}
                                     evalYear={campaign.eval_year}

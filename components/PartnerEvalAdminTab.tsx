@@ -1223,9 +1223,9 @@ export default function PartnerEvalAdminTab() {
                 <h3 style={{ margin: 0, fontSize: 15.5 }}>
                   🏢 업체별 전용 링크 · PIN · 제출 진행률 및 관리자 확인
                 </h3>
-                <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                  고정 링크 기준: <code>{FIXED_SITE_URL}/partner-eval</code>{" "}
-                  (대표용 페이지는 Step 3에서 생성됩니다)
+<div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  대표자 접속 주소: <code>{FIXED_SITE_URL}/partner-eval</code>{" "}
+                  (메인 메뉴 → 협력업체 대표자 전용 → 업체 클릭 후 4자리 PIN 입력)
                 </div>
               </div>
               <button
