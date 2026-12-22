@@ -658,12 +658,6 @@ async function loadDailyRangeItems(
     setNotice(`[${row.exclude_date} · ${row.plant}] 제외 설정이 해제되었습니다.`);
   }
 
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("dosco_patrol_inspector_name");
-      if (saved) setInspectorName(saved);
-    } catch {}
-  }, []);
 
   useEffect(() => {
     if (isOwnerAdmin) {
