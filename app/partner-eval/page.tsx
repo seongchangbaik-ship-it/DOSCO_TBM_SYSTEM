@@ -1,0 +1,1591 @@
+"use client";
+
+import React, { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { supabase, configured } from "@/lib/supabase";
+import {
+  EVAL_ITEMS,
+  EVAL_LINK_PATHS,
+  EVAL_PLANT_LABELS,
+  EVAL_SECTIONS,
+  EvalCampaignRow,
+  EvalCheckEntry,
+  EvalCheckStatus,
+  EvalCompanyDocRow,
+  EvalDocKind,
+  EvalDocPayloads,
+  EvalItemDef,
+  EvalPlantKey,
+  EvalSectionKey,
+  calculateEvalProgress,
+  carryOverPrevHalfData,
+createInitialCheckStatuses,
+  createInitialDocPayloads,
+} from "@/lib/partnerEvalConfig";
+import EvalFormsPartA, {
+  EVAL_FORM_PART_A_CODES,
+} from "@/components/partner-eval/EvalFormsPartA";
+import EvalFormsPartB, {
+  EVAL_FORM_PART_B_CODES,
+} from "@/components/partner-eval/EvalFormsPartB";
+
+interface EvalCampaignSummary {
+  id: string;
+  title: string;
+  eval_year: number;
+  eval_half: "상반기" | "하반기";
+  period_start: string;
+  period_end: string;
+  submission_mode: "company" | "plant";
+  is_closed: boolean;
+}
+
+interface EvalMetaResponse {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  partner?: string;
+  plant?: EvalPlantKey;
+  pin_required?: boolean;
+  campaigns?: EvalCampaignSummary[];
+}
+
+interface EvalPinPublic {
+  partner: string;
+  plant: EvalPlantKey;
+  ceo_name: string;
+  pin_required: boolean;
+}
+
+interface EvalPrevDocSummary {
+  campaign_id: string;
+  title: string;
+  eval_year: number;
+  eval_half: "상반기" | "하반기";
+  check_statuses: Record<string, EvalCheckEntry>;
+  doc_payloads: EvalDocPayloads;
+}
+
+interface EvalLoadBundleResponse {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  pin?: EvalPinPublic;
+  campaigns?: EvalCampaignSummary[];
+  campaign?: EvalCampaignRow | null;
+  doc?: EvalCompanyDocRow | null;
+  prev_doc?: EvalPrevDocSummary | null;
+}
+
+interface EvalSaveDocResponse {
+  ok: boolean;
+  code?: string;
+  message?: string;
+  doc?: EvalCompanyDocRow;
+}
+
+type SectionFilterKey = "all" | EvalSectionKey | "pending";
+
+function getSessionPinStorageKey(token: string): string {
+  return `dosco_eval_pin_${token.slice(0, 16)}`;
+}
+
+function readStoredPin(token: string): string {
+  if (!token || typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(getSessionPinStorageKey(token)) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStoredPin(token: string, pin: string) {
+  if (!token || typeof window === "undefined") return;
+  try {
+    if (pin) {
+      window.sessionStorage.setItem(getSessionPinStorageKey(token), pin);
+    } else {
+      window.sessionStorage.removeItem(getSessionPinStorageKey(token));
+    }
+  } catch {
+    // 저장 불가 브라우저는 메모리 상태만 유지
+  }
+}
+
+function formatDateTimeShort(iso: string | null | undefined): string {
+  if (!iso) return "-";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}`;
+}
+
+function mergeCheckStatuses(
+  raw: Record<string, EvalCheckEntry> | null | undefined
+): Record<string, EvalCheckEntry> {
+  const base = createInitialCheckStatuses();
+  if (!raw) return base;
+  for (const item of EVAL_ITEMS) {
+    const incoming = raw[item.code];
+    if (incoming && incoming.status) {
+      base[item.code] = {
+        status: incoming.status,
+        memo: incoming.memo || "",
+        updated_at: incoming.updated_at,
+      };
+    }
+  }
+  return base;
+}
+
+function mergeDocPayloads(
+  raw: EvalDocPayloads | null | undefined,
+  partner: string,
+  evalYear: number,
+  ceoName: string
+): EvalDocPayloads {
+  const base = createInitialDocPayloads(partner, evalYear, ceoName);
+  if (!raw) return base;
+  return {
+    ...base,
+    ...raw,
+  };
+}
+
+function getKindBadge(kind: EvalDocKind): {
+  label: string;
+  bg: string;
+  color: string;
+} {
+  if (kind === "write") {
+    return { label: "직접 작성·출력", bg: "#ede9fe", color: "#5b21b6" };
+  }
+  if (kind === "link_check") {
+    return { label: "기존 페이지 연동+체크", bg: "#e0f2fe", color: "#0369a1" };
+  }
+  if (kind === "photo_log_check") {
+    return { label: "사진 일지/체크", bg: "#ffedd5", color: "#c2410c" };
+  }
+  if (kind === "patrol_check") {
+    return { label: "순회점검 자동연동+체크", bg: "#ccfbf1", color: "#0f766e" };
+  }
+  if (kind === "file_check") {
+    return { label: "자료 다운로드+체크", bg: "#fef3c7", color: "#b45309" };
+  }
+  return { label: "보유 체크", bg: "#f1f5f9", color: "#334155" };
+}
+
+function getStatusColors(status: EvalCheckStatus): {
+  bg: string;
+  border: string;
+  color: string;
+} {
+  if (status === "보유") {
+    return { bg: "#dcfce7", border: "#16a34a", color: "#15803d" };
+  }
+  if (status === "미보유") {
+    return { bg: "#fee2e2", border: "#dc2626", color: "#dc2626" };
+  }
+  if (status === "해당없음") {
+    return { bg: "#e2e8f0", border: "#475569", color: "#1e293b" };
+  }
+  return { bg: "#fef3c7", border: "#d97706", color: "#b45309" };
+}
+
+function getPlantDisplay(plant: EvalPlantKey): string {
+  if (plant === "전체") return "통합 1세트 (전 공장)";
+  return EVAL_PLANT_LABELS[plant].replace("동아스틸(주) ", "");
+}
+
+function PartnerEvalContent() {
+  const searchParams = useSearchParams();
+  const token = (searchParams.get("token") || "").trim();
+  const queryCampaignId = (searchParams.get("campaign") || "").trim();
+
+  // 초기 접속·인증 상태
+  const [loadingMeta, setLoadingMeta] = useState<boolean>(true);
+  const [metaError, setMetaError] = useState<string>("");
+  const [metaInfo, setMetaInfo] = useState<{
+    partner: string;
+    plant: EvalPlantKey;
+    pinRequired: boolean;
+  } | null>(null);
+
+  const [pinInput, setPinInput] = useState<string>("");
+  const [activePin, setActivePin] = useState<string>("");
+  const [pinError, setPinError] = useState<string>("");
+  const [unlocking, setUnlocking] = useState<boolean>(false);
+  const [unlocked, setUnlocked] = useState<boolean>(false);
+
+  // 회차·문서 상태
+  const [pinProfile, setPinProfile] = useState<EvalPinPublic | null>(null);
+  const [campaigns, setCampaigns] = useState<EvalCampaignSummary[]>([]);
+  const [campaign, setCampaign] = useState<EvalCampaignRow | null>(null);
+  const [docMeta, setDocMeta] = useState<EvalCompanyDocRow | null>(null);
+  const [prevDoc, setPrevDoc] = useState<EvalPrevDocSummary | null>(null);
+
+  const [checkStatuses, setCheckStatuses] = useState<
+    Record<string, EvalCheckEntry>
+  >(() => createInitialCheckStatuses());
+  const [docPayloads, setDocPayloads] = useState<EvalDocPayloads>(() =>
+    createInitialDocPayloads("", new Date().getFullYear(), "")
+  );
+
+  // UI 상태
+  const [sectionFilter, setSectionFilter] = useState<SectionFilterKey>("all");
+  const [expandedCode, setExpandedCode] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [loadingCampaign, setLoadingCampaign] = useState<boolean>(false);
+  const [notice, setNotice] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const isClosed = Boolean(campaign?.is_closed);
+
+  function showSuccess(text: string) {
+    setNotice({ type: "success", text });
+  }
+
+  function showError(text: string) {
+    setNotice({ type: "error", text });
+  }
+
+  function applyLoadedBundle(res: EvalLoadBundleResponse, pinUsed: string) {
+    const profile = res.pin || null;
+    setPinProfile(profile);
+    setCampaigns(res.campaigns || []);
+    setCampaign(res.campaign || null);
+    setDocMeta(res.doc || null);
+    setPrevDoc(res.prev_doc || null);
+    setActivePin(pinUsed);
+    setUnlocked(true);
+    setPinError("");
+    setIsDirty(false);
+    setExpandedCode(null);
+
+    if (profile && res.campaign) {
+      setCheckStatuses(mergeCheckStatuses(res.doc?.check_statuses));
+      setDocPayloads(
+        mergeDocPayloads(
+          res.doc?.doc_payloads,
+          profile.partner,
+          res.campaign.eval_year,
+          profile.ceo_name || ""
+        )
+      );
+    }
+  }
+
+  async function requestBundle(
+    tok: string,
+    pinValue: string,
+    targetCampaignId: string | null,
+    silentInvalidPin = false
+  ): Promise<boolean> {
+    const { data, error } = await supabase.rpc("eval_partner_load_bundle", {
+      p_token: tok,
+      p_pin: pinValue,
+      p_campaign_id: targetCampaignId || null,
+    });
+
+    if (error) {
+      const msg = `데이터 조회 실패: ${error.message}`;
+      if (!silentInvalidPin) setPinError(msg);
+      showError(msg);
+      return false;
+    }
+
+    const res = data as EvalLoadBundleResponse;
+    if (!res?.ok) {
+      if (res?.code === "INVALID_PIN") {
+        writeStoredPin(tok, "");
+        if (!silentInvalidPin) {
+          setPinError(res.message || "PIN 번호 4자리가 일치하지 않습니다.");
+        }
+        return false;
+      }
+      const msg = res?.message || "평가 서류를 불러오지 못했습니다.";
+      setPinError(msg);
+      showError(msg);
+      return false;
+    }
+
+    if (res.pin?.pin_required && pinValue) {
+      writeStoredPin(tok, pinValue);
+    }
+    applyLoadedBundle(res, pinValue);
+    return true;
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function init() {
+      if (!configured) {
+        setMetaError("Supabase 연결 설정을 확인해 주세요.");
+        setLoadingMeta(false);
+        return;
+      }
+
+      if (!token) {
+        setMetaError(
+          "전용 링크 주소가 올바르지 않습니다. 관리자에게 전달받은 전체 링크로 접속해 주세요."
+        );
+        setLoadingMeta(false);
+        return;
+      }
+
+      setLoadingMeta(true);
+      setMetaError("");
+      setUnlocked(false);
+      setNotice(null);
+
+      const { data, error } = await supabase.rpc("eval_partner_get_meta", {
+        p_token: token,
+      });
+
+      if (cancelled) return;
+
+      if (error) {
+        setMetaError(
+          `접속 확인 오류: ${error.message} (3단계 SQL 실행 여부를 확인해 주세요)`
+        );
+        setLoadingMeta(false);
+        return;
+      }
+
+      const res = data as EvalMetaResponse;
+      if (!res?.ok || !res.partner || !res.plant) {
+        setMetaError(res?.message || "유효하지 않은 전용 링크입니다.");
+        setLoadingMeta(false);
+        return;
+      }
+
+      const pinRequired = Boolean(res.pin_required);
+      setMetaInfo({
+        partner: res.partner,
+        plant: res.plant,
+        pinRequired,
+      });
+      setCampaigns(res.campaigns || []);
+
+      if (!pinRequired) {
+        await requestBundle(token, "", queryCampaignId || null, true);
+      } else {
+        const cachedPin = readStoredPin(token);
+        if (cachedPin) {
+          await requestBundle(token, cachedPin, queryCampaignId || null, true);
+        }
+      }
+
+      if (!cancelled) {
+        setLoadingMeta(false);
+      }
+    }
+
+    init();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, queryCampaignId]);
+
+  useEffect(() => {
+    if (!isDirty || isClosed || typeof window === "undefined") return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty, isClosed]);
+
+  async function handlePinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (unlocking || !token) return;
+    const cleanPin = pinInput.trim();
+    if (!/^\d{4}$/.test(cleanPin)) {
+      setPinError("숫자 4자리 PIN 번호를 입력해 주세요.");
+      return;
+    }
+
+    setUnlocking(true);
+    setPinError("");
+    await requestBundle(token, cleanPin, queryCampaignId || null, false);
+    setUnlocking(false);
+  }
+
+  function handleLockOut() {
+    if (
+      isDirty &&
+      !isClosed &&
+      !window.confirm(
+        "저장되지 않은 변경사항이 있습니다. 잠금(로그아웃)하시겠습니까?"
+      )
+    ) {
+      return;
+    }
+    writeStoredPin(token, "");
+    setUnlocked(false);
+    setActivePin("");
+    setPinInput("");
+    setPinError("");
+    setIsDirty(false);
+    setNotice(null);
+  }
+
+  async function handleChangeCampaign(nextCampaignId: string) {
+    if (!nextCampaignId || nextCampaignId === campaign?.id) return;
+    if (
+      isDirty &&
+      !isClosed &&
+      !window.confirm(
+        "저장되지 않은 변경사항이 사라집니다. 다른 평가 회차로 이동하시겠습니까?"
+      )
+    ) {
+      return;
+    }
+    setLoadingCampaign(true);
+    setNotice(null);
+    await requestBundle(token, activePin, nextCampaignId, false);
+    setLoadingCampaign(false);
+  }
+
+  function updateCheckStatus(code: string, nextStatus: EvalCheckStatus) {
+    if (isClosed) return;
+    setCheckStatuses((prev) => ({
+      ...prev,
+      [code]: {
+        status: nextStatus,
+        memo: prev[code]?.memo || "",
+        updated_at: new Date().toISOString(),
+      },
+    }));
+    setIsDirty(true);
+  }
+
+function updateCheckMemo(code: string, nextMemo: string) {
+    if (isClosed) return;
+    setCheckStatuses((prev) => {
+      const defItem = EVAL_ITEMS.find((it) => it.code === code);
+      const currentStatus =
+        prev[code]?.status || defItem?.defaultStatus || "미작성";
+      return {
+        ...prev,
+        [code]: {
+          status: currentStatus,
+          memo: nextMemo,
+          updated_at: new Date().toISOString(),
+        },
+      };
+    });
+    setIsDirty(true);
+  }
+
+  function updateDocPayload<K extends keyof EvalDocPayloads>(
+    key: K,
+    nextValue: EvalDocPayloads[K]
+  ) {
+    if (isClosed) return;
+    setDocPayloads((prev) => ({
+      ...prev,
+      [key]: nextValue,
+    }));
+    setIsDirty(true);
+  }
+
+  function handleCarryOverPrevHalf() {
+    if (!prevDoc || !campaign || !pinProfile || isClosed) return;
+    const confirmed = window.confirm(
+      `[${prevDoc.title}]에 작성했던 재사용 서류(1.1 방침, 1.2 교육계획, 2.1 선임현황, 2.2 조직도, 11.1 비상연락망, 12.1 기계기구, 15.1 명단 틀, 18.1 최근 3년 재해이력)를 불러오시겠습니까?\n\n※ 현재 화면의 작성 중 내용은 교체되며, 확인 후 [임시저장]을 눌러야 DB에 반영됩니다.`
+    );
+    if (!confirmed) return;
+
+    const carried = carryOverPrevHalfData(
+      prevDoc.doc_payloads || {},
+      prevDoc.check_statuses || {},
+      campaign.eval_year,
+      pinProfile.partner,
+      pinProfile.ceo_name || ""
+    );
+
+    setDocPayloads(carried.docPayloads);
+    setCheckStatuses(carried.checkStatuses);
+    setIsDirty(true);
+    showSuccess(
+      `[${prevDoc.title}] 내용을 불러왔습니다. 변경 사항을 확인한 뒤 [임시저장]을 눌러 주세요.`
+    );
+  }
+
+  async function handleSave(submitFinal: boolean) {
+    if (!campaign || !token || isClosed || saving) return;
+
+    const progress = calculateEvalProgress(checkStatuses);
+    if (submitFinal) {
+      const incompleteCount = progress.totalCount - progress.completedCount;
+      const msg =
+        incompleteCount > 0
+          ? `아직 완료(보유/해당없음)되지 않은 항목이 ${incompleteCount}건 있습니다.\n그래도 현재 상태로 최종 제출하시겠습니까?\n(마감 전까지는 수정 후 다시 제출할 수 있습니다.)`
+          : `전체 25개 항목 확인이 완료되었습니다.\n[${campaign.title}] 서류를 최종 제출하시겠습니까?`;
+      if (!window.confirm(msg)) return;
+    }
+
+    setSaving(true);
+    setNotice(null);
+
+    const { data, error } = await supabase.rpc("eval_partner_save_doc", {
+      p_token: token,
+      p_pin: activePin,
+      p_campaign_id: campaign.id,
+      p_check_statuses: checkStatuses,
+      p_doc_payloads: docPayloads,
+      p_progress_pct: progress.pct,
+      p_submit: submitFinal,
+    });
+
+    setSaving(false);
+
+    if (error) {
+      showError(`저장 오류: ${error.message}`);
+      return;
+    }
+
+    const res = data as EvalSaveDocResponse;
+    if (!res?.ok || !res.doc) {
+      if (res?.code === "CLOSED") {
+        setCampaign((prev) => (prev ? { ...prev, is_closed: true } : prev));
+      } else if (res?.code === "INVALID_PIN") {
+        writeStoredPin(token, "");
+        setUnlocked(false);
+        setPinError(res.message || "PIN 인증을 다시 진행해 주세요.");
+      }
+      showError(res?.message || "저장에 실패했습니다.");
+      return;
+    }
+
+    setDocMeta(res.doc);
+    setIsDirty(false);
+    showSuccess(
+      submitFinal
+        ? `최종 제출이 완료되었습니다. (진행률 ${progress.pct}%)`
+        : `임시저장이 완료되었습니다. (진행률 ${progress.pct}%)`
+    );
+  }
+
+  function handlePrintPlaceholder() {
+    alert("전체 서류 A4 일괄 인쇄 / PDF 묶음 출력은 Step 5에서 연결됩니다.");
+  }
+
+  // ---- 화면 분기: 초기 로딩 / 오류 / PIN 입력 ----
+
+  if (loadingMeta) {
+    return (
+      <main className="shell" style={{ maxWidth: 520, paddingTop: 60 }}>
+        <div className="card" style={{ textAlign: "center", padding: 30 }}>
+          <b>전용 링크 정보를 확인하는 중...</b>
+        </div>
+      </main>
+    );
+  }
+
+  if (metaError || !metaInfo) {
+    return (
+      <main className="shell" style={{ maxWidth: 500, paddingTop: 60 }}>
+        <div className="card" style={{ padding: 24 }}>
+          <div className="brand">DOSCO PARTNER EVAL</div>
+          <h1 style={{ fontSize: 20, marginBottom: 8 }}>접속할 수 없습니다</h1>
+          <p style={{ color: "#dc2626", fontSize: 14, lineHeight: 1.6 }}>
+            {metaError || "유효한 전용 링크 정보를 확인할 수 없습니다."}
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  if (!unlocked) {
+    return (
+      <main className="shell" style={{ maxWidth: 440, paddingTop: 60 }}>
+        <form className="card" onSubmit={handlePinSubmit} style={{ padding: 24 }}>
+          <div className="brand">DOSCO PARTNER EVAL</div>
+          <h1 style={{ fontSize: 20, marginBottom: 6 }}>
+            🔒 협력업체 반기평가 접속
+          </h1>
+          <div
+            style={{
+              background: "#f5f3ff",
+              border: "1px solid #ddd6fe",
+              borderRadius: 10,
+              padding: "10px 12px",
+              marginBottom: 14,
+              fontSize: 13.5,
+            }}
+          >
+            <div>
+              <span className="muted">대상 업체: </span>
+              <b>{metaInfo.partner}</b>
+            </div>
+            <div style={{ marginTop: 3 }}>
+              <span className="muted">제출 구분: </span>
+              <b>{getPlantDisplay(metaInfo.plant)}</b>
+            </div>
+          </div>
+
+          <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
+            관리자에게 전달받은 <b>4자리 PIN 번호</b>를 입력해 주세요.
+          </p>
+
+          <div className="field">
+            <label>4자리 PIN 번호</label>
+            <input
+              className="input"
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="숫자 4자리 입력"
+              autoFocus
+              value={pinInput}
+              onChange={(e) =>
+                setPinInput(e.target.value.replace(/\D/g, "").slice(0, 4))
+              }
+              style={{
+                fontSize: 18,
+                letterSpacing: "6px",
+                textAlign: "center",
+                fontWeight: 800,
+              }}
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="btn"
+            disabled={unlocking}
+            style={{
+              width: "100%",
+              marginTop: 8,
+              background: "#6d28d9",
+              borderColor: "#6d28d9",
+              fontWeight: 800,
+              padding: "11px 16px",
+            }}
+          >
+            {unlocking ? "확인 중..." : "인증하고 서류 작성하기"}
+          </button>
+
+          {pinError && (
+            <p
+              style={{
+                color: "#dc2626",
+                fontSize: 13,
+                fontWeight: 700,
+                marginTop: 10,
+              }}
+            >
+              ⚠️ {pinError}
+            </p>
+          )}
+        </form>
+      </main>
+    );
+  }
+
+  // ---- 인증 완료 후 메인 화면 ----
+
+  const progress = calculateEvalProgress(checkStatuses);
+  const filteredItems: EvalItemDef[] = EVAL_ITEMS.filter((item) => {
+    if (sectionFilter === "all") return true;
+    if (sectionFilter === "pending") {
+      const st = checkStatuses[item.code]?.status || item.defaultStatus;
+      return st === "미작성" || st === "미보유";
+    }
+    return item.section === sectionFilter;
+  });
+
+  const sectionsToShow = EVAL_SECTIONS.filter((sec) =>
+    filteredItems.some((item) => item.section === sec.key)
+  );
+
+  return (
+    <div
+      className="print-reset"
+      style={{ background: "#f1f5f9", minHeight: "100vh", paddingBottom: 92 }}
+    >
+      {/* 상단 고정 헤더 */}
+      <header
+        className="no-print"
+        style={{
+          background: "#0f172a",
+          color: "#f8fafc",
+          padding: "12px 18px",
+        }}
+      >
+        <div
+          style={{
+            maxWidth: 1060,
+            margin: "0 auto",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 10,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 11, color: "#94a3b8", fontWeight: 700 }}>
+              DOSCO 협력업체 안전보건 반기평가
+            </div>
+            <div style={{ fontSize: 16, fontWeight: 900, marginTop: 1 }}>
+              {pinProfile?.partner || metaInfo.partner}
+              <span
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  color: "#cbd5e1",
+                  marginLeft: 8,
+                }}
+              >
+                {getPlantDisplay(pinProfile?.plant || metaInfo.plant)}
+                {pinProfile?.ceo_name ? ` · 대표 ${pinProfile.ceo_name}` : ""}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {campaigns.length > 0 && (
+              <select
+                className="input"
+                disabled={loadingCampaign}
+                value={campaign?.id || ""}
+                onChange={(e) => handleChangeCampaign(e.target.value)}
+                style={{
+                  background: "#1e293b",
+                  color: "#f8fafc",
+                  borderColor: "#334155",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  padding: "6px 10px",
+                  minWidth: 210,
+                }}
+              >
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    [{c.is_closed ? "마감" : "진행중"}] {c.title}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {metaInfo.pinRequired && (
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={handleLockOut}
+                style={{
+                  background: "#1e293b",
+                  color: "#e2e8f0",
+                  borderColor: "#334155",
+                  fontSize: 12,
+                  padding: "6px 10px",
+                }}
+              >
+                🔒 잠금
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="shell no-print" style={{ maxWidth: 1060, paddingTop: 16 }}>
+        {!campaign ? (
+          <div className="card" style={{ textAlign: "center", padding: 36 }}>
+            <b style={{ fontSize: 16 }}>현재 오픈된 평가 회차가 없습니다.</b>
+            <p className="muted" style={{ fontSize: 13.5, marginTop: 8 }}>
+              관리자가 회차를 생성하면 이곳에 체크리스트와 작성 서류가 표시됩니다.
+            </p>
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {/* 알림 배너 */}
+            {notice && (
+              <div
+                style={{
+                  background: notice.type === "success" ? "#f0fdf4" : "#fef2f2",
+                  border:
+                    notice.type === "success"
+                      ? "1px solid #86efac"
+                      : "1px solid #fca5a5",
+                  color: notice.type === "success" ? "#15803d" : "#dc2626",
+                  borderRadius: 10,
+                  padding: "10px 14px",
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <span>
+                  {notice.type === "success" ? "✅ " : "⚠️ "}
+                  {notice.text}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setNotice(null)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: notice.type === "success" ? "#15803d" : "#dc2626",
+                    fontWeight: 800,
+                    cursor: "pointer",
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
+
+            {/* 마감 잠금 배너 */}
+            {isClosed && (
+              <div
+                style={{
+                  background: "#fef2f2",
+                  border: "1.5px solid #fca5a5",
+                  color: "#b91c1c",
+                  borderRadius: 10,
+                  padding: "11px 14px",
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                }}
+              >
+                🔒 이 평가 회차는 마감 잠금되어 내용을 수정·저장할 수 없습니다.
+                (열람 및 인쇄만 가능)
+              </div>
+            )}
+
+            {/* 관리자 확인 및 비고 피드백 배너 */}
+            {(docMeta?.is_admin_checked || docMeta?.admin_note?.trim()) && (
+              <div
+                style={{
+                  background: docMeta.is_admin_checked ? "#f0fdf4" : "#fffbeb",
+                  border: docMeta.is_admin_checked
+                    ? "1px solid #86efac"
+                    : "1px solid #fcd34d",
+                  color: docMeta.is_admin_checked ? "#15803d" : "#92400e",
+                  borderRadius: 10,
+                  padding: "10px 14px",
+                  fontSize: 13,
+                }}
+              >
+                <div style={{ fontWeight: 800 }}>
+                  {docMeta.is_admin_checked
+                    ? "✅ 관리자 서류 확인 완료"
+                    : "💬 관리자 안내 / 보완 메모"}
+                </div>
+                {docMeta.admin_note?.trim() && (
+                  <div style={{ marginTop: 4, color: "#1e293b" }}>
+                    {docMeta.admin_note}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 회차 정보 & 진행률 카드 */}
+            <div className="card">
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  flexWrap: "wrap",
+                  gap: 10,
+                  marginBottom: 12,
+                }}
+              >
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <h1 style={{ margin: 0, fontSize: 19 }}>{campaign.title}</h1>
+                    <span
+                      className="pill"
+                      style={{
+                        background: docMeta?.submitted_at
+                          ? "#dcfce7"
+                          : "#fef3c7",
+                        color: docMeta?.submitted_at ? "#15803d" : "#b45309",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {docMeta?.submitted_at
+                        ? `제출완료 (${formatDateTimeShort(docMeta.submitted_at)})`
+                        : docMeta
+                        ? "임시저장됨 (작성중)"
+                        : "작성 시작 전"}
+                    </span>
+                  </div>
+                  <div
+                    className="muted"
+                    style={{ fontSize: 12.5, marginTop: 4 }}
+                  >
+                    작성 기간: <b>{campaign.period_start}</b> ~{" "}
+                    <b>{campaign.period_end}</b>
+                    {docMeta?.updated_at && (
+                      <> · 마지막 저장: {formatDateTimeShort(docMeta.updated_at)}</>
+                    )}
+                  </div>
+                  {campaign.note && (
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        color: "#334155",
+                        marginTop: 4,
+                      }}
+                    >
+                      ※ {campaign.note}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={!prevDoc || isClosed || saving}
+                    onClick={handleCarryOverPrevHalf}
+                    style={{ fontSize: 12.5, fontWeight: 700 }}
+                    title={
+                      prevDoc
+                        ? `${prevDoc.title} 데이터 불러오기`
+                        : "불러올 직전 반기 제출 이력이 없습니다."
+                    }
+                  >
+                    📋 직전 반기 불러오기
+                    {prevDoc ? ` (${prevDoc.eval_year} ${prevDoc.eval_half})` : ""}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={handlePrintPlaceholder}
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: "#0369a1",
+                      borderColor: "#bae6fd",
+                      background: "#f0f9ff",
+                    }}
+                  >
+                    🖨️ 전체 서류 A4 일괄 인쇄 / PDF
+                  </button>
+                </div>
+              </div>
+
+              {/* 전체 진행률 바 */}
+              <div
+                style={{
+                  background: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: 10,
+                  padding: 12,
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    marginBottom: 6,
+                  }}
+                >
+                  <b style={{ fontSize: 13.5, color: "#0f172a" }}>
+                    서류 점검 진행률: {progress.completedCount} /{" "}
+                    {progress.totalCount}건 ({progress.pct}%)
+                  </b>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    {progress.missingCount > 0 && (
+                      <span
+                        className="pill"
+                        style={{
+                          background: "#fee2e2",
+                          color: "#dc2626",
+                          fontWeight: 800,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        미보유 {progress.missingCount}건
+                      </span>
+                    )}
+                    {isDirty && !isClosed && (
+                      <span
+                        className="pill"
+                        style={{
+                          background: "#fffbeb",
+                          color: "#b45309",
+                          fontWeight: 800,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        ● 저장되지 않은 변경사항
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    width: "100%",
+                    height: 12,
+                    background: "#e2e8f0",
+                    borderRadius: 999,
+                    overflow: "hidden",
+                    marginBottom: 10,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${progress.pct}%`,
+                      height: "100%",
+                      background:
+                        progress.pct >= 100
+                          ? "#16a34a"
+                          : progress.pct >= 50
+                          ? "#2563eb"
+                          : "#6d28d9",
+                      transition: "width 0.25s ease",
+                    }}
+                  />
+                </div>
+
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  {EVAL_SECTIONS.map((sec) => {
+                    const secStat = progress.bySection[sec.key];
+                    const done = secStat.completed === secStat.total;
+                    return (
+                      <span
+                        key={sec.key}
+                        style={{
+                          fontSize: 12,
+                          padding: "4px 9px",
+                          borderRadius: 8,
+                          background: done ? "#dcfce7" : "#ffffff",
+                          border: done
+                            ? "1px solid #86efac"
+                            : "1px solid #cbd5e1",
+                          color: done ? "#15803d" : "#334155",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {sec.key}. {sec.label} ({sec.points}점):{" "}
+                        {secStat.completed}/{secStat.total}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* 섹션 필터 탭 */}
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {(
+                [
+                  { key: "all", label: `전체 (${EVAL_ITEMS.length})` },
+                  ...EVAL_SECTIONS.map((sec) => ({
+                    key: sec.key,
+                    label: `${sec.key}. ${sec.label} (${sec.points}점)`,
+                  })),
+                  {
+                    key: "pending",
+                    label: `미작성·미보유 (${
+                      progress.totalCount - progress.completedCount
+                    })`,
+                  },
+                ] as { key: SectionFilterKey; label: string }[]
+              ).map((tab) => {
+                const active = sectionFilter === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setSectionFilter(tab.key)}
+                    style={{
+                      padding: "7px 12px",
+                      borderRadius: 999,
+                      border: active
+                        ? "1.5px solid #6d28d9"
+                        : "1px solid #cbd5e1",
+                      background: active ? "#6d28d9" : "#ffffff",
+                      color: active ? "#ffffff" : "#334155",
+                      fontSize: 12.5,
+                      fontWeight: 800,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* [별첨 1.] 18개 구분 / 25개 세부 서류 체크리스트 */}
+            {filteredItems.length === 0 ? (
+              <div className="card" style={{ textAlign: "center", padding: 28 }}>
+                <b style={{ color: "#15803d" }}>
+                  해당 필터에 미작성·미보유 항목이 없습니다!
+                </b>
+              </div>
+            ) : (
+              sectionsToShow.map((sec) => {
+                const secItems = filteredItems.filter(
+                  (item) => item.section === sec.key
+                );
+                return (
+                  <div key={sec.key} className="card" style={{ padding: 16 }}>
+                    <h2
+                      style={{
+                        margin: "0 0 12px 0",
+                        fontSize: 16,
+                        paddingBottom: 8,
+                        borderBottom: "2px solid #e2e8f0",
+                        color: "#0f172a",
+                      }}
+                    >
+                      {sec.key}. {sec.label}{" "}
+                      <span style={{ color: "#6d28d9", fontSize: 14 }}>
+                        ({sec.points}점)
+                      </span>
+                    </h2>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                      }}
+                    >
+                      {secItems.map((item) => {
+                        const entry = checkStatuses[item.code] || {
+                          status: item.defaultStatus,
+                          memo: "",
+                        };
+                        const kindBadge = getKindBadge(item.kind);
+                        const statusColor = getStatusColors(entry.status);
+                        const isExpanded = expandedCode === item.code;
+                        const statusOptions: EvalCheckStatus[] =
+                          item.supportsNotApplicable
+                            ? ["보유", "미보유", "해당없음", "미작성"]
+                            : ["보유", "미보유", "미작성"];
+                        const hasExpandableArea =
+                          item.kind === "write" ||
+                          item.kind === "photo_log_check" ||
+                          item.kind === "patrol_check" ||
+                          item.kind === "file_check";
+
+                        return (
+                          <div
+                            key={item.code}
+                            style={{
+                              border: `1.5px solid ${
+                                entry.status === "보유"
+                                  ? "#bbf7d0"
+                                  : entry.status === "미보유"
+                                  ? "#fecaca"
+                                  : "#e2e8f0"
+                              }`,
+                              borderRadius: 10,
+                              padding: 12,
+                              background:
+                                entry.status === "해당없음"
+                                  ? "#f8fafc"
+                                  : "#ffffff",
+                            }}
+                          >
+                            {/* 상단: 번호 · 서류명 · 유형 배지 · 현재 상태 */}
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "flex-start",
+                                flexWrap: "wrap",
+                                gap: 8,
+                              }}
+                            >
+                              <div style={{ flex: 1, minWidth: 220 }}>
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    flexWrap: "wrap",
+                                  }}
+                                >
+                                  <span
+                                    style={{
+                                      background: "#0f172a",
+                                      color: "#ffffff",
+                                      fontSize: 12,
+                                      fontWeight: 800,
+                                      padding: "2px 8px",
+                                      borderRadius: 6,
+                                    }}
+                                  >
+                                    {item.code}
+                                  </span>
+                                  <b style={{ fontSize: 14.5, color: "#0f172a" }}>
+                                    {item.title}
+                                  </b>
+                                  <span
+                                    style={{
+                                      background: kindBadge.bg,
+                                      color: kindBadge.color,
+                                      fontSize: 11,
+                                      fontWeight: 700,
+                                      padding: "2px 7px",
+                                      borderRadius: 999,
+                                    }}
+                                  >
+                                    {kindBadge.label}
+                                  </span>
+                                  {item.separateAttachAllowed && (
+                                    <span
+                                      style={{
+                                        background: "#f1f5f9",
+                                        color: "#475569",
+                                        fontSize: 11,
+                                        padding: "2px 6px",
+                                        borderRadius: 999,
+                                      }}
+                                    >
+                                      별도 첨부 가능
+                                    </span>
+                                  )}
+                                </div>
+                                <div
+                                  className="muted"
+                                  style={{ fontSize: 12, marginTop: 4 }}
+                                >
+                                  {item.hint}
+                                </div>
+                              </div>
+
+                              <span
+                                style={{
+                                  background: statusColor.bg,
+                                  color: statusColor.color,
+                                  border: `1px solid ${statusColor.border}`,
+                                  padding: "3px 10px",
+                                  borderRadius: 999,
+                                  fontSize: 12,
+                                  fontWeight: 800,
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {entry.status}
+                              </span>
+                            </div>
+
+                            {/* 상태 체크 버튼 + 비고 + 보조 액션 */}
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                flexWrap: "wrap",
+                                gap: 8,
+                                marginTop: 10,
+                              }}
+                            >
+                              <div
+                                style={{
+                                  display: "flex",
+                                  gap: 5,
+                                  flexWrap: "wrap",
+                                }}
+                              >
+                                {statusOptions.map((st) => {
+                                  const active = entry.status === st;
+                                  const stColor = getStatusColors(st);
+                                  return (
+                                    <button
+                                      key={st}
+                                      type="button"
+                                      disabled={isClosed}
+                                      onClick={() =>
+                                        updateCheckStatus(item.code, st)
+                                      }
+                                      style={{
+                                        padding: "5px 10px",
+                                        borderRadius: 7,
+                                        border: active
+                                          ? `1.5px solid ${stColor.border}`
+                                          : "1px solid #cbd5e1",
+                                        background: active
+                                          ? stColor.bg
+                                          : "#f8fafc",
+                                        color: active
+                                          ? stColor.color
+                                          : "#475569",
+                                        fontSize: 12,
+                                        fontWeight: active ? 800 : 600,
+                                        cursor: isClosed
+                                          ? "not-allowed"
+                                          : "pointer",
+                                      }}
+                                    >
+                                      {st}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <div
+                                style={{
+                                  display: "flex",
+                                  gap: 6,
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                }}
+                              >
+                                {item.linkTarget && (
+                                  <a
+                                    href={EVAL_LINK_PATHS[item.linkTarget]}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn secondary"
+                                    style={{
+                                      padding: "5px 10px",
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      textDecoration: "none",
+                                      color: "#0369a1",
+                                      borderColor: "#bae6fd",
+                                      background: "#f0f9ff",
+                                    }}
+                                  >
+                                    {item.linkTarget === "education"
+                                      ? "안전보건교육 페이지 열기 ↗"
+                                      : "MSDS 페이지 열기 ↗"}
+                                  </a>
+                                )}
+
+                                {hasExpandableArea && (
+                                  <button
+                                    type="button"
+                                    className="btn secondary"
+                                    onClick={() =>
+                                      setExpandedCode(
+                                        isExpanded ? null : item.code
+                                      )
+                                    }
+                                    style={{
+                                      padding: "5px 10px",
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                      color: "#5b21b6",
+                                      borderColor: "#ddd6fe",
+                                      background: isExpanded
+                                        ? "#ede9fe"
+                                        : "#f5f3ff",
+                                    }}
+                                  >
+                                    {isExpanded
+                                      ? "▲ 닫기"
+                                      : item.kind === "write"
+                                      ? "✏️ 작성 양식 열기"
+                                      : item.kind === "photo_log_check"
+                                      ? "📷 활동 일지 열기"
+                                      : item.kind === "patrol_check"
+                                      ? "📊 점검 요약 보기"
+                                      : "📥 자료 확인"}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* 비고 입력란 */}
+                            <div style={{ marginTop: 8 }}>
+                              <input
+                                className="input"
+                                disabled={isClosed}
+                                placeholder="비고 / 메모 입력 (예: 종이 서류철 3번 보관, 별도 제출 예정 등)"
+                                value={entry.memo}
+                                onChange={(e) =>
+                                  updateCheckMemo(item.code, e.target.value)
+                                }
+                                style={{
+                                  padding: "6px 9px",
+                                  fontSize: 12.5,
+                                  background: isClosed ? "#f1f5f9" : "#ffffff",
+                                }}
+                              />
+                            </div>
+
+{/* 확장 영역 (Step 4 작성 양식 / Step 6 연동 모듈 연결 지점) */}
+                            {isExpanded && hasExpandableArea && (
+                              <div
+                                style={{
+                                  marginTop: 10,
+                                  padding: 14,
+                                  borderRadius: 8,
+                                  background: "#f8fafc",
+                                  border: "1px solid #cbd5e1",
+                                  fontSize: 12.5,
+                                  color: "#0f172a",
+                                }}
+                              >
+                                {EVAL_FORM_PART_A_CODES.indexOf(item.code) !==
+                                -1 ? (
+                                  <EvalFormsPartA
+                                    code={item.code}
+                                    partner={
+                                      pinProfile?.partner || metaInfo.partner
+                                    }
+                                    ceoName={pinProfile?.ceo_name || ""}
+                                    evalYear={campaign.eval_year}
+                                    disabled={isClosed}
+                                    docPayloads={docPayloads}
+                                    onChangePayload={updateDocPayload}
+                                    onChangeStatus={updateCheckStatus}
+                                  />
+                                ) : EVAL_FORM_PART_B_CODES.indexOf(
+                                    item.code
+                                  ) !== -1 ? (
+                                  <EvalFormsPartB
+                                    code={item.code}
+                                    evalYear={campaign.eval_year}
+                                    disabled={isClosed}
+                                    docPayloads={docPayloads}
+                                    onChangePayload={updateDocPayload}
+                                    onChangeStatus={updateCheckStatus}
+                                  />
+                                ) : item.kind === "photo_log_check" ? (
+                                  <span style={{ color: "#475569" }}>
+                                    📷 [6.1] 자체 무재해 활동 결과서(사진 1~2장 압축 첨부·A4 출력)는 6단계에서 연결됩니다.
+                                  </span>
+                                ) : item.kind === "patrol_check" ? (
+                                  <span style={{ color: "#475569" }}>
+                                    📊 [7.2] 안전 순회점검 지적·조치 자동 요약표 연동은 6단계에서 연결됩니다.
+                                  </span>
+                                ) : (
+                                  <span style={{ color: "#475569" }}>
+                                    📥 위험성평가 업로드 파일 다운로드·인쇄 연동은 6단계에서 연결됩니다.
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* 하단 고정 저장 바 */}
+      {campaign && (
+        <div
+          className="no-print"
+          style={{
+            position: "fixed",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: "rgba(255, 255, 255, 0.96)",
+            borderTop: "1px solid #cbd5e1",
+            padding: "10px 16px",
+            zIndex: 1000,
+          }}
+        >
+          <div
+            style={{
+              maxWidth: 1060,
+              margin: "0 auto",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#0f172a" }}>
+              진행률{" "}
+              <span style={{ color: "#6d28d9" }}>
+                {progress.completedCount}/{progress.totalCount}건 ({progress.pct}%)
+              </span>
+              {isClosed ? (
+                <span style={{ color: "#dc2626", marginLeft: 8 }}>
+                  (마감됨 · 읽기 전용)
+                </span>
+              ) : isDirty ? (
+                <span style={{ color: "#b45309", marginLeft: 8 }}>
+                  · 미저장 변경사항 있음
+                </span>
+              ) : (
+                <span style={{ color: "#15803d", marginLeft: 8 }}>
+                  · 최신 상태 저장됨
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={isClosed || saving}
+                onClick={() => handleSave(false)}
+                style={{ fontWeight: 800, padding: "8px 16px" }}
+              >
+                {saving ? "저장 중..." : "💾 임시저장"}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={isClosed || saving}
+                onClick={() => handleSave(true)}
+                style={{
+                  background: "#6d28d9",
+                  borderColor: "#6d28d9",
+                  fontWeight: 800,
+                  padding: "8px 18px",
+                }}
+              >
+                {saving ? "제출 중..." : "✅ 최종 제출"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function PartnerEvalPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="shell" style={{ maxWidth: 520, paddingTop: 60 }}>
+          <div className="card" style={{ textAlign: "center", padding: 30 }}>
+            <b>협력업체 반기평가 화면을 불러오는 중...</b>
+          </div>
+        </main>
+      }
+    >
+      <PartnerEvalContent />
+    </Suspense>
+  );
+}

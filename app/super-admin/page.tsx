@@ -5,12 +5,19 @@ import Link from "next/link";
 import { supabase, configured } from "@/lib/supabase";
 import RiskAssessmentAdminTab from "@/components/RiskAssessmentAdminTab";
 import WorkEnvAdminTab from "@/components/WorkEnvAdminTab";
+import PartnerEvalAdminTab from "@/components/PartnerEvalAdminTab";
 
 type PlantKey = "광양 공장" | "광양 제2공장";
 type PartnerKey = "다인스틸" | "나로스틸" | "세현스틸" | "에스로지스";
 type InspectionResultKey = "불량" | "미흡" | "양호";
 type StatusKey = "미개선" | "개선중" | "개선완료";
-type TabKey = "register" | "daily" | "monthly";
+type TabKey =
+  | "register"
+  | "daily"
+  | "monthly"
+  | "risk"
+  | "work_env"
+  | "partner_eval";
 
 const RESULT_SYMBOL_MAP: Record<InspectionResultKey, "X" | "△" | "○"> = {
   불량: "X",
@@ -459,9 +466,7 @@ export default function SuperAdminWorkspacePage() {
   const [loggingIn, setLoggingIn] = useState(false);
 
 // 탭 및 데이터 상태
-  const [activeTab, setActiveTab] = useState<
-    "register" | "daily" | "monthly" | "risk" | "work_env"
-  >("register");
+  const [activeTab, setActiveTab] = useState<TabKey>("register");
   const [items, setItems] = useState<PatrolItemRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
@@ -1986,7 +1991,7 @@ for (const p of PLANTS) {
           </div>
         )}
 
-{/* 상단 5개 탭 메뉴 */}
+{/* 상단 6개 탭 메뉴 */}
         <div
           className="no-print"
           style={{
@@ -2076,7 +2081,7 @@ for (const p of PLANTS) {
             📋 위험성평가 공유·서명 관리
           </button>
 
-          <button
+<button
             type="button"
             onClick={() => setActiveTab("work_env")}
             style={{
@@ -2094,6 +2099,26 @@ for (const p of PLANTS) {
             }}
           >
             🧪 작업환경측정 공유·서명
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("partner_eval")}
+            style={{
+              padding: "12px 10px",
+              borderRadius: 10,
+              border:
+                activeTab === "partner_eval"
+                  ? "2px solid #6d28d9"
+                  : "1px solid #cbd5e1",
+              background: activeTab === "partner_eval" ? "#6d28d9" : "#ffffff",
+              color: activeTab === "partner_eval" ? "#ffffff" : "#1e293b",
+              fontWeight: 800,
+              fontSize: 13.5,
+              cursor: "pointer",
+            }}
+          >
+            📁 협력업체 반기평가
           </button>
         </div>
 
@@ -5331,6 +5356,9 @@ const plantMonthItems = monthlyItems.filter(
 
 {/* ==================== 탭 5: 작업환경측정 결과 공유·서명 관리 ==================== */}
         {activeTab === "work_env" && <WorkEnvAdminTab />}
+
+{/* ==================== 탭 6: 협력업체 반기 평가 서류 관리 ==================== */}
+        {activeTab === "partner_eval" && <PartnerEvalAdminTab />}
 
         {/* ==================== 일일 점검표 수정·내용 덧붙이기 모달 ==================== */}
         {showDailyNoteModal && (() => {
