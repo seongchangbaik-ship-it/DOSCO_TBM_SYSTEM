@@ -44,8 +44,9 @@ interface EvalPrintBundleProps {
   ppeExtraBlankRows: number;
   includeActivityLog?: boolean;
   includePatrolSummary?: boolean;
-  patrolSummary?: PatrolSummaryResponse | null;
+patrolSummary?: PatrolSummaryResponse | null;
   sharedFilesByCode?: Record<string, EvalSharedFileEntry[]>;
+  onlyCode?: string;
 }
 
 const SHEET_BASE_STYLE: React.CSSProperties = {
@@ -218,8 +219,9 @@ export default function EvalPrintBundle({
   ppeExtraBlankRows,
   includeActivityLog = true,
   includePatrolSummary = true,
-  patrolSummary = null,
+patrolSummary = null,
   sharedFilesByCode = {},
+  onlyCode,
 }: EvalPrintBundleProps) {
   const progress = calculateEvalProgress(checkStatuses);
   const plantLabel =
@@ -261,9 +263,16 @@ export default function EvalPrintBundle({
   const emergencyDoc = docPayloads["11.1"] || createDefaultEmergencyDoc();
   const emergencyEduDoc = docPayloads["11.2"] || createDefaultEmergencyEduDoc();
   const ppeDoc = docPayloads["15.1"] || createDefaultPpeDoc();
-  const activityLogDoc = docPayloads["6.1"] || createDefaultActivityLogDoc();
-  const activityEntries = includeActivityLog ? activityLogDoc.entries || [] : [];
-  const shouldPrintPatrol = Boolean(includePatrolSummary && patrolSummary?.ok);
+const activityLogDoc = docPayloads["6.1"] || createDefaultActivityLogDoc();
+  const activityEntries =
+    includeActivityLog && (!onlyCode || onlyCode === "6.1")
+      ? activityLogDoc.entries || []
+      : [];
+  const shouldPrintPatrol = Boolean(
+    includePatrolSummary && !onlyCode && patrolSummary?.ok
+  );
+  const showDoc = (code: string) =>
+    includeDocs && (!onlyCode || onlyCode === code);
   const patrolItems = patrolSummary?.items || [];
   const patrolTotal = patrolSummary?.total_count ?? patrolItems.length;
   const patrolCompleted = patrolSummary?.completed_count ?? 0;
@@ -295,7 +304,28 @@ export default function EvalPrintBundle({
     today.getMonth() + 1
   ).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
-if (
+if (onlyCode === "6.1" && activityEntries.length === 0) {
+    return (
+      <div
+        style={{
+          ...SHEET_BASE_STYLE,
+          textAlign: "center",
+          padding: "48px 20px",
+          color: "#475569",
+          fontSize: 13.5,
+          fontWeight: 700,
+        }}
+      >
+        작성된 안전캠페인·결의대회 활동 일지가 없습니다.
+        <br />
+        <span style={{ fontSize: 12, fontWeight: 400, color: "#64748b" }}>
+          작성 화면에서 [+ 활동 일지 추가]를 눌러 내용을 입력한 뒤 다시 미리보기를 확인해 주세요.
+        </span>
+      </div>
+    );
+  }
+
+  if (
     !includeCover &&
     !includeChecklist &&
     !includeDocs &&
@@ -317,8 +347,8 @@ if (
 
   return (
     <div>
-      {/* ========== 1. 표지 ========== */}
-      {includeCover && (
+{/* ========== 1. 표지 ========== */}
+      {includeCover && !onlyCode && (
         <section
           className={nextSheetClass("eval-cover-sheet")}
           style={{
@@ -529,8 +559,8 @@ if (
         </section>
       )}
 
-      {/* ========== 2. [별첨 1.] 총괄 체크리스트 (A4 1장 압축) ========== */}
-      {includeChecklist && (
+{/* ========== 2. [별첨 1.] 총괄 체크리스트 (A4 1장 압축) ========== */}
+      {includeChecklist && !onlyCode && (
         <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
 <DocHeader
             codeLabel={`[제출 서류 목록 · ${EVAL_ITEMS.length}종]`}
@@ -783,7 +813,7 @@ if (
       {includeDocs && (
         <>
 {/* 1.1 안전보건경영방침 */}
-          {(() => {
+          {showDoc("1.1") && (() => {
             const policyCompany = policyDoc.companyName || companyDisplay;
             const motto1 =
               policyDoc.mottoLine1 !== undefined
@@ -1141,7 +1171,8 @@ style={{
             );
           })()}
 
-          {/* 1.2 안전보건 교육 계획표 */}
+{/* 1.2 안전보건 교육 계획표 */}
+          {showDoc("1.2") && (
           <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
             <DocHeader
               codeLabel="[별첨 1.2]"
@@ -1211,8 +1242,10 @@ style={{
 ※ 법정 교육 실시 후 교육일지·서명부 및 교육 사진은 증빙 자료로 별도 보관·첨부합니다.
             </div>
           </section>
+          )}
 
           {/* 2.1 안전보건관리 선임 현황 */}
+          {showDoc("2.1") && (
           <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
             <DocHeader
               codeLabel="[별첨 2.1]"
@@ -1270,12 +1303,14 @@ style={{
               </tbody>
             </table>
 
-            <div style={{ marginTop: 12, fontSize: 10.5, color: "#475569" }}>
+<div style={{ marginTop: 12, fontSize: 10.5, color: "#475569" }}>
               ※ 선임장·교육수료증 사본이 있는 경우 본 현황표 뒤에 첨부해 주세요.
             </div>
           </section>
+          )}
 
           {/* 2.2 안전보건관리 조직도 */}
+          {showDoc("2.2") && (
           <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
             <DocHeader
               codeLabel="[별첨 2.2]"
@@ -1515,10 +1550,12 @@ style={{
                   </div>
                 </>
               )}
-            </div>
+</div>
           </section>
+          )}
 
           {/* 11.1 비상연락망 */}
+          {showDoc("11.1") && (
           <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
             <DocHeader
               codeLabel="[별첨 11.1]"
@@ -1624,14 +1661,192 @@ style={{
                 2. 설비 비상정지 및 전원 차단 후 <b>관리감독자·대표자·원청 안전환경팀</b>에
                 즉시 보고
                 <br />
-                3. 응급 구호 조치 및 사고 현장 보존 (2차 재해 예방 통제선 설치)
+3. 응급 구호 조치 및 사고 현장 보존 (2차 재해 예방 통제선 설치)
               </div>
             </div>
           </section>
+          )}
 
-{/* 17.2·18.1 인쇄 블록 제거됨 */}
+          {/* 나-1 안전보건교육 실시 결과 */}
+          {showDoc("4.1") && (
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              title="안전보건교육 실시 결과 (정기/특별/채용/관리감독자/MSDS)"
+              companyLabel={companyDisplay}
+            />
+
+            <table style={TABLE_STYLE}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
+                  <th style={{ ...TH_STYLE, width: "13%" }}>교육 일자</th>
+                  <th style={{ ...TH_STYLE, width: "16%" }}>교육 구분</th>
+                  <th style={{ ...TH_STYLE, width: "8%" }}>시간</th>
+                  <th style={{ ...TH_STYLE, width: "11%" }}>대상/인원</th>
+                  <th style={{ ...TH_STYLE, width: "27%" }}>주요 교육 내용</th>
+                  <th style={{ ...TH_STYLE, width: "10%" }}>강사</th>
+                  <th style={{ ...TH_STYLE, width: "10%" }}>비고</th>
+                </tr>
+              </thead>
+              <tbody>
+                {eduResultDoc.rows.map((row, idx) => (
+                  <tr key={`pr_edures_${row.id}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{idx + 1}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.eduDate}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
+                      {row.eduType}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.hours}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.attendees}</td>
+                    <td style={TD_STYLE}>{row.content}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.instructor}</td>
+                    <td style={TD_STYLE}>{row.note}</td>
+                  </tr>
+                ))}
+                {Array.from({ length: eduResBlankCount }).map((_, idx) => (
+                  <tr key={`pr_edures_blank_${idx}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
+                      {idx + 1}
+                    </td>
+                    {Array.from({ length: 7 }).map((__, cIdx) => (
+                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div style={{ marginTop: 10, fontSize: 10.5, color: "#475569" }}>
+              ※ 교육 사진·참석자 서명부가 있는 경우 본 현황표 뒤에 함께 첨부해 주세요.
+            </div>
+          </section>
+          )}
+
+          {/* 나-3 현장 안전점검 실시 기록 */}
+          {showDoc("7.2") && (
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              title="현장 안전점검 실시 기록"
+              companyLabel={companyDisplay}
+            />
+
+            <table style={TABLE_STYLE}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
+                  <th style={{ ...TH_STYLE, width: "12%" }}>점검 일자</th>
+                  <th style={{ ...TH_STYLE, width: "10%" }}>구분</th>
+                  <th style={{ ...TH_STYLE, width: "13%" }}>장소/라인</th>
+                  <th style={{ ...TH_STYLE, width: "10%" }}>점검자</th>
+                  <th style={{ ...TH_STYLE, width: "24%" }}>점검·지적 사항</th>
+                  <th style={{ ...TH_STYLE, width: "18%" }}>조치 결과</th>
+                  <th style={{ ...TH_STYLE, width: "8%" }}>비고</th>
+                </tr>
+              </thead>
+              <tbody>
+                {siteInspectionDoc.rows.map((row, idx) => (
+                  <tr key={`pr_insp_${row.id}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{idx + 1}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.inspectionDate}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>{row.kind}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.location}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.inspector}</td>
+                    <td style={TD_STYLE}>{row.findingText}</td>
+                    <td style={TD_STYLE}>{row.actionText}</td>
+                    <td style={TD_STYLE}>{row.note}</td>
+                  </tr>
+                ))}
+                {Array.from({ length: siteInspBlankCount }).map((_, idx) => (
+                  <tr key={`pr_insp_blank_${idx}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
+                      {idx + 1}
+                    </td>
+                    {Array.from({ length: 7 }).map((__, cIdx) => (
+                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          )}
+
+          {/* 다-2 비상 시 교육·훈련 실시 결과 */}
+          {showDoc("11.2") && (
+          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+            <DocHeader
+              title="비상 시 교육·훈련 실시 결과"
+              companyLabel={companyDisplay}
+            />
+
+            <table style={TABLE_STYLE}>
+              <thead>
+                <tr>
+                  <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
+                  <th style={{ ...TH_STYLE, width: "13%" }}>실시 일자</th>
+                  <th style={{ ...TH_STYLE, width: "16%" }}>교육/훈련 구분</th>
+                  <th style={{ ...TH_STYLE, width: "12%" }}>장소</th>
+                  <th style={{ ...TH_STYLE, width: "10%" }}>참석 인원</th>
+                  <th style={{ ...TH_STYLE, width: "22%" }}>주요 교육·훈련 내용</th>
+                  <th style={{ ...TH_STYLE, width: "14%" }}>결과/개선사항</th>
+                  <th style={{ ...TH_STYLE, width: "8%" }}>비고</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emergencyEduDoc.rows.map((row, idx) => (
+                  <tr key={`pr_emedu_${row.id}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{idx + 1}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.eduDate}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
+                      {row.eduType}
+                    </td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.location}</td>
+                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.attendees}</td>
+                    <td style={TD_STYLE}>{row.content}</td>
+                    <td style={TD_STYLE}>{row.resultNote}</td>
+                    <td style={TD_STYLE}>{row.note}</td>
+                  </tr>
+                ))}
+                {Array.from({ length: emEduBlankCount }).map((_, idx) => (
+                  <tr key={`pr_emedu_blank_${idx}`}>
+                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
+                      {idx + 1}
+                    </td>
+                    {Array.from({ length: 7 }).map((__, cIdx) => (
+                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div
+              className="avoid-break"
+              style={{
+                textAlign: "center",
+                marginTop: 32,
+                paddingTop: 18,
+                borderTop: "1px solid #94a3b8",
+              }}
+            >
+              <div style={{ fontSize: 12.5, marginBottom: 10 }}>
+                위와 같이 비상 시 교육·훈련을 실시하였음을 확인합니다.
+              </div>
+              <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 10 }}>
+                {formatKoreanDate(todayYmd)}
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 900 }}>
+                {companyDisplay} &nbsp;&nbsp; 대표{" "}
+                <span style={{ display: "inline-block", minWidth: 72 }}>
+                  {ceoName || policyDoc.ceoName || "____________"}
+                </span>{" "}
+                (서명 / 인)
+              </div>
+            </div>
+          </section>
+          )}
 
           {/* 15.1 개인보호구 지급대장 */}
+          {showDoc("15.1") && (
           <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
             <DocHeader
               codeLabel="[별첨 15.1]"
@@ -1702,12 +1917,11 @@ style={{
                       <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
                     ))}
                   </tr>
-                ))}
+))}
               </tbody>
             </table>
           </section>
-
-          {/* 17.2·18.1 인쇄 블록 제거됨 */}
+          )}
         </>
       )}
 
