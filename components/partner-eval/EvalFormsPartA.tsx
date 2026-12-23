@@ -5,8 +5,10 @@ import {
   AppointmentDoc21,
   AppointmentRow21,
   DEFAULT_POLICY_GOALS_TEMPLATE,
-  DEFAULT_POLICY_STATEMENT_TEMPLATE,
+  DEFAULT_POLICY_MOTTO_LINE1,
+  DEFAULT_POLICY_MOTTO_LINE2,
   EduPlanDoc12,
+  buildDefaultPolicyStatement,
   EduPlanRow12,
   EvalCheckStatus,
   EvalDocPayloads,
@@ -324,22 +326,25 @@ function PolicyForm11({
   onUpdate: (next: PolicyDoc11) => void;
   onMarkComplete: () => void;
 }) {
-  function handleLoadTemplate() {
+function handleLoadTemplate() {
     if (disabled) return;
+    const nextStatement = buildDefaultPolicyStatement(doc.companyName);
     const hasCustomText =
       doc.policyStatement.trim() &&
-      doc.policyStatement.trim() !== DEFAULT_POLICY_STATEMENT_TEMPLATE.trim();
+      doc.policyStatement.trim() !== nextStatement.trim();
     if (
       hasCustomText &&
       !window.confirm(
-        "현재 입력된 방침 본문과 목표를 기본 예시 문구로 덮어쓰시겠습니까?"
+        "현재 입력된 핵심 목표·방침 본문·세부 목표(6개)를 기본 예시 양식으로 덮어쓰시겠습니까?"
       )
     ) {
       return;
     }
     onUpdate({
       ...doc,
-      policyStatement: DEFAULT_POLICY_STATEMENT_TEMPLATE,
+      mottoLine1: DEFAULT_POLICY_MOTTO_LINE1,
+      mottoLine2: DEFAULT_POLICY_MOTTO_LINE2,
+      policyStatement: nextStatement,
       goals: [...DEFAULT_POLICY_GOALS_TEMPLATE],
     });
   }
@@ -413,6 +418,29 @@ function PolicyForm11({
             disabled={disabled}
             value={doc.effectiveDate}
             onChange={(e) => onUpdate({ ...doc, effectiveDate: e.target.value })}
+          />
+        </div>
+      </div>
+
+<div className="formgrid" style={{ marginTop: 10 }}>
+        <div className="field">
+          <label style={{ fontSize: 12.5 }}>상단 핵심 목표 문구 (1줄)</label>
+          <input
+            className="input"
+            disabled={disabled}
+            value={doc.mottoLine1 ?? DEFAULT_POLICY_MOTTO_LINE1}
+            onChange={(e) => onUpdate({ ...doc, mottoLine1: e.target.value })}
+            placeholder={DEFAULT_POLICY_MOTTO_LINE1}
+          />
+        </div>
+        <div className="field">
+          <label style={{ fontSize: 12.5 }}>상단 핵심 목표 문구 (2줄)</label>
+          <input
+            className="input"
+            disabled={disabled}
+            value={doc.mottoLine2 ?? DEFAULT_POLICY_MOTTO_LINE2}
+            onChange={(e) => onUpdate({ ...doc, mottoLine2: e.target.value })}
+            placeholder={DEFAULT_POLICY_MOTTO_LINE2}
           />
         </div>
       </div>

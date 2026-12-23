@@ -292,6 +292,8 @@ export interface PolicyDoc11 {
   companyName: string;
   ceoName: string;
   effectiveDate: string;
+  mottoLine1?: string;
+  mottoLine2?: string;
   policyStatement: string;
   goals: string[];
   signatureDataUrl: string;
@@ -554,14 +556,38 @@ export interface EvalCompanyDocRow {
 
 // ---- 기본 예시 문구 ----
 
+export const DEFAULT_POLICY_MOTTO_LINE1 =
+  "재해없는 일터 · 행복하고 건강한 일터";
+export const DEFAULT_POLICY_MOTTO_LINE2 =
+  "중대재해 ZERO · 안전보건사고 ZERO 기업";
+
+function withSubjectParticle(name: string): string {
+  const trimmed = (name || "").trim();
+  if (!trimmed) return "당사는";
+  const lastCode = trimmed.charCodeAt(trimmed.length - 1);
+  if (lastCode >= 0xac00 && lastCode <= 0xd7a3) {
+    const hasBatchim = (lastCode - 0xac00) % 28 !== 0;
+    return `${trimmed}${hasBatchim ? "은" : "는"}`;
+  }
+  return `${trimmed}은`;
+}
+
+export function buildDefaultPolicyStatement(companyName = ""): string {
+  return `${withSubjectParticle(
+    companyName
+  )} 쾌적하고 안전한 근무환경 조성과 친환경 경영 문화 정착을 위한 지속적인 안전보건 예방활동을 추진하기 위하여 다음과 같이 안전보건 방침을 설정하여 운영한다.`;
+}
+
 export const DEFAULT_POLICY_STATEMENT_TEMPLATE =
-  "당사는 근로자의 생명과 안전을 경영의 최우선 가치로 삼으며, 모든 임직원이 안전하고 쾌적한 작업환경에서 근무할 수 있도록 다음의 안전보건경영방침을 수립·실천한다.\n\n1. 산업안전보건법 및 관련 법규와 원청의 안전보건 기준을 철저히 준수한다.\n2. 정기·수시 위험성평가를 통해 유해·위험요인을 사전에 발굴하고 개선한다.\n3. 모든 작업 전 TBM 및 개인보호구 착용 점검을 생활화하여 중대재해와 산업재해를 예방한다.\n4. 근로자 의견을 적극 청취하고 지속적인 안전보건 교육·훈련으로 자율 안전문화를 정착시킨다.";
+  buildDefaultPolicyStatement("");
 
 export const DEFAULT_POLICY_GOALS_TEMPLATE: string[] = [
-  "중대재해 및 산업재해 ZERO(0건) 달성",
-  "작업 전 안전점검(TBM) 및 보호구 착용률 100% 유지",
-  "반기별 위험성평가 개선계획 이행률 100% 달성",
-  "법정 안전보건교육(정기·특별·MSDS 등) 이수율 100% 달성",
+  "안전, 보건을 경영의 최우선 과제로 실천",
+  "안전보건, 준수의무사항 및 경영시스템 준수",
+  "리스크를 사전에 평가하고 이를 감소시키기 위한 적절한 대책 강구",
+  "매년 안전보건 목표 및 추진 계획 수립",
+  "전 구성원에서 안전보건 및 경영시스템의 체계적인 교육 실시",
+  "안전 보건 및 환경 방침을 모든 인원에게 공표",
 ];
 
 // ---- 생성·계산 헬퍼 함수 ----
@@ -738,7 +764,9 @@ export function createDefaultPolicyDoc(
     companyName: partner,
     ceoName,
     effectiveDate,
-    policyStatement: DEFAULT_POLICY_STATEMENT_TEMPLATE,
+    mottoLine1: DEFAULT_POLICY_MOTTO_LINE1,
+    mottoLine2: DEFAULT_POLICY_MOTTO_LINE2,
+    policyStatement: buildDefaultPolicyStatement(partner),
     goals: [...DEFAULT_POLICY_GOALS_TEMPLATE],
     signatureDataUrl: "",
   };

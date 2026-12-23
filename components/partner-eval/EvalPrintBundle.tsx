@@ -20,6 +20,9 @@ EVAL_RISK_SOURCE_CODES,
   createDefaultEduResultDoc,
   createDefaultEmergencyDoc,
   createDefaultEmergencyEduDoc,
+DEFAULT_POLICY_MOTTO_LINE1,
+  DEFAULT_POLICY_MOTTO_LINE2,
+  buildDefaultPolicyStatement,
   createDefaultOrgChartDoc,
   createDefaultPolicyDoc,
   createDefaultPpeDoc,
@@ -137,35 +140,55 @@ function getStatusPrintStyle(status: EvalCheckStatus): React.CSSProperties {
   return { background: "#fef3c7", color: "#b45309", fontWeight: 700 };
 }
 
+function renderHighlightedKeywords(
+  text: string,
+  rules: { token: string; color: string }[]
+): React.ReactNode {
+  if (!text) return null;
+  const escaped = rules.map((r) =>
+    r.token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  );
+  const regex = new RegExp(`(${escaped.join("|")})`, "g");
+  const parts = text.split(regex);
+  return parts.map((part, idx) => {
+    for (let i = 0; i < rules.length; i++) {
+      if (part === rules[i].token) {
+        return (
+          <span
+            key={`hl_${idx}`}
+            style={{ color: rules[i].color, fontWeight: 900 }}
+          >
+            {part}
+          </span>
+        );
+      }
+    }
+    return <React.Fragment key={`tx_${idx}`}>{part}</React.Fragment>;
+  });
+}
+
 function DocHeader({
-  codeLabel,
   title,
   companyLabel,
-  campaignTitle,
 }: {
-  codeLabel: string;
+  codeLabel?: string;
   title: string;
   companyLabel: string;
-  campaignTitle: string;
+  campaignTitle?: string;
 }) {
   return (
     <div style={DOC_HEADER_STYLE}>
-      <div>
-        <div style={{ fontSize: 10, fontWeight: 700, color: "#475569" }}>
-          {campaignTitle} · {codeLabel}
-        </div>
-        <h2
-          style={{
-            margin: "2px 0 0 0",
-            fontSize: 18,
-            fontWeight: 900,
-            color: "#0f172a",
-            letterSpacing: "0.5px",
-          }}
-        >
-          {title}
-        </h2>
-      </div>
+      <h2
+        style={{
+          margin: 0,
+          fontSize: 18,
+          fontWeight: 900,
+          color: "#0f172a",
+          letterSpacing: "0.5px",
+        }}
+      >
+        {title}
+      </h2>
       <div
         style={{
           fontSize: 11,
@@ -715,146 +738,390 @@ if (
       {/* ========== 3. 직접 작성 서류 묶음 ========== */}
       {includeDocs && (
         <>
-          {/* 1.1 안전보건경영방침 */}
-          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
-            <div
-              style={{
-                border: "3px double #0f172a",
-                padding: "14mm 12mm",
-                minHeight: "238mm",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-                boxSizing: "border-box",
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    fontSize: 10.5,
-                    fontWeight: 700,
-                    color: "#475569",
-                    textAlign: "right",
-                  }}
-                >
-                  [별첨 1.1] {campaign.title}
-                </div>
-                <h2
-                  style={{
-                    margin: "12px 0 6px 0",
-                    fontSize: 28,
-                    fontWeight: 900,
-                    textAlign: "center",
-                    letterSpacing: "4px",
-                    color: "#0f172a",
-                  }}
-                >
-                  안전보건경영방침
-                </h2>
-                <div
-                  style={{
-                    width: 90,
-                    height: 3,
-                    background: "#0f172a",
-                    margin: "0 auto 24px auto",
-                  }}
-                />
+{/* 1.1 안전보건경영방침 */}
+          {(() => {
+            const policyCompany = policyDoc.companyName || companyDisplay;
+            const motto1 =
+              policyDoc.mottoLine1 !== undefined
+                ? policyDoc.mottoLine1
+                : DEFAULT_POLICY_MOTTO_LINE1;
+            const motto2 =
+              policyDoc.mottoLine2 !== undefined
+                ? policyDoc.mottoLine2
+                : DEFAULT_POLICY_MOTTO_LINE2;
+            const statementText =
+              policyDoc.policyStatement && policyDoc.policyStatement.trim()
+                ? policyDoc.policyStatement
+                : buildDefaultPolicyStatement(policyCompany);
+            const activeGoals = (policyDoc.goals || []).filter((g) => g.trim());
+            const goalGap = activeGoals.length > 6 ? 10 : 14;
 
+            return (
+              <section
+                className={nextSheetClass()}
+                style={{ ...SHEET_BASE_STYLE, padding: "10mm" }}
+              >
                 <div
                   style={{
-                    fontSize: 13.5,
-                    lineHeight: 1.85,
-                    whiteSpace: "pre-wrap",
-                    color: "#0f172a",
-                    marginBottom: 26,
+                    position: "relative",
+                    border: "2.5px solid #1b365d",
+                    padding: 4,
+                    minHeight: "252mm",
+                    boxSizing: "border-box",
+                    background: "#ffffff",
+                    display: "flex",
                   }}
                 >
-                  {policyDoc.policyStatement || "(안전보건경영방침 내용 미입력)"}
-                </div>
+                  {/* 모서리 장식 라인 */}
+                  <svg
+                    width="34"
+                    height="34"
+                    viewBox="0 0 34 34"
+                    style={{ position: "absolute", top: 0, left: 0, pointerEvents: "none" }}
+                    aria-hidden="true"
+                  >
+                    <line x1="0" y1="22" x2="22" y2="0" stroke="#1b365d" strokeWidth="1.4" />
+                  </svg>
+                  <svg
+                    width="34"
+                    height="34"
+                    viewBox="0 0 34 34"
+                    style={{ position: "absolute", top: 0, right: 0, pointerEvents: "none" }}
+                    aria-hidden="true"
+                  >
+                    <line x1="12" y1="0" x2="34" y2="22" stroke="#1b365d" strokeWidth="1.4" />
+                  </svg>
+                  <svg
+                    width="34"
+                    height="34"
+                    viewBox="0 0 34 34"
+                    style={{ position: "absolute", bottom: 0, left: 0, pointerEvents: "none" }}
+                    aria-hidden="true"
+                  >
+                    <line x1="0" y1="12" x2="22" y2="34" stroke="#1b365d" strokeWidth="1.4" />
+                  </svg>
+                  <svg
+                    width="34"
+                    height="34"
+                    viewBox="0 0 34 34"
+                    style={{ position: "absolute", bottom: 0, right: 0, pointerEvents: "none" }}
+                    aria-hidden="true"
+                  >
+                    <line x1="12" y1="34" x2="34" y2="12" stroke="#1b365d" strokeWidth="1.4" />
+                  </svg>
 
-                {policyDoc.goals &&
-                  policyDoc.goals.filter((g) => g.trim()).length > 0 && (
+                  <div
+                    style={{
+                      flex: 1,
+                      border: "1px solid #475569",
+                      padding: "13mm 11mm 11mm 11mm",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                      boxSizing: "border-box",
+                    }}
+                  >
+                    <div>
+                      {/* 상단 업체명 + 안전 방패 마크 */}
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 8,
+                          marginBottom: 12,
+                        }}
+                      >
+                        <svg
+                          width="26"
+                          height="26"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M12 2L4 5.5v6.2c0 4.9 3.4 9.2 8 10.3 4.6-1.1 8-5.4 8-10.3V5.5L12 2z"
+                            fill="#eff6ff"
+                            stroke="#1b365d"
+                            strokeWidth="1.8"
+                          />
+                          <path
+                            d="M12 7v8M8 11h8"
+                            stroke="#15803d"
+                            strokeWidth="2.4"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                        <span
+                          style={{
+                            fontSize: 17,
+                            fontWeight: 900,
+                            color: "#1b365d",
+                            letterSpacing: "0.5px",
+                          }}
+                        >
+                          {policyCompany}
+                        </span>
+                      </div>
+
+                      {/* 안전보건 목표 타이틀 + 네이비·골드 바 */}
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 14,
+                          marginBottom: 18,
+                        }}
+                      >
+                        <div style={{ flex: 1, maxWidth: 120 }}>
+                          <div style={{ height: 6, background: "#1b365d", borderRadius: 1 }} />
+                          <div style={{ height: 2.5, background: "#d99b26", marginTop: 2.5 }} />
+                        </div>
+                        <h2
+                          style={{
+                            margin: 0,
+                            fontSize: 28,
+                            fontWeight: 900,
+                            color: "#0f172a",
+                            letterSpacing: "2px",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          안전보건 목표
+                        </h2>
+                        <div style={{ flex: 1, maxWidth: 120 }}>
+                          <div style={{ height: 6, background: "#1b365d", borderRadius: 1 }} />
+                          <div style={{ height: 2.5, background: "#d99b26", marginTop: 2.5 }} />
+                        </div>
+                      </div>
+
+                      {/* 핵심 목표 강조 박스 */}
+                      {(motto1.trim() || motto2.trim()) && (
+                        <div
+                          style={{
+                            border: "1.5px solid #64748b",
+                            borderRadius: 10,
+                            background: "#f8fafc",
+                            boxShadow:
+                              "inset 0 0 0 3px #ffffff, inset 0 0 0 4.5px #cbd5e1",
+                            padding: "16px 18px",
+                            textAlign: "center",
+                            marginBottom: 24,
+                          }}
+                        >
+                          {motto1.trim() && (
+                            <div
+                              style={{
+                                fontSize: 19,
+                                fontWeight: 900,
+                                color: "#0f172a",
+                                lineHeight: 1.45,
+                                wordBreak: "keep-all",
+                              }}
+                            >
+                              {renderHighlightedKeywords(motto1, [
+                                { token: "재해없는", color: "#dc2626" },
+                                { token: "행복하고 건강한", color: "#1d4ed8" },
+                              ])}
+                            </div>
+                          )}
+                          {motto2.trim() && (
+                            <div
+                              style={{
+                                fontSize: 19,
+                                fontWeight: 900,
+                                color: "#0f172a",
+                                lineHeight: 1.45,
+                                marginTop: motto1.trim() ? 4 : 0,
+                                wordBreak: "keep-all",
+                              }}
+                            >
+                              {renderHighlightedKeywords(motto2, [
+                                { token: "ZERO", color: "#16a34a" },
+                              ])}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 안전보건 경영방침 소제목 */}
+                      <div style={{ textAlign: "center", marginBottom: 18 }}>
+                        <div
+                          style={{
+                            fontSize: 25,
+                            fontWeight: 900,
+                            color: "#0f172a",
+                            letterSpacing: "1.5px",
+                            marginBottom: 6,
+                          }}
+                        >
+                          안전보건 경영방침
+                        </div>
+                        <div
+                          style={{
+                            height: 4,
+                            background: "#1b365d",
+                            width: "82%",
+                            margin: "0 auto",
+                          }}
+                        />
+                        <div
+                          style={{
+                            height: 2,
+                            background: "#d99b26",
+                            width: "52%",
+                            margin: "2.5px auto 0 auto",
+                          }}
+                        />
+                      </div>
+
+                      {/* 방침 본문 크림 박스 */}
+                      <div
+                        style={{
+                          background: "#faf5ea",
+                          border: "1px solid #d9cbb2",
+                          borderRadius: 8,
+                          padding: "14px 18px",
+                          fontSize: 13.5,
+                          fontWeight: 700,
+                          lineHeight: 1.75,
+                          color: "#0f172a",
+                          whiteSpace: "pre-wrap",
+                          wordBreak: "keep-all",
+                          marginBottom: 24,
+                        }}
+                      >
+                        {renderHighlightedKeywords(statementText, [
+                          { token: "안전보건 예방활동", color: "#dc2626" },
+                        ])}
+                      </div>
+
+                      {/* 번호 배지형 세부 추진 방침 (01 ~ 06) */}
+                      {activeGoals.length > 0 && (
+                        <div
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: goalGap,
+                          }}
+                        >
+                          {activeGoals.map((goal, idx) => {
+                            const numLabel =
+                              idx + 1 < 10
+                                ? `0${idx + 1}`
+                                : String(idx + 1);
+                            return (
+                              <div
+                                key={`pg_${idx}`}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 12,
+                                  borderBottom: "1.5px solid #e5a957",
+                                  paddingBottom: 6,
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    width: 30,
+                                    height: 30,
+                                    borderRadius: 4,
+                                    background: "#e5922e",
+                                    color: "#ffffff",
+                                    fontSize: 13.5,
+                                    fontWeight: 900,
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {numLabel}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: 14,
+                                    fontWeight: 800,
+                                    color: "#0f172a",
+                                    lineHeight: 1.4,
+                                    wordBreak: "keep-all",
+                                  }}
+                                >
+                                  {goal}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 하단 일자 · 대표자 서명 */}
                     <div
                       style={{
-                        border: "1.5px solid #0f172a",
-                        background: "#f8fafc",
-                        borderRadius: 6,
-                        padding: "14px 18px",
+                        textAlign: "center",
+                        paddingTop: 22,
                       }}
                     >
                       <div
                         style={{
-                          fontSize: 13.5,
-                          fontWeight: 900,
-                          marginBottom: 10,
-                          color: "#0f172a",
+                          fontSize: 14.5,
+                          fontWeight: 700,
+                          color: "#1e293b",
+                          marginBottom: 14,
                         }}
                       >
-                        ■ 안전보건 추진 목표
+                        {formatKoreanDate(policyDoc.effectiveDate)}
                       </div>
                       <div
                         style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: 8,
-                          fontSize: 12.8,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: 12,
+                          flexWrap: "wrap",
                         }}
                       >
-                        {policyDoc.goals
-                          .filter((g) => g.trim())
-                          .map((goal, idx) => (
-                            <div key={`pg_${idx}`} style={{ fontWeight: 700 }}>
-                              {idx + 1}. {goal}
-                            </div>
-                          ))}
+                        <span
+                          style={{
+                            fontSize: 18,
+                            fontWeight: 900,
+                            color: "#0f172a",
+                          }}
+                        >
+                          {policyCompany} &nbsp;&nbsp; 대표이사{" "}
+                          {policyDoc.ceoName || ceoName || "________"}
+                        </span>
+                        {policyDoc.signatureDataUrl ? (
+                          <img
+                            src={policyDoc.signatureDataUrl}
+                            alt="대표자 서명"
+                            style={{
+                              maxHeight: 54,
+                              maxWidth: 165,
+                              objectFit: "contain",
+                              mixBlendMode: "multiply",
+                            }}
+                          />
+                        ) : (
+                          <span
+                            style={{
+                              fontSize: 15,
+                              fontWeight: 700,
+                              color: "#334155",
+                            }}
+                          >
+                            (서명 / 인)
+                          </span>
+                        )}
                       </div>
                     </div>
-                  )}
-              </div>
-
-              <div style={{ textAlign: "center", paddingTop: 28 }}>
-                <div
-                  style={{
-                    fontSize: 14,
-                    fontWeight: 700,
-                    marginBottom: 18,
-                  }}
-                >
-                  {formatKoreanDate(policyDoc.effectiveDate)}
+                  </div>
                 </div>
-                <div
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 14,
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <span style={{ fontSize: 17, fontWeight: 900 }}>
-                    {policyDoc.companyName || companyDisplay} &nbsp; 대표이사{" "}
-                    {policyDoc.ceoName || ceoName || "________"}
-                  </span>
-                  {policyDoc.signatureDataUrl ? (
-                    <img
-                      src={policyDoc.signatureDataUrl}
-                      alt="대표자 서명"
-                      style={{
-                        maxHeight: 58,
-                        maxWidth: 180,
-                        objectFit: "contain",
-                        borderBottom: "1px solid #0f172a",
-                      }}
-                    />
-                  ) : (
-                    <span style={{ fontSize: 15, fontWeight: 700 }}>
-                      (서명 / 인)
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </section>
+              </section>
+            );
+          })()}
 
           {/* 1.2 안전보건 교육 계획표 */}
           <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
@@ -923,8 +1190,7 @@ if (
                 lineHeight: 1.5,
               }}
             >
-              ※ 법정 교육 실시 후 교육일지·서명부 및 교육 사진은 [별첨 4.1 /
-              5.1] 증빙 자료로 별도 보관·제출합니다.
+※ 법정 교육 실시 후 교육일지·서명부 및 교육 사진은 증빙 자료로 별도 보관·첨부합니다.
             </div>
           </section>
 
