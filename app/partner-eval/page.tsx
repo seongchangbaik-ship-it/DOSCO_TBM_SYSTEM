@@ -306,7 +306,12 @@ const [notice, setNotice] = useState<{
   } | null>(null);
 
   // A4 일괄 인쇄 미리보기 및 옵션
-  const [showPrintPreview, setShowPrintPreview] = useState<boolean>(false);
+const [showPrintPreview, setShowPrintPreview] = useState<boolean>(false);
+  const [previewOnlyItem, setPreviewOnlyItem] = useState<{
+    code: string;
+    label: string;
+  } | null>(null);
+  const savedScrollYRef = useRef<number>(0);
   const [printIncludeCover, setPrintIncludeCover] = useState<boolean>(true);
   const [printIncludeChecklist, setPrintIncludeChecklist] =
     useState<boolean>(true);
@@ -940,9 +945,33 @@ const nextSlotKey = makeSharedFileKey(pinProfile.partner, pinProfile.plant);
   }
 
 function handleOpenPrintPreview() {
+    savedScrollYRef.current =
+      typeof window !== "undefined" ? window.scrollY : 0;
+    setPreviewOnlyItem(null);
     setShowPrintPreview(true);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function handleOpenSinglePreview(code: string, label: string) {
+    savedScrollYRef.current =
+      typeof window !== "undefined" ? window.scrollY : 0;
+    setPreviewOnlyItem({ code, label });
+    setShowPrintPreview(true);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0 });
+    }
+  }
+
+  function handleClosePrintPreview() {
+    const restoreY = savedScrollYRef.current;
+    setShowPrintPreview(false);
+    setPreviewOnlyItem(null);
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: restoreY });
+      });
     }
   }
 
@@ -1539,22 +1568,25 @@ return (
                 gap: 8,
               }}
             >
-              <div>
+<div>
                 <b style={{ fontSize: 15.5 }}>
-                  🖨️ A4 일괄 인쇄 / PDF 미리보기
+                  {previewOnlyItem
+                    ? `👁️ [${previewOnlyItem.label}] 미리보기`
+                    : "🖨️ A4 일괄 인쇄 / PDF 미리보기"}
                 </b>
                 <span
                   style={{ fontSize: 12, color: "#cbd5e1", marginLeft: 10 }}
                 >
-                  인쇄 창에서 &apos;PDF로 저장&apos;, 용지 A4 세로, 배경 그래픽
-                  켬 권장
+                  {previewOnlyItem
+                    ? "현재 입력한 내용 기준의 A4 출력 미리보기입니다. (배경 그래픽 켬 권장)"
+                    : "인쇄 창에서 'PDF로 저장', 용지 A4 세로, 배경 그래픽 켬 권장"}
                 </span>
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button
                   type="button"
                   className="btn secondary"
-                  onClick={() => setShowPrintPreview(false)}
+                  onClick={handleClosePrintPreview}
                   style={{
                     background: "#1e293b",
                     color: "#f8fafc",
@@ -1566,14 +1598,17 @@ return (
                 >
                   ← 작성 화면으로 돌아가기
                 </button>
-<button
+                <button
                   type="button"
                   className="btn"
-disabled={
-                    !printIncludeCover &&
-                    !printIncludeChecklist &&
-                    !printIncludeDocs &&
-                    !printIncludeActivityLog
+                  disabled={
+                    previewOnlyItem
+                      ? previewOnlyItem.code === "6.1" &&
+                        (docPayloads["6.1"]?.entries || []).length === 0
+                      : !printIncludeCover &&
+                        !printIncludeChecklist &&
+                        !printIncludeDocs &&
+                        !printIncludeActivityLog
                   }
                   onClick={handleExecutePrint}
                   style={{
@@ -1584,112 +1619,154 @@ disabled={
                     padding: "7px 16px",
                   }}
                 >
-                  🖨️ 지금 인쇄 / PDF로 저장
+                  {previewOnlyItem
+                    ? "🖨️ 이 항목만 인쇄 / PDF 저장"
+                    : "🖨️ 지금 인쇄 / PDF로 저장"}
                 </button>
               </div>
             </div>
 
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 14,
-                flexWrap: "wrap",
-                fontSize: 12.5,
-                color: "#e2e8f0",
-              }}
-            >
-              <label
+            {!previewOnlyItem ? (
+              <div
                 style={{
-                  display: "inline-flex",
+                  display: "flex",
                   alignItems: "center",
-                  gap: 5,
-                  cursor: "pointer",
+                  gap: 14,
+                  flexWrap: "wrap",
+                  fontSize: 12.5,
+                  color: "#e2e8f0",
                 }}
               >
-                <input
-                  type="checkbox"
-                  checked={printIncludeCover}
-                  onChange={(e) => setPrintIncludeCover(e.target.checked)}
-                />
-                표지
-              </label>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={printIncludeChecklist}
-                  onChange={(e) => setPrintIncludeChecklist(e.target.checked)}
-                />
-                제출 서류 목록 (1장)
-              </label>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={printIncludeDocs}
-                  onChange={(e) => setPrintIncludeDocs(e.target.checked)}
-                />
-                작성 서류 묶음 (9종)
-              </label>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={printIncludeActivityLog}
-                  onChange={(e) => setPrintIncludeActivityLog(e.target.checked)}
-                />
-                나-2 활동 일지 (사진)
-              </label>
-{/* 원청 순회점검 요약표 인쇄 옵션 제거됨 */}
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                }}
-              >
-                다-6 추가 빈 줄:
-                <select
-                  disabled={!printIncludeDocs}
-                  value={printPpeExtraBlankRows}
-                  onChange={(e) =>
-                    setPrintPpeExtraBlankRows(Number(e.target.value) || 0)
-                  }
+                <label
                   style={{
-                    background: "#1e293b",
-                    color: "#f8fafc",
-                    border: "1px solid #475569",
-                    borderRadius: 6,
-                    padding: "2px 6px",
-                    fontSize: 12,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    cursor: "pointer",
                   }}
                 >
-                  <option value={0}>0줄</option>
-                  <option value={3}>3줄</option>
-                  <option value={5}>5줄</option>
-                  <option value={10}>10줄</option>
-                </select>
-              </label>
-            </div>
+                  <input
+                    type="checkbox"
+                    checked={printIncludeCover}
+                    onChange={(e) => setPrintIncludeCover(e.target.checked)}
+                  />
+                  표지
+                </label>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={printIncludeChecklist}
+                    onChange={(e) => setPrintIncludeChecklist(e.target.checked)}
+                  />
+                  제출 서류 목록 (1장)
+                </label>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={printIncludeDocs}
+                    onChange={(e) => setPrintIncludeDocs(e.target.checked)}
+                  />
+                  작성 서류 묶음 (9종)
+                </label>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={printIncludeActivityLog}
+                    onChange={(e) => setPrintIncludeActivityLog(e.target.checked)}
+                  />
+                  나-2 활동 일지 (사진)
+                </label>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  다-6 추가 빈 줄:
+                  <select
+                    disabled={!printIncludeDocs}
+                    value={printPpeExtraBlankRows}
+                    onChange={(e) =>
+                      setPrintPpeExtraBlankRows(Number(e.target.value) || 0)
+                    }
+                    style={{
+                      background: "#1e293b",
+                      color: "#f8fafc",
+                      border: "1px solid #475569",
+                      borderRadius: 6,
+                      padding: "2px 6px",
+                      fontSize: 12,
+                    }}
+                  >
+                    <option value={0}>0줄</option>
+                    <option value={3}>3줄</option>
+                    <option value={5}>5줄</option>
+                    <option value={10}>10줄</option>
+                  </select>
+                </label>
+              </div>
+            ) : previewOnlyItem.code === "15.1" ? (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  fontSize: 12.5,
+                  color: "#e2e8f0",
+                }}
+              >
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  다-6 추가 빈 줄:
+                  <select
+                    value={printPpeExtraBlankRows}
+                    onChange={(e) =>
+                      setPrintPpeExtraBlankRows(Number(e.target.value) || 0)
+                    }
+                    style={{
+                      background: "#1e293b",
+                      color: "#f8fafc",
+                      border: "1px solid #475569",
+                      borderRadius: 6,
+                      padding: "2px 6px",
+                      fontSize: 12,
+                    }}
+                  >
+                    <option value={0}>0줄</option>
+                    <option value={3}>3줄</option>
+                    <option value={5}>5줄</option>
+                    <option value={10}>10줄</option>
+                  </select>
+                </label>
+              </div>
+            ) : null}
           </div>
         </div>
       )}
@@ -2543,58 +2620,67 @@ partner={
                                   />
                                 ) : null}
 
-                                {!isClosed &&
-                                  (item.kind === "write" ||
-                                    item.kind === "photo_log_check") && (
+{(item.kind === "write" ||
+                                  item.kind === "photo_log_check") && (
+                                  <div
+                                    style={{
+                                      marginTop: 14,
+                                      paddingTop: 12,
+                                      borderTop: "1px dashed #cbd5e1",
+                                      display: "flex",
+                                      justifyContent: "space-between",
+                                      alignItems: "center",
+                                      flexWrap: "wrap",
+                                      gap: 10,
+                                    }}
+                                  >
+                                    <div style={{ fontSize: 12.5 }}>
+                                      {isClosed ? (
+                                        <span className="muted">
+                                          마감된 회차입니다. [미리보기]로 작성
+                                          내용을 확인하거나 출력할 수 있습니다.
+                                        </span>
+                                      ) : itemSavedTimes[item.code] &&
+                                        !isDirty ? (
+                                        <span
+                                          style={{
+                                            color: "#15803d",
+                                            fontWeight: 800,
+                                          }}
+                                        >
+                                          ✅ 저장되었습니다 (
+                                          {itemSavedTimes[item.code]})
+                                        </span>
+                                      ) : itemSavedTimes[item.code] ? (
+                                        <span
+                                          style={{
+                                            color: "#b45309",
+                                            fontWeight: 700,
+                                          }}
+                                        >
+                                          최근 저장 {itemSavedTimes[item.code]}{" "}
+                                          · 추가 변경사항이 있습니다.
+                                        </span>
+                                      ) : (
+                                        <span className="muted">
+                                          작성 후 [미리보기]로 확인하거나
+                                          [저장하기]를 눌러 주세요.
+                                        </span>
+                                      )}
+                                    </div>
+
                                     <div
                                       style={{
-                                        marginTop: 14,
-                                        paddingTop: 12,
-                                        borderTop: "1px dashed #cbd5e1",
                                         display: "flex",
-                                        justifyContent: "space-between",
-                                        alignItems: "center",
+                                        gap: 8,
                                         flexWrap: "wrap",
-                                        gap: 10,
                                       }}
                                     >
-                                      <div style={{ fontSize: 12.5 }}>
-                                        {itemSavedTimes[item.code] &&
-                                        !isDirty ? (
-                                          <span
-                                            style={{
-                                              color: "#15803d",
-                                              fontWeight: 800,
-                                            }}
-                                          >
-                                            ✅ 저장되었습니다 (
-                                            {itemSavedTimes[item.code]})
-                                          </span>
-                                        ) : itemSavedTimes[item.code] ? (
-                                          <span
-                                            style={{
-                                              color: "#b45309",
-                                              fontWeight: 700,
-                                            }}
-                                          >
-                                            최근 저장{" "}
-                                            {itemSavedTimes[item.code]} · 추가
-                                            변경사항이 있습니다.
-                                          </span>
-                                        ) : (
-                                          <span className="muted">
-                                            작성 후 오른쪽 [저장하기] 버튼을
-                                            눌러 주세요.
-                                          </span>
-                                        )}
-                                      </div>
-
                                       <button
                                         type="button"
-                                        className="btn"
-                                        disabled={isClosed || saving}
+                                        className="btn secondary"
                                         onClick={() =>
-                                          handleSaveItem(
+                                          handleOpenSinglePreview(
                                             item.code,
                                             `${item.displayNo || item.code} ${
                                               item.title
@@ -2602,20 +2688,48 @@ partner={
                                           )
                                         }
                                         style={{
-                                          background: "#1d4ed8",
-                                          borderColor: "#1d4ed8",
+                                          color: "#0369a1",
+                                          borderColor: "#bae6fd",
+                                          background: "#f0f9ff",
                                           fontWeight: 800,
-                                          padding: "8px 18px",
+                                          padding: "8px 16px",
                                           fontSize: 13,
-                                          minWidth: 136,
                                         }}
                                       >
-                                        {savingItemCode === item.code || saving
-                                          ? "저장 중..."
-                                          : "💾 이 항목 저장하기"}
+                                        👁️ 미리보기
                                       </button>
+
+                                      {!isClosed && (
+                                        <button
+                                          type="button"
+                                          className="btn"
+                                          disabled={isClosed || saving}
+                                          onClick={() =>
+                                            handleSaveItem(
+                                              item.code,
+                                              `${item.displayNo || item.code} ${
+                                                item.title
+                                              }`
+                                            )
+                                          }
+                                          style={{
+                                            background: "#1d4ed8",
+                                            borderColor: "#1d4ed8",
+                                            fontWeight: 800,
+                                            padding: "8px 18px",
+                                            fontSize: 13,
+                                            minWidth: 136,
+                                          }}
+                                        >
+                                          {savingItemCode === item.code ||
+                                          saving
+                                            ? "저장 중..."
+                                            : "💾 이 항목 저장하기"}
+                                        </button>
+                                      )}
                                     </div>
-                                  )}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -2729,13 +2843,22 @@ partner={
             submittedAt={docMeta?.submitted_at || null}
             checkStatuses={checkStatuses}
             docPayloads={docPayloads}
-includeCover={printIncludeCover}
-            includeChecklist={printIncludeChecklist}
-            includeDocs={printIncludeDocs}
+includeCover={previewOnlyItem ? false : printIncludeCover}
+            includeChecklist={previewOnlyItem ? false : printIncludeChecklist}
+            includeDocs={
+              previewOnlyItem
+                ? previewOnlyItem.code !== "6.1"
+                : printIncludeDocs
+            }
             ppeExtraBlankRows={printPpeExtraBlankRows}
-includeActivityLog={printIncludeActivityLog}
+            includeActivityLog={
+              previewOnlyItem
+                ? previewOnlyItem.code === "6.1"
+                : printIncludeActivityLog
+            }
             includePatrolSummary={false}
             patrolSummary={null}
+            onlyCode={previewOnlyItem?.code}
 sharedFilesByCode={(() => {
               const slotKey = makeSharedFileKey(
                 pinProfile?.partner || metaInfo?.partner || "",
