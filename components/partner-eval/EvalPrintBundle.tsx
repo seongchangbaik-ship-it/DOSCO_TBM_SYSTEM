@@ -1122,13 +1122,12 @@ style={{
                       >
                         {formatKoreanDate(policyDoc.effectiveDate)}
                       </div>
-                      <div
+<div
                         style={{
-                          display: "inline-flex",
+                          display: "flex",
                           alignItems: "center",
-                          justifyContent: "center",
-                          gap: 12,
-                          flexWrap: "wrap",
+                          justifyContent: "flex-end",
+                          paddingRight: 18,
                         }}
                       >
                         <span
@@ -1136,33 +1135,52 @@ style={{
                             fontSize: 18,
                             fontWeight: 900,
                             color: "#0f172a",
+                            whiteSpace: "nowrap",
                           }}
                         >
                           {policyCompany} &nbsp;&nbsp; 대표{" "}
                           {policyDoc.ceoName || ceoName || "________"}
                         </span>
-                        {policyDoc.signatureDataUrl ? (
-                          <img
-                            src={policyDoc.signatureDataUrl}
-                            alt="대표자 서명"
-                            style={{
-                              maxHeight: 54,
-                              maxWidth: 165,
-                              objectFit: "contain",
-                              mixBlendMode: "multiply",
-                            }}
-                          />
-                        ) : (
-                          <span
-                            style={{
-                              fontSize: 15,
-                              fontWeight: 700,
-                              color: "#334155",
-                            }}
-                          >
-                            (서명 / 인)
-                          </span>
-                        )}
+                        <span
+                          style={{
+                            position: "relative",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            minWidth: 74,
+                            marginLeft: 14,
+                            padding: "0 2px",
+                            fontSize: 16,
+                            fontWeight: 700,
+                            color: policyDoc.signatureDataUrl
+                              ? "#94a3b8"
+                              : "#334155",
+                            whiteSpace: "nowrap",
+                            overflow: "visible",
+                          }}
+                        >
+                          <span>(</span>
+                          <span>인</span>
+                          <span>)</span>
+                          {policyDoc.signatureDataUrl && (
+                            <img
+                              src={policyDoc.signatureDataUrl}
+                              alt="대표자 서명"
+                              style={{
+                                position: "absolute",
+                                left: "50%",
+                                top: "50%",
+                                transform: "translate(-50%, -50%)",
+                                width: 112,
+                                height: 48,
+                                maxWidth: "none",
+                                objectFit: "contain",
+                                pointerEvents: "none",
+                                mixBlendMode: "multiply",
+                              }}
+                            />
+                          )}
+                        </span>
                       </div>
                     </div>
                   </div>
