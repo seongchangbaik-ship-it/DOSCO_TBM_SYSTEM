@@ -294,6 +294,7 @@ export interface PolicyDoc11 {
   effectiveDate: string;
   mottoLine1?: string;
   mottoLine2?: string;
+  logoDataUrl?: string;
   policyStatement: string;
   goals: string[];
   signatureDataUrl: string;
@@ -766,6 +767,7 @@ export function createDefaultPolicyDoc(
     effectiveDate,
     mottoLine1: DEFAULT_POLICY_MOTTO_LINE1,
     mottoLine2: DEFAULT_POLICY_MOTTO_LINE2,
+    logoDataUrl: "",
     policyStatement: buildDefaultPolicyStatement(partner),
     goals: [...DEFAULT_POLICY_GOALS_TEMPLATE],
     signatureDataUrl: "",

@@ -326,7 +326,59 @@ function PolicyForm11({
   onUpdate: (next: PolicyDoc11) => void;
   onMarkComplete: () => void;
 }) {
-function handleLoadTemplate() {
+function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || disabled) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      alert("로고 이미지는 5MB 이하만 등록할 수 있습니다.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => alert("로고 파일을 읽지 못했습니다.");
+    reader.onload = () => {
+      const rawUrl = String(reader.result || "");
+      if (file.type === "image/svg+xml") {
+        if (rawUrl.length > 200 * 1024) {
+          alert("SVG 로고 파일이 너무 큽니다. PNG 또는 JPG로 등록해 주세요.");
+          return;
+        }
+        onUpdate({ ...doc, logoDataUrl: rawUrl });
+        return;
+      }
+
+      const img = new Image();
+      img.onerror = () => alert("이미지 형식을 확인해 주세요.");
+      img.onload = () => {
+        const scale = Math.min(1, 420 / img.width, 140 / img.height);
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          alert("이미지 처리에 실패했습니다.");
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        let dataUrl = canvas.toDataURL("image/png");
+        if (dataUrl.length > 150000) {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+        }
+        onUpdate({ ...doc, logoDataUrl: dataUrl });
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleLoadTemplate() {
     if (disabled) return;
     const nextStatement = buildDefaultPolicyStatement(doc.companyName);
     const hasCustomText =
@@ -442,6 +494,80 @@ function handleLoadTemplate() {
             onChange={(e) => onUpdate({ ...doc, mottoLine2: e.target.value })}
             placeholder={DEFAULT_POLICY_MOTTO_LINE2}
           />
+        </div>
+      </div>
+
+<div className="field" style={{ marginTop: 10 }}>
+        <label style={{ fontSize: 12.5 }}>
+          업체 로고 (선택 · 인쇄 시 하단 날짜 바로 위에 자동 표시)
+        </label>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            flexWrap: "wrap",
+            padding: "8px 10px",
+            borderRadius: 8,
+            border: "1px solid #cbd5e1",
+            background: "#ffffff",
+          }}
+        >
+          {doc.logoDataUrl ? (
+            <img
+              src={doc.logoDataUrl}
+              alt="업체 로고 미리보기"
+              style={{
+                maxHeight: 42,
+                maxWidth: 180,
+                objectFit: "contain",
+                border: "1px solid #e2e8f0",
+                borderRadius: 4,
+                padding: 3,
+                background: "#ffffff",
+              }}
+            />
+          ) : (
+            <span className="muted" style={{ fontSize: 12 }}>
+              등록된 로고 없음
+            </span>
+          )}
+          {!disabled && (
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <label
+                className="btn secondary"
+                style={{
+                  padding: "4px 10px",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  margin: 0,
+                }}
+              >
+                {doc.logoDataUrl ? "로고 변경" : "🖼️ 로고 등록"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: "none" }}
+                  onChange={handleLogoUpload}
+                />
+              </label>
+              {doc.logoDataUrl && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => onUpdate({ ...doc, logoDataUrl: "" })}
+                  style={{
+                    padding: "4px 9px",
+                    fontSize: 12,
+                    color: "#dc2626",
+                  }}
+                >
+                  삭제
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

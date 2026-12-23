@@ -753,8 +753,8 @@ if (
               policyDoc.policyStatement && policyDoc.policyStatement.trim()
                 ? policyDoc.policyStatement
                 : buildDefaultPolicyStatement(policyCompany);
-            const activeGoals = (policyDoc.goals || []).filter((g) => g.trim());
-            const goalGap = activeGoals.length > 6 ? 10 : 14;
+const activeGoals = (policyDoc.goals || []).filter((g) => g.trim());
+            const goalGap = activeGoals.length > 6 ? 9 : 12;
 
             return (
               <section
@@ -811,10 +811,10 @@ if (
                   </svg>
 
                   <div
-                    style={{
+style={{
                       flex: 1,
                       border: "1px solid #475569",
-                      padding: "13mm 11mm 11mm 11mm",
+                      padding: "12mm 11mm 10mm 11mm",
                       display: "flex",
                       flexDirection: "column",
                       justifyContent: "space-between",
@@ -822,77 +822,36 @@ if (
                     }}
                   >
                     <div>
-                      {/* 상단 업체명 + 안전 방패 마크 */}
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          gap: 8,
-                          marginBottom: 12,
-                        }}
-                      >
-                        <svg
-                          width="26"
-                          height="26"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          aria-hidden="true"
-                        >
-                          <path
-                            d="M12 2L4 5.5v6.2c0 4.9 3.4 9.2 8 10.3 4.6-1.1 8-5.4 8-10.3V5.5L12 2z"
-                            fill="#eff6ff"
-                            stroke="#1b365d"
-                            strokeWidth="1.8"
-                          />
-                          <path
-                            d="M12 7v8M8 11h8"
-                            stroke="#15803d"
-                            strokeWidth="2.4"
-                            strokeLinecap="round"
-                          />
-                        </svg>
-                        <span
-                          style={{
-                            fontSize: 17,
-                            fontWeight: 900,
-                            color: "#1b365d",
-                            letterSpacing: "0.5px",
-                          }}
-                        >
-                          {policyCompany}
-                        </span>
-                      </div>
-
-                      {/* 안전보건 목표 타이틀 + 네이비·골드 바 */}
+{/* 안전보건 목표 타이틀 + 네이비·골드 바 */}
                       <div
                         style={{
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
                           gap: 14,
-                          marginBottom: 18,
+                          marginTop: 4,
+                          marginBottom: 22,
                         }}
                       >
                         <div style={{ flex: 1, maxWidth: 120 }}>
-                          <div style={{ height: 6, background: "#1b365d", borderRadius: 1 }} />
-                          <div style={{ height: 2.5, background: "#d99b26", marginTop: 2.5 }} />
+                          <div style={{ height: 7, background: "#1b365d", borderRadius: 1 }} />
+                          <div style={{ height: 2.5, background: "#d99b26", marginTop: 3 }} />
                         </div>
                         <h2
                           style={{
                             margin: 0,
-                            fontSize: 28,
+                            fontSize: 34,
                             fontWeight: 900,
                             color: "#0f172a",
-                            letterSpacing: "2px",
+                            letterSpacing: "2.5px",
                             whiteSpace: "nowrap",
                           }}
                         >
                           안전보건 목표
                         </h2>
                         <div style={{ flex: 1, maxWidth: 120 }}>
-                          <div style={{ height: 6, background: "#1b365d", borderRadius: 1 }} />
-                          <div style={{ height: 2.5, background: "#d99b26", marginTop: 2.5 }} />
+                          <div style={{ height: 7, background: "#1b365d", borderRadius: 1 }} />
+                          <div style={{ height: 2.5, background: "#d99b26", marginTop: 3 }} />
                         </div>
                       </div>
 
@@ -945,15 +904,15 @@ if (
                         </div>
                       )}
 
-                      {/* 안전보건 경영방침 소제목 */}
+{/* 안전보건 경영방침 소제목 */}
                       <div style={{ textAlign: "center", marginBottom: 18 }}>
                         <div
                           style={{
-                            fontSize: 25,
+                            fontSize: 30,
                             fontWeight: 900,
                             color: "#0f172a",
-                            letterSpacing: "1.5px",
-                            marginBottom: 6,
+                            letterSpacing: "2px",
+                            marginBottom: 8,
                           }}
                         >
                           안전보건 경영방침
@@ -1057,19 +1016,34 @@ if (
                       )}
                     </div>
 
-                    {/* 하단 일자 · 대표자 서명 */}
+{/* 하단 로고 · 일자 · 대표 서명 */}
                     <div
                       style={{
                         textAlign: "center",
-                        paddingTop: 22,
+                        paddingTop: 18,
                       }}
                     >
+                      {policyDoc.logoDataUrl && (
+                        <div style={{ marginBottom: 10 }}>
+                          <img
+                            src={policyDoc.logoDataUrl}
+                            alt={`${policyCompany} 로고`}
+                            style={{
+                              maxHeight: 52,
+                              maxWidth: 220,
+                              objectFit: "contain",
+                              display: "inline-block",
+                              mixBlendMode: "multiply",
+                            }}
+                          />
+                        </div>
+                      )}
                       <div
                         style={{
                           fontSize: 14.5,
                           fontWeight: 700,
                           color: "#1e293b",
-                          marginBottom: 14,
+                          marginBottom: 12,
                         }}
                       >
                         {formatKoreanDate(policyDoc.effectiveDate)}
@@ -1090,7 +1064,7 @@ if (
                             color: "#0f172a",
                           }}
                         >
-                          {policyCompany} &nbsp;&nbsp; 대표이사{" "}
+                          {policyCompany} &nbsp;&nbsp; 대표{" "}
                           {policyDoc.ceoName || ceoName || "________"}
                         </span>
                         {policyDoc.signatureDataUrl ? (
