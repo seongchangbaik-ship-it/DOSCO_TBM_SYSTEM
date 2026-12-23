@@ -691,14 +691,25 @@ if (
             className="avoid-break"
             style={{
               marginTop: 10,
+              width: "100%",
               display: "flex",
               justifyContent: "space-between",
               alignItems: "flex-end",
-              gap: 12,
+              gap: 14,
               fontSize: 10,
+              boxSizing: "border-box",
             }}
           >
-<div style={{ color: "#475569", lineHeight: 1.45 }}>
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                color: "#475569",
+                lineHeight: 1.5,
+                wordBreak: "keep-all",
+                overflowWrap: "anywhere",
+              }}
+            >
               ※ 별도 첨부 가능 항목은 기존 보유 출력물·사본을 본 묶음 뒤에 첨부해
               주세요.
               {attachedFileNotes.length > 0 && (
@@ -708,29 +719,62 @@ if (
                 </>
               )}
             </div>
-            <table
+            <div
               style={{
-                borderCollapse: "collapse",
+                width: 168,
+                flexShrink: 0,
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                border: "1px solid #0f172a",
                 fontSize: 10,
                 textAlign: "center",
-                flexShrink: 0,
+                background: "#ffffff",
+                boxSizing: "border-box",
               }}
             >
-              <tbody>
-                <tr>
-                  <th style={{ ...TH_STYLE, width: 78, padding: "4px 6px" }}>
-                    제출자(대표)
-                  </th>
-                  <th style={{ ...TH_STYLE, width: 78, padding: "4px 6px" }}>
-                    관리자 확인
-                  </th>
-                </tr>
-                <tr>
-                  <td style={{ ...TD_STYLE, height: 34 }}>(인)</td>
-                  <td style={{ ...TD_STYLE, height: 34 }}>(인)</td>
-                </tr>
-              </tbody>
-            </table>
+              <div
+                style={{
+                  background: "#f1f5f9",
+                  fontWeight: 800,
+                  padding: "4px 6px",
+                  borderRight: "1px solid #0f172a",
+                  borderBottom: "1px solid #0f172a",
+                }}
+              >
+                제출자(대표)
+              </div>
+              <div
+                style={{
+                  background: "#f1f5f9",
+                  fontWeight: 800,
+                  padding: "4px 6px",
+                  borderBottom: "1px solid #0f172a",
+                }}
+              >
+                관리자 확인
+              </div>
+              <div
+                style={{
+                  height: 36,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderRight: "1px solid #0f172a",
+                }}
+              >
+                (인)
+              </div>
+              <div
+                style={{
+                  height: 36,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                (인)
+              </div>
+            </div>
           </div>
         </section>
       )}

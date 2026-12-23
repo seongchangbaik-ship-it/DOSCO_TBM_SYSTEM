@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { supabase, configured } from "@/lib/supabase";
@@ -315,6 +315,50 @@ const [notice, setNotice] = useState<{
     useState<number>(3);
 const [printIncludeActivityLog, setPrintIncludeActivityLog] =
     useState<boolean>(true);
+
+  // 항목별 저장 완료 피드백 상태
+  const pendingSaveItemRef = useRef<{ code: string; label: string } | null>(
+    null
+  );
+  const [savingItemCode, setSavingItemCode] = useState<string | null>(null);
+  const [itemSavedTimes, setItemSavedTimes] = useState<Record<string, string>>(
+    {}
+  );
+  const [saveToast, setSaveToast] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const pending = pendingSaveItemRef.current;
+    if (!pending) return;
+
+    pendingSaveItemRef.current = null;
+    if (notice.type === "success") {
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const hhmm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      setItemSavedTimes((prev) => ({ ...prev, [pending.code]: hhmm }));
+      setSaveToast({
+        type: "success",
+        text: `[${pending.label}] 저장되었습니다.`,
+      });
+    } else {
+      setSaveToast({
+        type: "error",
+        text: notice.text || "저장에 실패했습니다.",
+      });
+    }
+  }, [notice]);
+
+  useEffect(() => {
+    if (!saveToast) return;
+    const timer = window.setTimeout(() => {
+      setSaveToast(null);
+    }, 3200);
+    return () => window.clearTimeout(timer);
+  }, [saveToast]);
 
   // 15.1 worker_roster 명단 불러오기 모달 상태
   const [showRosterModal, setShowRosterModal] = useState<boolean>(false);
@@ -899,6 +943,17 @@ function handleOpenPrintPreview() {
     setShowPrintPreview(true);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  async function handleSaveItem(code: string, label: string) {
+    if (isClosed || saving) return;
+    pendingSaveItemRef.current = { code, label };
+    setSavingItemCode(code);
+    try {
+      await handleSave(false);
+    } finally {
+      setSavingItemCode(null);
     }
   }
 
@@ -2456,7 +2511,7 @@ partner={
                                   />
 ) : EVAL_FORM_EXTRA_CODES.indexOf(item.code) !==
                                   -1 ? (
-<EvalFormsExtra
+                                  <EvalFormsExtra
                                     code={item.code}
                                     disabled={isClosed}
                                     docPayloads={docPayloads}
@@ -2487,6 +2542,80 @@ partner={
                                     }
                                   />
                                 ) : null}
+
+                                {!isClosed &&
+                                  (item.kind === "write" ||
+                                    item.kind === "photo_log_check") && (
+                                    <div
+                                      style={{
+                                        marginTop: 14,
+                                        paddingTop: 12,
+                                        borderTop: "1px dashed #cbd5e1",
+                                        display: "flex",
+                                        justifyContent: "space-between",
+                                        alignItems: "center",
+                                        flexWrap: "wrap",
+                                        gap: 10,
+                                      }}
+                                    >
+                                      <div style={{ fontSize: 12.5 }}>
+                                        {itemSavedTimes[item.code] &&
+                                        !isDirty ? (
+                                          <span
+                                            style={{
+                                              color: "#15803d",
+                                              fontWeight: 800,
+                                            }}
+                                          >
+                                            ✅ 저장되었습니다 (
+                                            {itemSavedTimes[item.code]})
+                                          </span>
+                                        ) : itemSavedTimes[item.code] ? (
+                                          <span
+                                            style={{
+                                              color: "#b45309",
+                                              fontWeight: 700,
+                                            }}
+                                          >
+                                            최근 저장{" "}
+                                            {itemSavedTimes[item.code]} · 추가
+                                            변경사항이 있습니다.
+                                          </span>
+                                        ) : (
+                                          <span className="muted">
+                                            작성 후 오른쪽 [저장하기] 버튼을
+                                            눌러 주세요.
+                                          </span>
+                                        )}
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        className="btn"
+                                        disabled={isClosed || saving}
+                                        onClick={() =>
+                                          handleSaveItem(
+                                            item.code,
+                                            `${item.displayNo || item.code} ${
+                                              item.title
+                                            }`
+                                          )
+                                        }
+                                        style={{
+                                          background: "#1d4ed8",
+                                          borderColor: "#1d4ed8",
+                                          fontWeight: 800,
+                                          padding: "8px 18px",
+                                          fontSize: 13,
+                                          minWidth: 136,
+                                        }}
+                                      >
+                                        {savingItemCode === item.code || saving
+                                          ? "저장 중..."
+                                          : "💾 이 항목 저장하기"}
+                                      </button>
+                                    </div>
+                                  )}
                               </div>
                             )}
                           </div>
@@ -2879,7 +3008,7 @@ sharedFilesByCode={(() => {
                   >
                     취소
                   </button>
-                  <button
+<button
                     type="button"
                     className="btn"
                     onClick={handleApplyRosterToPpe}
@@ -2895,6 +3024,39 @@ sharedFilesByCode={(() => {
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {/* 항목별 저장 완료 플로팅 알림 */}
+      {saveToast && (
+        <div
+          className="no-print"
+          role="status"
+          onClick={() => setSaveToast(null)}
+          style={{
+            position: "fixed",
+            bottom: 84,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 1400,
+            padding: "11px 20px",
+            borderRadius: 999,
+            background:
+              saveToast.type === "success" ? "#15803d" : "#dc2626",
+            color: "#ffffff",
+            fontSize: 13.5,
+            fontWeight: 800,
+            boxShadow: "0 8px 24px rgba(15, 23, 42, 0.25)",
+            cursor: "pointer",
+            maxWidth: "92vw",
+            textAlign: "center",
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          {saveToast.type === "success" ? "✅ " : "⚠️ "}
+          {saveToast.text}
         </div>
       )}
     </div>
