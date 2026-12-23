@@ -1,0 +1,916 @@
+"use client";
+
+import React from "react";
+import {
+  ALL_MONTHS,
+  EduPlanApprovalMode,
+  EduPlanV2Item,
+  formatPlannedMonthsLabel,
+} from "@/lib/eduPlanV2";
+import type { EduPlanDoc12 } from "@/lib/partnerEvalConfig";
+
+interface EduPlanPrintSheetsProps {
+  doc: EduPlanDoc12;
+  companyName: string;
+  ceoName: string;
+  evalYear: number;
+  hasPriorPage: boolean;
+  isSinglePreview: boolean;
+  sheetBaseStyle: React.CSSProperties;
+}
+
+const TBL: React.CSSProperties = {
+  width: "100%",
+  borderCollapse: "collapse",
+  fontSize: 9.8,
+  lineHeight: 1.32,
+};
+
+const TH: React.CSSProperties = {
+  border: "1px solid #0f172a",
+  background: "#f1f5f9",
+  padding: "4px 4px",
+  fontWeight: 800,
+  textAlign: "center",
+  color: "#0f172a",
+  wordBreak: "keep-all",
+};
+
+const TD: React.CSSProperties = {
+  border: "1px solid #0f172a",
+  padding: "4px 5px",
+  verticalAlign: "middle",
+  color: "#0f172a",
+  wordBreak: "keep-all",
+};
+
+function chunkList<T>(arr: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) {
+    chunks.push(arr.slice(i, i + size));
+  }
+  return chunks;
+}
+
+function ApprovalGrid({ mode }: { mode: EduPlanApprovalMode }) {
+  const labels =
+    mode === "4"
+      ? ["작성", "검토", "확인", "결재"]
+      : ["작성", "확인(대표)"];
+  const colWidth = mode === "4" ? 50 : 66;
+  const totalWidth = 22 + colWidth * labels.length;
+
+  return (
+    <div
+      style={{
+        width: totalWidth,
+        flexShrink: 0,
+        display: "grid",
+        gridTemplateColumns: `22px repeat(${labels.length}, ${colWidth}px)`,
+        border: "1px solid #0f172a",
+        background: "#ffffff",
+        fontSize: 9.5,
+        textAlign: "center",
+        boxSizing: "border-box",
+      }}
+    >
+      <div
+        style={{
+          gridRow: "1 / span 2",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "#f1f5f9",
+          fontWeight: 800,
+          borderRight: "1px solid #0f172a",
+          lineHeight: 1.5,
+        }}
+      >
+        <span>결</span>
+        <span>재</span>
+      </div>
+      {labels.map((lb, idx) => (
+        <div
+          key={`ap_h_${lb}`}
+          style={{
+            background: "#f1f5f9",
+            fontWeight: 800,
+            padding: "3px 2px",
+            borderBottom: "1px solid #0f172a",
+            borderRight:
+              idx < labels.length - 1 ? "1px solid #0f172a" : "none",
+          }}
+        >
+          {lb}
+        </div>
+      ))}
+      {labels.map((lb, idx) => (
+        <div
+          key={`ap_b_${lb}`}
+          style={{
+            height: 36,
+            borderRight:
+              idx < labels.length - 1 ? "1px solid #0f172a" : "none",
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function SheetTopBar({
+  title,
+  companyName,
+  department,
+  authorName,
+  writtenDate,
+  approvalMode,
+  showApproval,
+}: {
+  title: string;
+  companyName: string;
+  department: string;
+  authorName: string;
+  writtenDate: string;
+  approvalMode: EduPlanApprovalMode;
+  showApproval: boolean;
+}) {
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: 10,
+          borderBottom: "2px solid #0f172a",
+          paddingBottom: 7,
+          marginBottom: 6,
+        }}
+      >
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 18,
+              fontWeight: 900,
+              color: "#0f172a",
+              letterSpacing: "0.3px",
+            }}
+          >
+            {title}
+          </h2>
+          <div
+            style={{
+              fontSize: 10.5,
+              color: "#334155",
+              marginTop: 4,
+              fontWeight: 600,
+            }}
+          >
+            업체명: <b>{companyName}</b>
+            {department ? ` · 작성부서: ${department}` : ""}
+            {authorName ? ` · 작성자: ${authorName}` : ""}
+            {writtenDate ? ` · 작성일: ${writtenDate}` : ""}
+          </div>
+        </div>
+        {showApproval && <ApprovalGrid mode={approvalMode} />}
+      </div>
+    </div>
+  );
+}
+
+function formatYearMonthDot(ymd: string, fallbackYear: number): string {
+  const parts = (ymd || "").split("-");
+  if (parts.length >= 2 && Number(parts[0]) && Number(parts[1])) {
+    return `${parts[0]}. ${Number(parts[1])}.`;
+  }
+  return `${fallbackYear}. 1.`;
+}
+
+function formatSummaryActual(item: EduPlanV2Item): string {
+  if ((item.actualDate || "").trim()) return item.actualDate.trim();
+  const done = [...(item.completedMonths || [])].sort((a, b) => a - b);
+  if (done.length === 0) return "";
+  return done
+    .map((m) => {
+      const dt = (item.monthActualDates[String(m)] || "").trim();
+      return dt ? `${m}월(${dt})` : `${m}월 완료`;
+    })
+    .join(", ");
+}
+
+export default function EduPlanPrintSheets({
+  doc,
+  companyName,
+  ceoName,
+  evalYear,
+  hasPriorPage,
+  isSinglePreview,
+  sheetBaseStyle,
+}: EduPlanPrintSheetsProps) {
+  const v2 = doc.planV2;
+
+  // 기존 v1 저장본만 있고 아직 v2로 저장되지 않은 경우의 호환 출력
+  if (!v2 || !Array.isArray(v2.items)) {
+    const legacyRows = doc.rows || [];
+    const blankCount = legacyRows.length === 0 ? 5 : 0;
+    return (
+      <section
+        className={`print-sheet${hasPriorPage ? " page-break-before" : ""}`}
+        style={sheetBaseStyle}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-end",
+            borderBottom: "2px solid #0f172a",
+            paddingBottom: 7,
+            marginBottom: 12,
+          }}
+        >
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 900 }}>
+            {doc.planYear || evalYear}년 안전보건 교육 계획표
+          </h2>
+          <div style={{ fontSize: 11, fontWeight: 700, color: "#334155" }}>
+            {companyName}
+          </div>
+        </div>
+        <table style={{ ...TBL, fontSize: 10.5 }}>
+          <thead>
+            <tr>
+              <th style={{ ...TH, width: "16%" }}>교육 구분</th>
+              <th style={{ ...TH, width: "11%" }}>대상</th>
+              <th style={{ ...TH, width: "26%" }}>주요 교육 내용</th>
+              <th style={{ ...TH, width: "11%" }}>방법</th>
+              <th style={{ ...TH, width: "12%" }}>시기 / 일정</th>
+              <th style={{ ...TH, width: "8%" }}>시간</th>
+              <th style={{ ...TH, width: "8%" }}>강사</th>
+              <th style={{ ...TH, width: "8%" }}>비고</th>
+            </tr>
+          </thead>
+          <tbody>
+            {legacyRows.map((row) => (
+              <tr key={`lg_edu_${row.id}`}>
+                <td style={{ ...TD, fontWeight: 700, textAlign: "center" }}>
+                  {row.eduType}
+                </td>
+                <td style={{ ...TD, textAlign: "center" }}>{row.target}</td>
+                <td style={TD}>{row.content}</td>
+                <td style={{ ...TD, textAlign: "center" }}>{row.method}</td>
+                <td style={{ ...TD, textAlign: "center" }}>{row.schedule}</td>
+                <td style={{ ...TD, textAlign: "center" }}>{row.hours}</td>
+                <td style={{ ...TD, textAlign: "center" }}>{row.instructor}</td>
+                <td style={{ ...TD, textAlign: "center" }}>{row.note}</td>
+              </tr>
+            ))}
+            {Array.from({ length: blankCount }).map((_, idx) => (
+              <tr key={`lg_edu_b_${idx}`}>
+                {Array.from({ length: 8 }).map((__, cIdx) => (
+                  <td key={cIdx} style={{ ...TD, height: 30 }} />
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    );
+  }
+
+  const enabledItems = v2.items.filter((it) => it.enabled);
+  const monthlyItems = enabledItems.filter((it) => it.layout === "monthly");
+  const summaryItems = enabledItems.filter((it) => it.layout !== "monthly");
+  const monthlyChunks = chunkList(monthlyItems, 3);
+  const summaryChunks = chunkList(summaryItems, 8);
+  const year = v2.planYear || evalYear;
+  const showCover = Boolean(isSinglePreview && v2.includeCoverOnPrint);
+
+  let priorRendered = hasPriorPage;
+  function sheetClass(extra = ""): string {
+    const cls = ["print-sheet"];
+    if (extra) cls.push(extra);
+    if (priorRendered) cls.push("page-break-before");
+    priorRendered = true;
+    return cls.join(" ");
+  }
+
+  return (
+    <>
+      {/* (선택) 단독 미리보기·출력용 표지 */}
+      {showCover && (
+        <section
+          className={sheetClass("eval-cover-sheet")}
+          style={{
+            ...sheetBaseStyle,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "flex-end",
+              borderBottom: "2px solid #0f172a",
+              paddingBottom: 10,
+            }}
+          >
+            <ApprovalGrid mode={v2.approvalMode} />
+          </div>
+
+          <div style={{ textAlign: "center", padding: "30px 10px" }}>
+            <div
+              style={{
+                fontSize: 18,
+                fontWeight: 800,
+                color: "#334155",
+                marginBottom: 12,
+              }}
+            >
+              교육 필요성 파악현황 /
+            </div>
+            <h1
+              style={{
+                margin: 0,
+                fontSize: 32,
+                fontWeight: 900,
+                color: "#0f172a",
+                letterSpacing: "1px",
+              }}
+            >
+              {year}년도 연간 안전보건교육계획
+            </h1>
+            <div
+              style={{
+                fontSize: 19,
+                fontWeight: 700,
+                color: "#475569",
+                marginTop: 22,
+              }}
+            >
+              {formatYearMonthDot(v2.writtenDate, year)}
+            </div>
+          </div>
+
+          <div
+            style={{
+              textAlign: "center",
+              borderTop: "2px solid #0f172a",
+              paddingTop: 18,
+            }}
+          >
+            <div style={{ fontSize: 22, fontWeight: 900, color: "#0f172a" }}>
+              {companyName}
+            </div>
+            {v2.department && (
+              <div style={{ fontSize: 12.5, color: "#475569", marginTop: 6 }}>
+                {v2.department}
+                {v2.authorName ? ` · 작성자 ${v2.authorName}` : ""}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* 1장: 교육 필요성 파악현황 + 1~12월 연간 일정 한눈표 */}
+      <section className={sheetClass()} style={sheetBaseStyle}>
+        <SheetTopBar
+          title={`${year}년도 교육 필요성 파악현황 및 연간 일정`}
+          companyName={companyName}
+          department={v2.department}
+          authorName={v2.authorName}
+          writtenDate={v2.writtenDate}
+          approvalMode={v2.approvalMode}
+          showApproval={true}
+        />
+
+        <div
+          style={{
+            fontSize: 11.5,
+            fontWeight: 800,
+            marginBottom: 5,
+            color: "#0f172a",
+          }}
+        >
+          ■ 1. 교육 필요성 파악현황
+        </div>
+        <table style={{ ...TBL, marginBottom: 14 }}>
+          <thead>
+            <tr>
+              <th style={{ ...TH, width: "5%" }}>NO</th>
+              <th style={{ ...TH, width: "8%" }}>법정<br />교육</th>
+              <th style={{ ...TH, width: "8%" }}>전문화<br />교육</th>
+              <th style={{ ...TH, width: "8%" }}>기타<br />교육</th>
+              <th style={{ ...TH, width: "24%" }}>교육내용</th>
+              <th style={{ ...TH, width: "31%" }}>교육필요성 파악</th>
+              <th style={{ ...TH, width: "16%" }}>교육기관</th>
+            </tr>
+          </thead>
+          <tbody>
+            {enabledItems.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={7}
+                  style={{ ...TD, textAlign: "center", padding: 18 }}
+                >
+                  선택된 교육 항목이 없습니다.
+                </td>
+              </tr>
+            ) : (
+              enabledItems.map((it, idx) => (
+                <tr key={`pr_need_${it.id}`}>
+                  <td style={{ ...TD, textAlign: "center", fontWeight: 700 }}>
+                    {idx + 1}
+                  </td>
+                  <td
+                    style={{
+                      ...TD,
+                      textAlign: "center",
+                      fontWeight: 900,
+                      color: "#1d4ed8",
+                      fontSize: 12,
+                    }}
+                  >
+                    {it.category === "법정교육" ? "○" : ""}
+                  </td>
+                  <td
+                    style={{
+                      ...TD,
+                      textAlign: "center",
+                      fontWeight: 900,
+                      color: "#6d28d9",
+                      fontSize: 12,
+                    }}
+                  >
+                    {it.category === "전문화교육" ? "○" : ""}
+                  </td>
+                  <td
+                    style={{
+                      ...TD,
+                      textAlign: "center",
+                      fontWeight: 900,
+                      color: "#334155",
+                      fontSize: 12,
+                    }}
+                  >
+                    {it.category === "기타교육" ? "○" : ""}
+                  </td>
+                  <td style={{ ...TD, fontWeight: 700 }}>{it.name}</td>
+                  <td style={TD}>{it.necessity}</td>
+                  <td style={{ ...TD, textAlign: "center" }}>{it.provider}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            marginBottom: 5,
+            flexWrap: "wrap",
+            gap: 6,
+          }}
+        >
+          <span style={{ fontSize: 11.5, fontWeight: 800, color: "#0f172a" }}>
+            ■ 2. 연간 월별 교육 일정 요약표 ({year}년)
+          </span>
+          <span style={{ fontSize: 9.5, color: "#334155" }}>
+            <b style={{ color: "#1d4ed8" }}>○</b> 계획(예정) &nbsp;·&nbsp;{" "}
+            <b style={{ color: "#15803d" }}>●</b> 실시완료 &nbsp;·&nbsp; 수시:
+            발생 시 실시
+          </span>
+        </div>
+
+        <table style={TBL}>
+          <thead>
+            <tr>
+              <th style={{ ...TH, width: "24%", textAlign: "left", paddingLeft: 6 }}>
+                교육 과정명
+              </th>
+              {ALL_MONTHS.map((m) => (
+                <th key={`mh_${m}`} style={{ ...TH, width: "5.2%" }}>
+                  {m}
+                </th>
+              ))}
+              <th style={{ ...TH, width: "13.6%" }}>시기/비고</th>
+            </tr>
+          </thead>
+          <tbody>
+            {enabledItems.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={14}
+                  style={{ ...TD, textAlign: "center", padding: 14 }}
+                >
+                  선택된 교육 항목이 없습니다.
+                </td>
+              </tr>
+            ) : (
+              enabledItems.map((it) => {
+                const noteText =
+                  it.onDemand && it.plannedMonths.length === 0
+                    ? it.plannedNote || "발생 시"
+                    : it.plannedNote || (it.onDemand ? "발생 시" : "");
+                return (
+                  <tr key={`pr_mat_${it.id}`}>
+                    <td
+                      style={{
+                        ...TD,
+                        fontWeight: 700,
+                        fontSize: 9.3,
+                        paddingLeft: 6,
+                      }}
+                    >
+                      {it.shortName || it.name}
+                    </td>
+                    {ALL_MONTHS.map((m) => {
+                      const isDone =
+                        (it.completedMonths || []).indexOf(m) !== -1;
+                      const isPlanned =
+                        (it.plannedMonths || []).indexOf(m) !== -1;
+                      return (
+                        <td
+                          key={`mc_${it.id}_${m}`}
+                          style={{
+                            ...TD,
+                            textAlign: "center",
+                            padding: "4px 1px",
+                            background: isDone
+                              ? "#dcfce7"
+                              : isPlanned
+                              ? "#eff6ff"
+                              : "#ffffff",
+                            color: isDone
+                              ? "#15803d"
+                              : isPlanned
+                              ? "#1d4ed8"
+                              : "#cbd5e1",
+                            fontWeight: 900,
+                            fontSize: 10.5,
+                          }}
+                        >
+                          {isDone ? "●" : isPlanned ? "○" : ""}
+                        </td>
+                      );
+                    })}
+                    <td
+                      style={{
+                        ...TD,
+                        textAlign: "center",
+                        fontSize: 8.8,
+                        color: "#334155",
+                      }}
+                    >
+                      {noteText}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+
+        <div
+          style={{
+            marginTop: 10,
+            fontSize: 9.8,
+            color: "#475569",
+            lineHeight: 1.5,
+          }}
+        >
+          ※ 연초에 수립한 교육계획에 따라 교육을 실시하고, 실시할 때마다
+          실시일·완료 현황을 최신화하여 관리합니다.
+        </div>
+      </section>
+
+      {/* 2장(+): 월별 2단 압축형 (정기·신규·특별 등, 페이지당 최대 3종) */}
+      {monthlyChunks.map((chunk, cIdx) => (
+        <section
+          key={`pr_edu_mchunk_${cIdx}`}
+          className={sheetClass()}
+          style={sheetBaseStyle}
+        >
+          <SheetTopBar
+            title={`${year}년도 안전보건교육 세부 계획 (월별)`}
+            companyName={companyName}
+            department={v2.department}
+            authorName={v2.authorName}
+            writtenDate={v2.writtenDate}
+            approvalMode={v2.approvalMode}
+            showApproval={false}
+          />
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {chunk.map((item) => {
+              const titleText = item.hoursNote
+                ? `< ${item.shortName || item.name} : ${item.hoursNote} >`
+                : `< ${item.shortName || item.name} >`;
+              return (
+                <div key={`pr_msec_${item.id}`} className="avoid-break">
+                  <div
+                    style={{
+                      background: "#1e3a5f",
+                      color: "#ffffff",
+                      fontWeight: 800,
+                      fontSize: 11,
+                      padding: "4px 9px",
+                      border: "1px solid #0f172a",
+                      borderBottom: "none",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span>{titleText}</span>
+                    <span style={{ fontSize: 9.5, fontWeight: 600 }}>
+                      {item.provider}
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      background: "#f8fafc",
+                      border: "1px solid #0f172a",
+                      borderBottom: "none",
+                      padding: "3px 9px",
+                      fontSize: 9.3,
+                      color: "#1e293b",
+                    }}
+                  >
+                    <b>대상:</b> {item.target || "-"} &nbsp;|&nbsp;{" "}
+                    <b>장소:</b> {item.location || "-"} &nbsp;|&nbsp;{" "}
+                    <b>목표치:</b> {item.goalTarget || "전원(100%)"}
+                  </div>
+
+                  <table style={{ ...TBL, fontSize: 9.2 }}>
+                    <thead>
+                      <tr>
+                        <th style={{ ...TH, width: "6%" }}>월</th>
+                        <th style={{ ...TH, width: "26%" }}>교육내용</th>
+                        <th style={{ ...TH, width: "9%" }}>목표치</th>
+                        <th style={{ ...TH, width: "9%" }}>실시일</th>
+                        <th style={{ ...TH, width: "6%" }}>월</th>
+                        <th style={{ ...TH, width: "26%" }}>교육내용</th>
+                        <th style={{ ...TH, width: "9%" }}>목표치</th>
+                        <th style={{ ...TH, width: "9%" }}>실시일</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[1, 2, 3, 4, 5, 6].map((leftM) => {
+                        const rightM = leftM + 6;
+                        const renderHalf = (m: number) => {
+                          const mKey = String(m);
+                          const isPlanned =
+                            (item.plannedMonths || []).indexOf(m) !== -1;
+                          const isDone =
+                            (item.completedMonths || []).indexOf(m) !== -1;
+                          const customText = (
+                            item.monthContents[mKey] || ""
+                          ).trim();
+                          const bodyText = customText
+                            ? customText
+                            : isPlanned
+                            ? item.content ||
+                              (item.onDemand ? "발생 시 실시" : "")
+                            : item.onDemand
+                            ? "발생 시"
+                            : "";
+                          const dt = (item.monthActualDates[mKey] || "").trim();
+                          const statusText = isDone
+                            ? dt
+                              ? `●${dt}`
+                              : "●완료"
+                            : isPlanned
+                            ? "예정"
+                            : "";
+                          return (
+                            <>
+                              <td
+                                style={{
+                                  ...TD,
+                                  textAlign: "center",
+                                  fontWeight: 700,
+                                  background: "#f8fafc",
+                                  padding: "3.5px 2px",
+                                }}
+                              >
+                                {m}월
+                              </td>
+                              <td
+                                style={{
+                                  ...TD,
+                                  padding: "3.5px 4px",
+                                  color:
+                                    !customText && !isPlanned
+                                      ? "#94a3b8"
+                                      : "#0f172a",
+                                }}
+                              >
+                                {bodyText}
+                              </td>
+                              <td
+                                style={{
+                                  ...TD,
+                                  textAlign: "center",
+                                  padding: "3.5px 2px",
+                                  fontSize: 8.6,
+                                }}
+                              >
+                                {isPlanned || customText
+                                  ? item.goalTarget || "100%"
+                                  : ""}
+                              </td>
+                              <td
+                                style={{
+                                  ...TD,
+                                  textAlign: "center",
+                                  padding: "3.5px 2px",
+                                  fontSize: 8.6,
+                                  fontWeight: isDone ? 800 : 400,
+                                  color: isDone ? "#15803d" : "#64748b",
+                                  background: isDone ? "#f0fdf4" : "#ffffff",
+                                }}
+                              >
+                                {statusText}
+                              </td>
+                            </>
+                          );
+                        };
+                        return (
+                          <tr key={`mr_${item.id}_${leftM}`}>
+                            {renderHalf(leftM)}
+                            {renderHalf(rightM)}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+
+      {/* 3장(+): 단건·수시 교육 세부 계획표 (관리감독자·화재예방·관리책임자·위험성평가·MSDS 등) */}
+      {summaryChunks.map((chunk, sIdx) => (
+        <section
+          key={`pr_edu_schunk_${sIdx}`}
+          className={sheetClass()}
+          style={sheetBaseStyle}
+        >
+          <SheetTopBar
+            title={`${year}년도 안전보건교육 세부 계획 (과정별)`}
+            companyName={companyName}
+            department={v2.department}
+            authorName={v2.authorName}
+            writtenDate={v2.writtenDate}
+            approvalMode={v2.approvalMode}
+            showApproval={false}
+          />
+
+          <table style={{ ...TBL, fontSize: 10 }}>
+            <thead>
+              <tr>
+                <th style={{ ...TH, width: "15%" }}>교육대상</th>
+                <th style={{ ...TH, width: "14%" }}>교육장소/방법</th>
+                <th style={{ ...TH, width: "31%" }}>교육내용</th>
+                <th style={{ ...TH, width: "11%" }}>목표치</th>
+                <th style={{ ...TH, width: "13%" }}>교육 예정일</th>
+                <th style={{ ...TH, width: "16%" }}>교육 실시일</th>
+              </tr>
+            </thead>
+            <tbody>
+              {chunk.map((item) => {
+                const titleText = item.hoursNote
+                  ? `< ${item.shortName || item.name} : ${item.hoursNote} >`
+                  : `< ${item.shortName || item.name} >`;
+                const plannedDisplay = formatPlannedMonthsLabel(item);
+                const actualDisplay = formatSummaryActual(item);
+                return (
+                  <React.Fragment key={`pr_srow_${item.id}`}>
+                    <tr>
+                      <td
+                        colSpan={6}
+                        style={{
+                          ...TD,
+                          background: "#eff6ff",
+                          color: "#1e3a5f",
+                          fontWeight: 900,
+                          fontSize: 10.6,
+                          textAlign: "center",
+                          padding: "5px 8px",
+                        }}
+                      >
+                        {titleText}
+                        <span
+                          style={{
+                            fontWeight: 600,
+                            fontSize: 9.2,
+                            color: "#475569",
+                            marginLeft: 8,
+                          }}
+                        >
+                          [{item.category} · {item.provider}]
+                        </span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td
+                        style={{
+                          ...TD,
+                          textAlign: "center",
+                          padding: "9px 6px",
+                          fontWeight: 700,
+                        }}
+                      >
+                        {item.target || "-"}
+                      </td>
+                      <td
+                        style={{
+                          ...TD,
+                          textAlign: "center",
+                          padding: "9px 6px",
+                        }}
+                      >
+                        {item.location || "-"}
+                      </td>
+                      <td style={{ ...TD, padding: "9px 8px" }}>
+                        {item.content || "-"}
+                      </td>
+                      <td
+                        style={{
+                          ...TD,
+                          textAlign: "center",
+                          padding: "9px 5px",
+                          fontSize: 9.4,
+                        }}
+                      >
+                        {item.goalTarget || "전원(100%)"}
+                      </td>
+                      <td
+                        style={{
+                          ...TD,
+                          textAlign: "center",
+                          padding: "9px 5px",
+                          fontWeight: 700,
+                          color: "#1d4ed8",
+                        }}
+                      >
+                        {plannedDisplay}
+                      </td>
+                      <td
+                        style={{
+                          ...TD,
+                          textAlign: "center",
+                          padding: "9px 5px",
+                          fontWeight: actualDisplay ? 800 : 400,
+                          color: actualDisplay ? "#15803d" : "#64748b",
+                        }}
+                      >
+                        {actualDisplay}
+                      </td>
+                    </tr>
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div
+            style={{
+              marginTop: 14,
+              fontSize: 9.8,
+              color: "#475569",
+              lineHeight: 1.5,
+            }}
+          >
+            ※ 교육 실시 후 교육일지·참석자 서명부 및 현장 사진은 별도 증빙으로
+            보관·첨부합니다.
+          </div>
+
+          <div
+            className="avoid-break"
+            style={{
+              marginTop: 28,
+              paddingTop: 14,
+              borderTop: "1px solid #94a3b8",
+              textAlign: "right",
+              paddingRight: 10,
+              fontSize: 13.5,
+              fontWeight: 900,
+              color: "#0f172a",
+            }}
+          >
+            {companyName} &nbsp;&nbsp; 대표{" "}
+            {ceoName || "________"} &nbsp;&nbsp; (인)
+          </div>
+        </section>
+      ))}
+    </>
+  );
+}

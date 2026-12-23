@@ -29,6 +29,7 @@ DEFAULT_POLICY_MOTTO_LINE1,
   createDefaultSiteInspectionDoc,
 } from "@/lib/partnerEvalConfig";
 import { PatrolSummaryResponse } from "@/components/partner-eval/EvalLinkedModules";
+import EduPlanPrintSheets from "@/components/partner-eval/EduPlanPrintSheets";
 
 interface EvalPrintBundleProps {
   campaign: EvalCampaignRow;
@@ -292,8 +293,7 @@ const activityLogDoc = docPayloads["6.1"] || createDefaultActivityLogDoc();
       ? [`나-4 위험성평가 (${riskFileNames.join(", ")})`]
       : [];
 
-  const effectivePpeBlankRows = Math.max(0, Math.min(20, ppeExtraBlankRows));
-  const eduBlankCount = eduPlanDoc.rows.length === 0 ? 5 : 0;
+const effectivePpeBlankRows = Math.max(0, Math.min(20, ppeExtraBlankRows));
   const aptBlankCount = appointmentDoc.rows.length === 0 ? 5 : 0;
   const eduResBlankCount = eduResultDoc.rows.length === 0 ? 6 : 0;
   const siteInspBlankCount = siteInspectionDoc.rows.length === 0 ? 6 : 0;
@@ -1189,78 +1189,22 @@ style={{
             );
           })()}
 
-{/* 1.2 안전보건 교육 계획표 */}
-          {showDoc("1.2") && (
-          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
-            <DocHeader
-              codeLabel="[별첨 1.2]"
-              title={`${eduPlanDoc.planYear || campaign.eval_year}년 안전보건 교육 계획표`}
-              companyLabel={companyDisplay}
-              campaignTitle={campaign.title}
-            />
-
-            <table style={TABLE_STYLE}>
-              <thead>
-                <tr>
-                  <th style={{ ...TH_STYLE, width: "16%" }}>교육 구분</th>
-                  <th style={{ ...TH_STYLE, width: "11%" }}>대상</th>
-                  <th style={{ ...TH_STYLE, width: "26%" }}>주요 교육 내용</th>
-                  <th style={{ ...TH_STYLE, width: "11%" }}>방법</th>
-                  <th style={{ ...TH_STYLE, width: "12%" }}>시기 / 일정</th>
-                  <th style={{ ...TH_STYLE, width: "8%" }}>시간</th>
-                  <th style={{ ...TH_STYLE, width: "8%" }}>강사</th>
-                  <th style={{ ...TH_STYLE, width: "8%" }}>비고</th>
-                </tr>
-              </thead>
-              <tbody>
-                {eduPlanDoc.rows.map((row) => (
-                  <tr key={`pr_edu_${row.id}`}>
-                    <td style={{ ...TD_STYLE, fontWeight: 700, textAlign: "center" }}>
-                      {row.eduType}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.target}
-                    </td>
-                    <td style={TD_STYLE}>{row.content}</td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.method}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.schedule}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.hours}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.instructor}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.note}
-                    </td>
-                  </tr>
-                ))}
-                {Array.from({ length: eduBlankCount }).map((_, idx) => (
-                  <tr key={`pr_edu_blank_${idx}`}>
-                    {Array.from({ length: 8 }).map((__, cIdx) => (
-                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div
-              style={{
-                marginTop: 12,
-                fontSize: 10.5,
-                color: "#475569",
-                lineHeight: 1.5,
-              }}
-            >
-※ 법정 교육 실시 후 교육일지·서명부 및 교육 사진은 증빙 자료로 별도 보관·첨부합니다.
-            </div>
-          </section>
-          )}
+{/* 1.2 연간 안전보건교육계획 (C안) */}
+          {showDoc("1.2") && (() => {
+            const priorPageExists = hasPriorPage;
+            hasPriorPage = true;
+            return (
+              <EduPlanPrintSheets
+                doc={eduPlanDoc}
+                companyName={companyDisplay}
+                ceoName={ceoName || policyDoc.ceoName || ""}
+                evalYear={campaign.eval_year}
+                hasPriorPage={priorPageExists}
+                isSinglePreview={onlyCode === "1.2"}
+                sheetBaseStyle={SHEET_BASE_STYLE}
+              />
+            );
+          })()}
 
           {/* 2.1 안전보건관리 선임 현황 */}
           {showDoc("2.1") && (

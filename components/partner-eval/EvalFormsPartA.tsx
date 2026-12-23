@@ -7,9 +7,7 @@ import {
   DEFAULT_POLICY_GOALS_TEMPLATE,
   DEFAULT_POLICY_MOTTO_LINE1,
   DEFAULT_POLICY_MOTTO_LINE2,
-  EduPlanDoc12,
   buildDefaultPolicyStatement,
-  EduPlanRow12,
   EvalCheckStatus,
   EvalDocPayloads,
   OrgChartDoc22,
@@ -21,6 +19,7 @@ import {
   createDefaultPolicyDoc,
   createEvalRowId,
 } from "@/lib/partnerEvalConfig";
+import EduPlanForm12 from "@/components/partner-eval/EduPlanForm12";
 
 export const EVAL_FORM_PART_A_CODES: string[] = ["1.1", "1.2", "2.1", "2.2"];
 
@@ -1762,13 +1761,15 @@ export default function EvalFormsPartA({
     );
   }
 
-  if (code === "1.2") {
+if (code === "1.2") {
     const doc = docPayloads["1.2"] || createDefaultEduPlanDoc(evalYear);
     return (
       <EduPlanForm12
         doc={doc}
         evalYear={evalYear}
         disabled={disabled}
+        eduRows41={docPayloads["4.1"]?.rows || []}
+        emergencyRows112={docPayloads["11.2"]?.rows || []}
         onUpdate={(next) => onChangePayload("1.2", next)}
         onMarkComplete={() => onChangeStatus("1.2", "보유")}
       />

@@ -1,3 +1,6 @@
+import type { EduPlanV2Data } from "@/lib/eduPlanV2";
+import { createDefaultEduPlanV2 } from "@/lib/eduPlanV2";
+
 export type EvalPlantKey = "전체" | "광양 공장" | "광양 제2공장";
 export type EvalPartnerKey = "다인스틸" | "나로스틸" | "세현스틸" | "에스로지스";
 export type EvalHalf = "상반기" | "하반기";
@@ -80,7 +83,7 @@ export const EVAL_ITEMS: EvalItemDef[] = [
     defaultStatus: "미작성",
     hint: "방침·목표·일자·대표 서명 직접 작성·출력 (예시 문구 불러오기 지원)",
   },
-  {
+{
     code: "1.2",
     displayNo: "가-2",
     groupCode: "가",
@@ -88,7 +91,7 @@ export const EVAL_ITEMS: EvalItemDef[] = [
     title: "안전보건 교육 계획",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "연간·반기 안전보건 교육 계획표 직접 작성·출력",
+    hint: "교육 필요성 파악 및 연간 안전보건교육계획 작성·출력 (기본 8종 체크형)",
   },
   {
     code: "2.1",
@@ -315,6 +318,7 @@ export interface EduPlanRow12 {
 export interface EduPlanDoc12 {
   planYear: number;
   rows: EduPlanRow12[];
+  planV2?: EduPlanV2Data;
 }
 
 export interface AppointmentRow21 {
@@ -779,6 +783,7 @@ export function createDefaultEduPlanDoc(
 ): EduPlanDoc12 {
   return {
     planYear,
+    planV2: createDefaultEduPlanV2(planYear),
     rows: [
       {
         id: createEvalRowId("edu"),
@@ -1048,9 +1053,31 @@ export function carryOverPrevHalfData(
   const nextPayloads: EvalDocPayloads = {
     ...basePayloads,
     "1.1": prevPayloads["1.1"] ? deepClone(prevPayloads["1.1"]) : basePayloads["1.1"],
-    "1.2": prevPayloads["1.2"]
-      ? { ...deepClone(prevPayloads["1.2"]), planYear: nextYear }
-      : basePayloads["1.2"],
+"1.2": (() => {
+      const prevEdu = prevPayloads["1.2"];
+      if (!prevEdu) return basePayloads["1.2"];
+      const cloned = deepClone(prevEdu);
+      if (cloned.planV2 && Array.isArray(cloned.planV2.items)) {
+        const isNewYear = cloned.planV2.planYear !== nextYear;
+        return {
+          ...cloned,
+          planYear: nextYear,
+          planV2: {
+            ...cloned.planV2,
+            planYear: nextYear,
+            items: isNewYear
+              ? cloned.planV2.items.map((it) => ({
+                  ...it,
+                  completedMonths: [],
+                  monthActualDates: {},
+                  actualDate: "",
+                }))
+              : cloned.planV2.items,
+          },
+        };
+      }
+      return { ...cloned, planYear: nextYear };
+    })(),
     "2.1": prevPayloads["2.1"] ? deepClone(prevPayloads["2.1"]) : basePayloads["2.1"],
     "2.2": prevPayloads["2.2"] ? deepClone(prevPayloads["2.2"]) : basePayloads["2.2"],
     "4.1": createDefaultEduResultDoc(),
