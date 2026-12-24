@@ -298,10 +298,11 @@ const [docMeta, setDocMeta] = useState<EvalCompanyDocRow | null>(null);
     createInitialDocPayloads("", new Date().getFullYear(), "")
   );
 
-  // UI 상태
+// UI 상태
   const [sectionFilter, setSectionFilter] = useState<SectionFilterKey>("all");
   const [expandedCode, setExpandedCode] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState<boolean>(false);
+  const [isEditingSubmitted, setIsEditingSubmitted] = useState<boolean>(false);
   const [saving, setSaving] = useState<boolean>(false);
   const [loadingCampaign, setLoadingCampaign] = useState<boolean>(false);
 const [notice, setNotice] = useState<{
@@ -939,8 +940,11 @@ const nextSlotKey = makeSharedFileKey(pinProfile.partner, pinProfile.plant);
       return;
     }
 
-    setDocMeta(res.doc);
+setDocMeta(res.doc);
     setIsDirty(false);
+    if (submitFinal) {
+      setIsEditingSubmitted(false);
+    }
     showSuccess(
       submitFinal
         ? `최종 제출이 완료되었습니다. (진행률 ${progress.pct}%)`
@@ -2897,30 +2901,53 @@ partner={
               )}
             </div>
 
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                className="btn secondary"
-                disabled={isClosed || saving}
-                onClick={() => handleSave(false)}
-                style={{ fontWeight: 800, padding: "8px 16px" }}
-              >
-                {saving ? "저장 중..." : "💾 임시저장"}
-              </button>
-<button
-                type="button"
-                className="btn"
-                disabled={isClosed || saving}
-                onClick={() => handleSave(true)}
-                style={{
-                  background: "#6d28d9",
-                  borderColor: "#6d28d9",
-                  fontWeight: 800,
-                  padding: "8px 18px",
-                }}
-              >
-                {saving ? "제출 중..." : "✅ 최종 제출"}
-              </button>
+<div style={{ display: "flex", gap: 8 }}>
+              {docMeta?.submitted_at && !isEditingSubmitted && !isClosed ? (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={saving}
+                  onClick={() => setIsEditingSubmitted(true)}
+                  style={{
+                    background: "#0f766e",
+                    borderColor: "#0f766e",
+                    fontWeight: 800,
+                    padding: "8px 18px",
+                  }}
+                >
+                  ✏️ 수정하기
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={isClosed || saving}
+                    onClick={() => handleSave(false)}
+                    style={{ fontWeight: 800, padding: "8px 16px" }}
+                  >
+                    {saving ? "저장 중..." : "💾 임시저장"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={isClosed || saving}
+                    onClick={() => handleSave(true)}
+                    style={{
+                      background: "#6d28d9",
+                      borderColor: "#6d28d9",
+                      fontWeight: 800,
+                      padding: "8px 18px",
+                    }}
+                  >
+                    {saving
+                      ? "제출 중..."
+                      : docMeta?.submitted_at
+                      ? "✅ 수정 제출"
+                      : "✅ 최종 제출"}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
