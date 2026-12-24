@@ -32,7 +32,6 @@ import {
   formatFileSizeShort,
 } from "@/components/partner-eval/EvalLinkedModules";
 import AdminDocViewerModal from "@/components/partner-eval/AdminDocViewerModal";
-import AdminDocViewerModal from "@/components/partner-eval/AdminDocViewerModal";
 
 const EVAL_FILES_BUCKET = "eval-files";
 
