@@ -264,7 +264,8 @@ function PartnerEvalContent() {
   const [companyCards, setCompanyCards] = useState<EvalCompanyCardItem[]>([]);
   const [portalCampaignTitle, setPortalCampaignTitle] = useState<string>("");
   const [portalCampaignClosed, setPortalCampaignClosed] = useState<boolean>(false);
-  const [selectedCard, setSelectedCard] = useState<EvalCompanyCardItem | null>(null);
+const [selectedCard, setSelectedCard] = useState<EvalCompanyCardItem | null>(null);
+  const [portalMode, setPortalMode] = useState<"eval" | "inspection">("eval");
 
   // 초기 접속·인증 상태
   const [loadingMeta, setLoadingMeta] = useState<boolean>(true);
@@ -689,7 +690,8 @@ function openCompanyLoginModal(card: EvalCompanyCardItem) {
       );
       return;
     }
-    setSelectedCard(card);
+setSelectedCard(card);
+    setPortalMode("eval");
     setPinInput("");
     setPinError("");
   }
@@ -1271,6 +1273,69 @@ if (metaError || (urlToken && !metaInfo)) {
                       <b>{getPlantDisplay(selectedCard.plant)}</b>
                     </div>
                   )}
+                </div>
+
+<div style={{ marginBottom: 12 }}>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 800,
+                      color: "#334155",
+                      marginBottom: 6,
+                    }}
+                  >
+                    이동할 메뉴 선택
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => setPortalMode("eval")}
+                      style={{
+                        padding: "9px 10px",
+                        borderRadius: 9,
+                        border:
+                          portalMode === "eval"
+                            ? "1.5px solid #6d28d9"
+                            : "1px solid #cbd5e1",
+                        background: portalMode === "eval" ? "#f5f3ff" : "#ffffff",
+                        color: portalMode === "eval" ? "#5b21b6" : "#334155",
+                        fontSize: 12.5,
+                        fontWeight: 800,
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      📋 평가 서류 준비
+                      <div style={{ fontSize: 10.5, fontWeight: 500, marginTop: 2 }}>
+                        체크리스트·작성·인쇄
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPortalMode("inspection")}
+                      style={{
+                        padding: "9px 10px",
+                        borderRadius: 9,
+                        border:
+                          portalMode === "inspection"
+                            ? "1.5px solid #0f766e"
+                            : "1px solid #cbd5e1",
+                        background:
+                          portalMode === "inspection" ? "#f0fdfa" : "#ffffff",
+                        color:
+                          portalMode === "inspection" ? "#0f766e" : "#334155",
+                        fontSize: 12.5,
+                        fontWeight: 800,
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      🛡️ 현장 안전점검
+                      <div style={{ fontSize: 10.5, fontWeight: 500, marginTop: 2 }}>
+                        일지 작성·현황/출력
+                      </div>
+                    </button>
+                  </div>
                 </div>
 
                 {selectedCard.pin_required ? (
