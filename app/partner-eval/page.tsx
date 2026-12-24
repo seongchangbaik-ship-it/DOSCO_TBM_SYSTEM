@@ -1607,6 +1607,7 @@ disabled={
                     previewOnlyItem
                       ? previewOnlyItem.code === "6.1" &&
                         (docPayloads["6.1"]?.entries || []).length === 0 &&
+                        (docPayloads["6.1"]?.tbmRefs || []).length === 0 &&
                         (docPayloads.itemAttachments?.["6.1"] || []).length ===
                           0
                       : !printIncludeCover &&
@@ -1694,12 +1695,12 @@ disabled={
                     cursor: "pointer",
                   }}
                 >
-                  <input
+<input
                     type="checkbox"
                     checked={printIncludeActivityLog}
                     onChange={(e) => setPrintIncludeActivityLog(e.target.checked)}
                   />
-                  나-2 활동 일지 (사진)
+                  나-2 캠페인·결의대회·TBM
                 </label>
                 <label
                   style={{
@@ -2622,12 +2623,28 @@ partner={
                                     onChangePayload={updateDocPayload}
                                     onChangeStatus={updateCheckStatus}
                                   />
-                                ) : item.kind === "photo_log_check" ? (
+) : item.kind === "photo_log_check" ? (
                                   <ActivityLogForm61
                                     doc={docPayloads["6.1"]}
+                                    partner={
+                                      pinProfile?.partner ||
+                                      metaInfo?.partner ||
+                                      ""
+                                    }
+                                    periodStart={campaign?.period_start || ""}
+                                    periodEnd={campaign?.period_end || ""}
+                                    attachments={
+                                      docPayloads.itemAttachments?.["6.1"] || []
+                                    }
                                     disabled={isClosed}
                                     onUpdate={(next) =>
                                       updateDocPayload("6.1", next)
+                                    }
+                                    onChangeAttachments={(nextList) =>
+                                      updateDocPayload("itemAttachments", {
+                                        ...(docPayloads.itemAttachments || {}),
+                                        "6.1": nextList,
+                                      })
                                     }
                                     onChangeStatus={(st) =>
                                       updateCheckStatus("6.1", st)
@@ -2647,25 +2664,27 @@ partner={
                                   />
                                 ) : null}
 
-<ItemPhotoAttachmentBox
-                                  itemLabel={`${item.displayNo || item.code} ${item.title}`}
-                                  title={
-                                    item.code === "4.1" || item.code === "6.1"
-                                      ? "📷 추가 현장 사진 · 증빙 첨부"
-                                      : "📷 사진 · 증빙 자료 첨부"
-                                  }
-                                  attachments={
-                                    docPayloads.itemAttachments?.[item.code] ||
-                                    []
-                                  }
-                                  disabled={isClosed}
-                                  onChange={(nextList) =>
-                                    updateDocPayload("itemAttachments", {
-                                      ...(docPayloads.itemAttachments || {}),
-                                      [item.code]: nextList,
-                                    })
-                                  }
-                                />
+{item.code !== "6.1" && (
+                                  <ItemPhotoAttachmentBox
+                                    itemLabel={`${item.displayNo || item.code} ${item.title}`}
+                                    title={
+                                      item.code === "4.1"
+                                        ? "📷 추가 현장 사진 · 증빙 첨부"
+                                        : "📷 사진 · 증빙 자료 첨부"
+                                    }
+                                    attachments={
+                                      docPayloads.itemAttachments?.[item.code] ||
+                                      []
+                                    }
+                                    disabled={isClosed}
+                                    onChange={(nextList) =>
+                                      updateDocPayload("itemAttachments", {
+                                        ...(docPayloads.itemAttachments || {}),
+                                        [item.code]: nextList,
+                                      })
+                                    }
+                                  />
+                                )}
 
                                 <div
                                   style={{

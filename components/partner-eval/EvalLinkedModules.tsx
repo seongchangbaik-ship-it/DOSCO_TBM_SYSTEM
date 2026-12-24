@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import TbmLogImportModal from "@/components/partner-eval/TbmLogImportModal";
 import {
   ActivityLogDoc61,
   ActivityLogEntry61,
   ActivityPhotoItem,
   EvalCheckStatus,
+  EvalItemAttachment,
   EvalSharedFileEntry,
+  TbmRefItem61,
   createDefaultActivityLogDoc,
   createEvalRowId,
 } from "@/lib/partnerEvalConfig";
@@ -167,12 +170,17 @@ async function compressActivityPhotoToDataUrl(
   };
 }
 
-// ---- 6.1 자체 무재해 활동 결과서 (사진 1~2장 압축 첨부) ----
+// ---- 6.1 안전캠페인, 결의대회, TBM 등 실시 (TBM 연동 + 파일 첨부 + 활동일지 작성) ----
 
 interface ActivityLogForm61Props {
   doc: ActivityLogDoc61 | undefined;
+  partner?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  attachments?: EvalItemAttachment[];
   disabled: boolean;
   onUpdate: (next: ActivityLogDoc61) => void;
+  onChangeAttachments?: (next: EvalItemAttachment[]) => void;
   onChangeStatus: (nextStatus: EvalCheckStatus) => void;
 }
 
@@ -184,14 +192,310 @@ const ACTIVITY_CATEGORIES = [
   "기타 활동",
 ];
 
+const HIDDEN_FILE_INPUT_STYLE: React.CSSProperties = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: "hidden",
+  clip: "rect(0, 0, 0, 0)",
+  whiteSpace: "nowrap",
+  border: 0,
+  pointerEvents: "none",
+};
+
+interface PdfJsViewport {
+  width: number;
+  height: number;
+}
+interface PdfJsPage {
+  getViewport: (opts: { scale: number }) => PdfJsViewport;
+  render: (opts: {
+    canvasContext: CanvasRenderingContext2D;
+    viewport: PdfJsViewport;
+  }) => { promise: Promise<void> };
+}
+interface PdfJsDoc {
+  numPages: number;
+  getPage: (n: number) => Promise<PdfJsPage>;
+}
+interface PdfJsLib {
+  GlobalWorkerOptions: { workerSrc: string };
+  getDocument: (src: { data: Uint8Array }) => { promise: Promise<PdfJsDoc> };
+}
+
+function compressFileImageToJpeg(
+  file: File,
+  maxSide = 1200,
+  quality = 0.74
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("이미지 파일을 읽지 못했습니다."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("이미지 형식을 확인해 주세요."));
+      img.onload = () => {
+        const longest = Math.max(img.width, img.height);
+        const scale = longest > maxSide ? maxSide / longest : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("이미지 압축 처리에 실패했습니다."));
+          return;
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function convertAttachedPdfToPages(
+  file: File,
+  maxPages = 15
+): Promise<string[]> {
+  const w = window as unknown as { pdfjsLib?: PdfJsLib };
+  if (!w.pdfjsLib) {
+    await new Promise<void>((resolve, reject) => {
+      const existing = document.querySelector('script[data-pdfjs="true"]');
+      if (existing) {
+        existing.addEventListener("load", () => resolve());
+        existing.addEventListener("error", () =>
+          reject(new Error("PDF 변환기를 불러오지 못했습니다."))
+        );
+        return;
+      }
+      const script = document.createElement("script");
+      script.src =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+      script.async = true;
+      script.setAttribute("data-pdfjs", "true");
+      script.onload = () => resolve();
+      script.onerror = () =>
+        reject(new Error("PDF 변환기를 불러오지 못했습니다."));
+      document.head.appendChild(script);
+    });
+  }
+
+  if (!w.pdfjsLib) {
+    throw new Error("PDF 변환기를 초기화하지 못했습니다.");
+  }
+
+  w.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  const arrayBuffer = await file.arrayBuffer();
+  const pdfDoc = await w.pdfjsLib.getDocument({
+    data: new Uint8Array(arrayBuffer),
+  }).promise;
+
+  const limit = Math.min(pdfDoc.numPages, maxPages);
+  if (pdfDoc.numPages > maxPages) {
+    alert(
+      `'${file.name}' 파일은 ${pdfDoc.numPages}페이지입니다. 용량 제한으로 앞쪽 ${maxPages}페이지만 변환합니다.`
+    );
+  }
+
+  const pages: string[] = [];
+  for (let pageNo = 1; pageNo <= limit; pageNo++) {
+    const page = await pdfDoc.getPage(pageNo);
+    const baseVp = page.getViewport({ scale: 1 });
+    const longest = Math.max(baseVp.width, baseVp.height);
+    const scale = Math.min(1.55, Math.max(1.0, 1240 / longest));
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) continue;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    pages.push(canvas.toDataURL("image/jpeg", 0.72));
+  }
+  return pages;
+}
+
 export function ActivityLogForm61({
   doc,
+  partner = "",
+  periodStart = "",
+  periodEnd = "",
+  attachments = [],
   disabled,
   onUpdate,
+  onChangeAttachments,
   onChangeStatus,
 }: ActivityLogForm61Props) {
   const safeDoc = doc || createDefaultActivityLogDoc();
+  const tbmRefs: TbmRefItem61[] = Array.isArray(safeDoc.tbmRefs)
+    ? safeDoc.tbmRefs
+    : [];
+  const entries: ActivityLogEntry61[] = Array.isArray(safeDoc.entries)
+    ? safeDoc.entries
+    : [];
+
+  const [showTbmModal, setShowTbmModal] = useState<boolean>(false);
   const [compressingId, setCompressingId] = useState<string | null>(null);
+  const [uploadingFiles, setUploadingFiles] = useState<boolean>(false);
+  const [actionNotice, setActionNotice] = useState<string>("");
+  const [isMobile, setIsMobile] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const coarseNoHover =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+    const uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(
+      navigator.userAgent || ""
+    );
+    setIsMobile(Boolean(coarseNoHover || uaMobile));
+  }, []);
+
+  const totalAttachPages = attachments.reduce(
+    (sum, att) => sum + (Array.isArray(att.pages) ? att.pages.length : 0),
+    0
+  );
+  const totalCount = tbmRefs.length + attachments.length + entries.length;
+
+  function handleImportTbm(newItems: TbmRefItem61[]) {
+    if (newItems.length === 0) return;
+    onUpdate({
+      ...safeDoc,
+      entries,
+      tbmRefs: [...tbmRefs, ...newItems],
+    });
+    setActionNotice(
+      `TBM 실시 일지 ${newItems.length}건을 불러왔습니다. 하단 [👁️ 미리보기]로 확인 후 [💾 이 항목 저장하기]를 눌러 주세요.`
+    );
+  }
+
+  function removeTbmRef(id: string) {
+    onUpdate({
+      ...safeDoc,
+      entries,
+      tbmRefs: tbmRefs.filter((r) => r.id !== id),
+    });
+  }
+
+  async function handleAttachFiles(
+    e: React.ChangeEvent<HTMLInputElement>,
+    allowPdf: boolean
+  ) {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0 || disabled || !onChangeAttachments) {
+      return;
+    }
+    const files = Array.from(fileList);
+    e.target.value = "";
+
+    const maxCount = 20;
+    const remain = maxCount - attachments.length;
+    if (remain <= 0) {
+      alert(`최대 ${maxCount}개까지 첨부할 수 있습니다.`);
+      return;
+    }
+
+    const targets = files.slice(0, remain);
+    if (files.length > remain) {
+      alert(`최대 ${maxCount}개까지 가능하여 앞쪽 ${remain}개만 추가합니다.`);
+    }
+
+    setUploadingFiles(true);
+    setActionNotice("");
+    const added: EvalItemAttachment[] = [];
+    let addedPages = 0;
+
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const file = targets[i];
+        if (file.size > 25 * 1024 * 1024) {
+          alert(`'${file.name}' 파일은 25MB를 초과하여 건너뜁니다.`);
+          continue;
+        }
+        setActionNotice(
+          `첨부 파일 처리 중... (${i + 1} / ${targets.length}) ${file.name}`
+        );
+
+        const isPdf =
+          file.type === "application/pdf" ||
+          file.name.toLowerCase().endsWith(".pdf");
+        const isImage = file.type.indexOf("image/") === 0;
+
+        if (isImage) {
+          const dataUrl = await compressFileImageToJpeg(file, 1200, 0.74);
+          added.push({
+            id: createEvalRowId("actatt"),
+            name: file.name || `첨부사진_${i + 1}.jpg`,
+            fileType: "image",
+            pages: [dataUrl],
+            caption: "",
+            uploadedAt: new Date().toISOString(),
+          });
+          addedPages += 1;
+        } else if (isPdf && allowPdf) {
+          const pages = await convertAttachedPdfToPages(file, 15);
+          if (pages.length > 0) {
+            added.push({
+              id: createEvalRowId("actatt"),
+              name: file.name,
+              fileType: "pdf",
+              pages,
+              caption: "",
+              uploadedAt: new Date().toISOString(),
+            });
+            addedPages += pages.length;
+          }
+        } else {
+          alert(
+            allowPdf
+              ? `'${file.name}'은 지원하지 않는 형식입니다. 사진(JPG/PNG) 또는 PDF 파일만 선택해 주세요.`
+              : `'${file.name}'은 사진 파일이 아닙니다. 사진(JPG/PNG)을 선택해 주세요.`
+          );
+        }
+      }
+
+      if (added.length > 0) {
+        onChangeAttachments([...attachments, ...added]);
+        setActionNotice(
+          `파일 ${added.length}건(총 ${addedPages}장)이 첨부되었습니다. 하단 [👁️ 미리보기]로 확인 후 [💾 이 항목 저장하기]를 눌러 주세요.`
+        );
+      } else {
+        setActionNotice("");
+      }
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? `파일 첨부 오류: ${err.message}`
+          : "파일을 처리하는 중 오류가 발생했습니다."
+      );
+      setActionNotice("");
+    } finally {
+      setUploadingFiles(false);
+    }
+  }
+
+  function updateAttachmentCaption(id: string, caption: string) {
+    if (!onChangeAttachments) return;
+    onChangeAttachments(
+      attachments.map((att) => (att.id === id ? { ...att, caption } : att))
+    );
+  }
+
+  function removeAttachment(id: string) {
+    if (!onChangeAttachments) return;
+    onChangeAttachments(attachments.filter((att) => att.id !== id));
+  }
 
   function addEntry() {
     const nextEntry: ActivityLogEntry61 = {
@@ -204,12 +508,21 @@ export function ActivityLogForm61({
       content: "",
       photos: [],
     };
-    onUpdate({ entries: [...safeDoc.entries, nextEntry] });
+    onUpdate({
+      ...safeDoc,
+      tbmRefs,
+      entries: [...entries, nextEntry],
+    });
+    setActionNotice(
+      "새 활동일지 입력칸이 아래에 추가되었습니다. 작성 후 [💾 이 항목 저장하기]를 눌러 주세요."
+    );
   }
 
   function updateEntry(id: string, patch: Partial<ActivityLogEntry61>) {
     onUpdate({
-      entries: safeDoc.entries.map((entry) =>
+      ...safeDoc,
+      tbmRefs,
+      entries: entries.map((entry) =>
         entry.id === id ? { ...entry, ...patch } : entry
       ),
     });
@@ -218,7 +531,9 @@ export function ActivityLogForm61({
   function removeEntry(id: string) {
     if (!window.confirm("이 활동 일지 항목을 삭제하시겠습니까?")) return;
     onUpdate({
-      entries: safeDoc.entries.filter((entry) => entry.id !== id),
+      ...safeDoc,
+      tbmRefs,
+      entries: entries.filter((entry) => entry.id !== id),
     });
   }
 
@@ -287,6 +602,7 @@ export function ActivityLogForm61({
 
   return (
     <div>
+      {/* 상단 헤더 */}
       <div
         style={{
           display: "flex",
@@ -300,25 +616,32 @@ export function ActivityLogForm61({
         }}
       >
         <div>
-<div style={{ fontWeight: 800, fontSize: 14.5, color: "#0f172a" }}>
-            나-2. 안전캠페인, 결의대회 등 실시 결과서 (사진 1~2장 압축 첨부)
+          <div style={{ fontWeight: 800, fontSize: 14.5, color: "#0f172a" }}>
+            나-2. 안전캠페인, 결의대회, TBM 등 실시
           </div>
           <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-            활동별 사진은 자동 900px 이하로 압축 저장되며, A4 인쇄 시 활동 1건당
-            1페이지로 출력됩니다. (별도 출력물이 있다면 상단 보유 체크만 해도 됩니다.)
+            TBM 실시현황 불러오기 · 파일 첨부(사진·PDF) · 활동일지 직접 작성 중
+            원하는 방식으로 등록하면 각각 <b>A4 1장</b>씩 출력됩니다.
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {!disabled && (
-            <button
-              type="button"
-              className="btn secondary"
-              onClick={addEntry}
-              style={{ padding: "5px 10px", fontSize: 12, fontWeight: 700 }}
-            >
-              + 활동 일지 추가
-            </button>
-          )}
+          <a
+            href="/tbm/status"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn secondary"
+            style={{
+              padding: "5px 10px",
+              fontSize: 12,
+              fontWeight: 700,
+              textDecoration: "none",
+              color: "#0369a1",
+              borderColor: "#bae6fd",
+              background: "#f0f9ff",
+            }}
+          >
+            TBM 실시 현황 열기 ↗
+          </a>
           <button
             type="button"
             className="btn"
@@ -337,25 +660,488 @@ export function ActivityLogForm61({
         </div>
       </div>
 
-      {safeDoc.entries.length === 0 ? (
+      {showTbmModal && (
+        <TbmLogImportModal
+          partner={partner}
+          periodStart={periodStart}
+          periodEnd={periodEnd}
+          existingRefs={tbmRefs}
+          onImport={handleImportTbm}
+          onClose={() => setShowTbmModal(false)}
+        />
+      )}
+
+      {/* 3개 메인 액션 버튼 */}
+      {!disabled && (
         <div
           style={{
-            padding: 18,
-            borderRadius: 8,
-            background: "#ffffff",
-            border: "1px dashed #cbd5e1",
-            textAlign: "center",
-            fontSize: 12.5,
-            color: "#475569",
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+            gap: 10,
+            marginBottom: 12,
           }}
         >
-          등록된 활동 일지가 없습니다.{" "}
-          <b>[+ 활동 일지 추가]</b>를 눌러 캠페인·결의대회·자체점검 결과서를
-          작성하거나, 기존 종이 자료가 있다면 위에서 <b>보유</b>를 체크해 주세요.
+          {/* 1. TBM 현황 불러오기 */}
+          <button
+            type="button"
+            disabled={uploadingFiles}
+            onClick={() => setShowTbmModal(true)}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 4,
+              padding: "14px 12px",
+              borderRadius: 10,
+              border: "1.5px solid #5eead4",
+              background: "#f0fdfa",
+              color: "#0f766e",
+              cursor: uploadingFiles ? "wait" : "pointer",
+              fontWeight: 800,
+              fontSize: 13.5,
+            }}
+          >
+            <span>📥 TBM 현황 불러오기</span>
+            <span style={{ fontSize: 11.2, fontWeight: 500, color: "#115e59" }}>
+              정기·수시 TBM 일지 선택 (1건=1장)
+            </span>
+          </button>
+
+          {/* 2. 파일 첨부 (모바일: 카메라·보관함 / PC: 사진·PDF) */}
+          {isMobile ? (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+                padding: "10px 12px",
+                borderRadius: 10,
+                border: "1.5px solid #93c5fd",
+                background: "#eff6ff",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 13,
+                  fontWeight: 800,
+                  color: "#1d4ed8",
+                }}
+              >
+                {uploadingFiles ? "⏳ 파일 처리 중..." : "📎 사진 파일 첨부"}
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  flexWrap: "wrap",
+                  justifyContent: "center",
+                }}
+              >
+                <label
+                  style={{
+                    position: "relative",
+                    padding: "5px 10px",
+                    borderRadius: 7,
+                    background: "#0284c7",
+                    color: "#ffffff",
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    cursor: uploadingFiles ? "wait" : "pointer",
+                    margin: 0,
+                  }}
+                >
+                  📷 카메라 찍기
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    disabled={uploadingFiles}
+                    style={HIDDEN_FILE_INPUT_STYLE}
+                    onChange={(e) => handleAttachFiles(e, false)}
+                  />
+                </label>
+                <label
+                  style={{
+                    position: "relative",
+                    padding: "5px 10px",
+                    borderRadius: 7,
+                    border: "1px solid #93c5fd",
+                    background: "#ffffff",
+                    color: "#1d4ed8",
+                    fontSize: 11.5,
+                    fontWeight: 800,
+                    cursor: uploadingFiles ? "wait" : "pointer",
+                    margin: 0,
+                  }}
+                >
+                  🖼️ 보관함 선택
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={uploadingFiles}
+                    style={HIDDEN_FILE_INPUT_STYLE}
+                    onChange={(e) => handleAttachFiles(e, false)}
+                  />
+                </label>
+              </div>
+            </div>
+          ) : (
+            <label
+              style={{
+                position: "relative",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 4,
+                padding: "14px 12px",
+                borderRadius: 10,
+                border: "1.5px solid #93c5fd",
+                background: "#eff6ff",
+                color: "#1d4ed8",
+                cursor: uploadingFiles ? "wait" : "pointer",
+                fontWeight: 800,
+                fontSize: 13.5,
+                margin: 0,
+              }}
+            >
+              <span>
+                {uploadingFiles
+                  ? "⏳ 파일 처리 중..."
+                  : "📎 파일 첨부 (사진 · PDF)"}
+              </span>
+              <span
+                style={{ fontSize: 11.2, fontWeight: 500, color: "#1e40af" }}
+              >
+                1장당 A4 1페이지 출력 (다중 선택)
+              </span>
+              <input
+                type="file"
+                accept="image/*,.pdf,application/pdf"
+                multiple
+                disabled={uploadingFiles}
+                style={HIDDEN_FILE_INPUT_STYLE}
+                onChange={(e) => handleAttachFiles(e, true)}
+              />
+            </label>
+          )}
+
+          {/* 3. 활동일지 작성하기 */}
+          <button
+            type="button"
+            disabled={uploadingFiles}
+            onClick={addEntry}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 4,
+              padding: "14px 12px",
+              borderRadius: 10,
+              border: "1.5px solid #fdba74",
+              background: "#fff7ed",
+              color: "#c2410c",
+              cursor: uploadingFiles ? "wait" : "pointer",
+              fontWeight: 800,
+              fontSize: 13.5,
+            }}
+          >
+            <span>✏️ 활동일지 작성하기</span>
+            <span style={{ fontSize: 11.2, fontWeight: 500, color: "#9a3412" }}>
+              캠페인·결의대회 결과서 직접 작성
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* 작업 안내 배너 */}
+      {actionNotice && (
+        <div
+          style={{
+            background: uploadingFiles ? "#fffbeb" : "#f0fdfa",
+            border: uploadingFiles
+              ? "1px solid #fcd34d"
+              : "1px solid #99f6e4",
+            color: uploadingFiles ? "#92400e" : "#0f766e",
+            borderRadius: 8,
+            padding: "8px 12px",
+            fontSize: 12.5,
+            fontWeight: 700,
+            marginBottom: 10,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <span>
+            {uploadingFiles ? "⏳ " : "✅ "}
+            {actionNotice}
+          </span>
+          {!uploadingFiles && (
+            <button
+              type="button"
+              onClick={() => setActionNotice("")}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#0f766e",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              ✕
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 등록 현황 요약 */}
+      {totalCount === 0 ? (
+        <div
+          style={{
+            border: "1.5px dashed #cbd5e1",
+            borderRadius: 10,
+            background: "#f8fafc",
+            padding: "24px 16px",
+            textAlign: "center",
+            color: "#64748b",
+            fontSize: 13,
+            lineHeight: 1.55,
+          }}
+        >
+          등록된 자료가 없습니다.
+          <br />
+          위 <b>[TBM 현황 불러오기]</b>, <b>[파일 첨부]</b>,{" "}
+          <b>[활동일지 작성하기]</b> 중 원하는 방식으로 등록해 주세요.
         </div>
       ) : (
+        <div
+          style={{
+            border: "1.5px solid #86efac",
+            borderRadius: 10,
+            background: "#f0fdf4",
+            padding: "14px 16px",
+            marginBottom: entries.length > 0 ? 12 : 0,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 14,
+              fontWeight: 900,
+              color: "#15803d",
+              marginBottom: 3,
+            }}
+          >
+            총 {totalCount}건이 등록되었습니다.
+          </div>
+          <div style={{ fontSize: 12.5, color: "#166534", lineHeight: 1.5 }}>
+            TBM 연동 <b>{tbmRefs.length}건</b> · 파일 첨부{" "}
+            <b>{attachments.length}건</b>
+            {totalAttachPages > 0 ? ` (${totalAttachPages}장)` : ""} · 활동일지
+            작성 <b>{entries.length}건</b>
+            <br />
+            하단 <b>[👁️ 미리보기]</b> 버튼으로 확인하시고,{" "}
+            <b>[💾 이 항목 저장하기]</b>를 눌러 저장해 주세요.
+          </div>
+
+          {(tbmRefs.length > 0 || attachments.length > 0) && (
+            <details style={{ marginTop: 10 }}>
+              <summary
+                style={{
+                  cursor: "pointer",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: "#334155",
+                }}
+              >
+                불러온 TBM · 첨부 파일 개별 확인 · 삭제 (
+                {tbmRefs.length + attachments.length}건)
+              </summary>
+
+              <div
+                style={{
+                  marginTop: 8,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                {tbmRefs.map((ref) => (
+                  <div
+                    key={ref.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                      background: "#ffffff",
+                      border: "1px solid #bbf7d0",
+                      borderRadius: 7,
+                      padding: "6px 10px",
+                      fontSize: 12,
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: 1, color: "#0f172a" }}>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          background:
+                            ref.kind === "regular" ? "#dbeafe" : "#ccfbf1",
+                          color:
+                            ref.kind === "regular" ? "#1d4ed8" : "#0f766e",
+                          marginRight: 6,
+                        }}
+                      >
+                        {ref.kind === "regular" ? "정기 TBM" : "수시 TBM"}
+                      </span>
+                      <b>{ref.date}</b> · {ref.teamName} · {ref.title}
+                      {ref.workerCount > 0 ? ` (${ref.workerCount}명)` : ""}
+                    </div>
+                    {!disabled && (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => removeTbmRef(ref.id)}
+                        style={{
+                          padding: "2px 7px",
+                          fontSize: 11,
+                          color: "#dc2626",
+                          flexShrink: 0,
+                        }}
+                      >
+                        삭제
+                      </button>
+                    )}
+                  </div>
+                ))}
+
+                {attachments.map((att) => (
+                  <div
+                    key={att.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                      background: "#ffffff",
+                      border: "1px solid #bfdbfe",
+                      borderRadius: 7,
+                      padding: "6px 10px",
+                      fontSize: 12,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        minWidth: 0,
+                        flex: "1 1 200px",
+                      }}
+                    >
+                      {att.pages?.[0] && (
+                        <img
+                          src={att.pages[0]}
+                          alt={att.name}
+                          style={{
+                            width: 30,
+                            height: 38,
+                            objectFit: "cover",
+                            borderRadius: 3,
+                            border: "1px solid #cbd5e1",
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div>
+                          <span
+                            style={{
+                              display: "inline-block",
+                              fontSize: 10.5,
+                              fontWeight: 800,
+                              padding: "1px 6px",
+                              borderRadius: 999,
+                              background: "#dbeafe",
+                              color: "#1d4ed8",
+                              marginRight: 6,
+                            }}
+                          >
+                            {att.fileType === "pdf" ? "PDF" : "사진"}
+                          </span>
+                          <b
+                            style={{
+                              color: "#0f172a",
+                              wordBreak: "break-all",
+                            }}
+                          >
+                            {att.name}
+                          </b>
+                          <span
+                            className="muted"
+                            style={{ marginLeft: 5, fontSize: 11 }}
+                          >
+                            ({att.pages?.length || 0}장)
+                          </span>
+                        </div>
+                        <input
+                          type="text"
+                          disabled={disabled}
+                          value={att.caption || ""}
+                          onChange={(e) =>
+                            updateAttachmentCaption(att.id, e.target.value)
+                          }
+                          placeholder="사진 설명 (선택)"
+                          style={{
+                            width: "100%",
+                            marginTop: 4,
+                            padding: "3px 6px",
+                            fontSize: 11.5,
+                            border: "1px solid #e2e8f0",
+                            borderRadius: 5,
+                            boxSizing: "border-box",
+                          }}
+                        />
+                      </div>
+                    </div>
+                    {!disabled && (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => removeAttachment(att.id)}
+                        style={{
+                          padding: "2px 7px",
+                          fontSize: 11,
+                          color: "#dc2626",
+                          flexShrink: 0,
+                        }}
+                      >
+                        삭제
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </div>
+      )}
+
+      {/* 직접 작성한 활동일지 입력 카드 */}
+      {entries.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {safeDoc.entries.map((entry, idx) => {
+          {entries.map((entry, idx) => {
             const photoCount = (entry.photos || []).length;
             const isCompressing = compressingId === entry.id;
             return (
@@ -377,7 +1163,7 @@ export function ActivityLogForm61({
                   }}
                 >
                   <b style={{ fontSize: 13.5, color: "#c2410c" }}>
-                    무재해 활동 #{idx + 1}
+                    활동일지 #{idx + 1}
                   </b>
                   {!disabled && (
                     <button

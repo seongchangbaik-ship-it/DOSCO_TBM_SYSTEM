@@ -33,6 +33,7 @@ createDefaultPpeDoc,
 import { PatrolSummaryResponse } from "@/components/partner-eval/EvalLinkedModules";
 import EduPlanPrintSheets from "@/components/partner-eval/EduPlanPrintSheets";
 import EduResultPrintSheets from "@/components/partner-eval/EduResultPrintSheets";
+import TbmPrintSheets from "@/components/partner-eval/TbmPrintSheets";
 
 interface EvalPrintBundleProps {
   campaign: EvalCampaignRow;
@@ -269,6 +270,12 @@ const appointmentDoc =
   const emergencyEduDoc = docPayloads["11.2"] || createDefaultEmergencyEduDoc();
   const ppeDoc = docPayloads["15.1"] || createDefaultPpeDoc();
 const activityLogDoc = docPayloads["6.1"] || createDefaultActivityLogDoc();
+  const tbmRefs =
+    includeActivityLog && (!onlyCode || onlyCode === "6.1")
+      ? [...(activityLogDoc.tbmRefs || [])].sort((a, b) =>
+          (a.date || "").localeCompare(b.date || "")
+        )
+      : [];
   const activityEntries =
     includeActivityLog && (!onlyCode || onlyCode === "6.1")
       ? activityLogDoc.entries || []
@@ -324,9 +331,9 @@ const CHECK_ONLY_CODES = [
     return Array.isArray(list) ? list : [];
   }
 
-  function showItemPhotos(code: string): boolean {
+function showItemPhotos(code: string): boolean {
     if (onlyCode) return onlyCode === code;
-    if (code === "6.1") return includeActivityLog || includeDocs;
+    if (code === "6.1") return includeActivityLog;
     return includeDocs;
   }
 
@@ -347,11 +354,12 @@ const CHECK_ONLY_CODES = [
     const groups: SheetGroup[] = [];
     let pendingImages: EvalItemAttachment[] = [];
 
+const imgsPerPage = code === "6.1" ? 1 : 2;
     const flushImages = () => {
-      for (let i = 0; i < pendingImages.length; i += 2) {
+      for (let i = 0; i < pendingImages.length; i += imgsPerPage) {
         groups.push({
           kind: "images",
-          items: pendingImages.slice(i, i + 2),
+          items: pendingImages.slice(i, i + imgsPerPage),
         });
       }
       pendingImages = [];
@@ -504,8 +512,9 @@ const CHECK_ONLY_CODES = [
     (it) => showItemPhotos(it.code) && getItemPhotos(it.code).length > 0
   );
 
-  if (
+if (
     onlyCode === "6.1" &&
+    tbmRefs.length === 0 &&
     activityEntries.length === 0 &&
     getItemPhotos("6.1").length === 0
   ) {
@@ -520,10 +529,10 @@ const CHECK_ONLY_CODES = [
           fontWeight: 700,
         }}
       >
-        작성된 안전캠페인·결의대회 활동 일지나 첨부 사진이 없습니다.
+        등록된 TBM 일지 · 첨부 파일 · 활동 일지가 없습니다.
         <br />
         <span style={{ fontSize: 12, fontWeight: 400, color: "#64748b" }}>
-          작성 화면에서 활동 일지를 추가하거나 사진을 첨부한 뒤 다시 미리보기를 확인해 주세요.
+          작성 화면에서 [TBM 현황 불러오기], [파일 첨부], [활동일지 작성하기]로 등록한 뒤 다시 미리보기를 확인해 주세요.
         </span>
       </div>
     );
@@ -554,10 +563,11 @@ const CHECK_ONLY_CODES = [
     );
   }
 
-  if (
+if (
     !includeCover &&
     !includeChecklist &&
     !includeDocs &&
+    tbmRefs.length === 0 &&
     activityEntries.length === 0 &&
     !shouldPrintPatrol &&
     !hasAnyItemPhotos
@@ -2097,7 +2107,22 @@ style={{
         </>
       )}
 
-      {/* ========== 4. [별첨 6.1] 자체 무재해 활동 결과서 (활동 1건당 1장) ========== */}
+{/* ========== 4. [별첨 6.1] 안전캠페인, 결의대회, TBM 등 실시 ========== */}
+      {tbmRefs.length > 0 && (() => {
+        const priorPageExists = hasPriorPage;
+        hasPriorPage = true;
+        return (
+          <TbmPrintSheets
+            tbmRefs={tbmRefs}
+            companyName={companyDisplay}
+            hasPriorPage={priorPageExists}
+            sheetBaseStyle={SHEET_BASE_STYLE}
+          />
+        );
+      })()}
+
+      {renderItemPhotoSheets("6.1")}
+
       {activityEntries.map((entry, idx) => {
         const photos = entry.photos || [];
         return (
@@ -2205,9 +2230,7 @@ style={{
         );
       })}
 
-{renderItemPhotoSheets("6.1")}
-
-      {/* ========== 단순 체크 · 파일 연동 항목 첨부 증빙 사진 ========== */}
+{/* ========== 단순 체크 · 파일 연동 항목 첨부 증빙 사진 ========== */}
       {CHECK_ONLY_CODES.map((c) => (
         <React.Fragment key={`chk_photos_${c}`}>
           {renderItemPhotoSheets(c)}

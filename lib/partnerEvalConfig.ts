@@ -142,10 +142,10 @@ hint: "직책·성명·소속·선임일·직무내용 표 직접 작성·출력
     displayNo: "나-2",
     groupCode: "나",
     section: "나",
-    title: "안전캠페인, 결의대회 등 실시",
+title: "안전캠페인, 결의대회, TBM 등 실시",
     kind: "photo_log_check",
     defaultStatus: "미작성",
-    hint: "자체 활동 결과서 직접 작성·출력 (사진 1~2장 압축 첨부 지원)",
+hint: "TBM 현황 불러오기(1건=1장) · 파일 첨부(사진·PDF) · 활동일지 작성",
     supportsNotApplicable: true,
   },
 {
@@ -375,8 +375,25 @@ export interface ActivityLogEntry61 {
   photos: ActivityPhotoItem[];
 }
 
+export interface TbmRefItem61 {
+  id: string;
+  kind: "regular" | "spot";
+  weekId?: string;
+  companyId?: string;
+  teamId?: string;
+  weekLabel?: string;
+  spotId?: string;
+  date: string;
+  companyName: string;
+  teamName: string;
+  title: string;
+  leaderName: string;
+  workerCount: number;
+}
+
 export interface ActivityLogDoc61 {
   entries: ActivityLogEntry61[];
+  tbmRefs?: TbmRefItem61[];
 }
 
 export interface EmergencyCompanyRow {
@@ -926,9 +943,7 @@ export function createDefaultOrgChartDoc(
 }
 
 export function createDefaultActivityLogDoc(): ActivityLogDoc61 {
-  return {
-    entries: [],
-  };
+  return { entries: [], tbmRefs: [] };
 }
 
 export function createDefaultEmergencyDoc(): EmergencyDoc111 {
