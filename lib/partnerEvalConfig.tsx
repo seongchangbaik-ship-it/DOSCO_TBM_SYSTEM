@@ -203,6 +203,7 @@ hint: "TBM 현황 불러오기(1건=1장) · 파일 첨부(사진·PDF) · 활�
     kind: "check",
     defaultStatus: "미작성",
     hint: "사용 물질별 물질안전보건자료(MSDS) 보유 여부 확인 후 체크",
+    supportsNotApplicable: true,
   },
   {
     code: "13.1",
@@ -215,7 +216,7 @@ hint: "TBM 현황 불러오기(1건=1장) · 파일 첨부(사진·PDF) · 활�
     hint: "검진 결과서·실시 확인서 보유 여부 체크",
     separateAttachAllowed: true,
   },
-  {
+{
     code: "14.1",
     displayNo: "다-5",
     groupCode: "다",
@@ -224,6 +225,7 @@ hint: "TBM 현황 불러오기(1건=1장) · 파일 첨부(사진·PDF) · 활�
     kind: "check",
     defaultStatus: "미작성",
     hint: "현장 MSDS 비치·게시 여부 확인 후 보유 체크",
+    supportsNotApplicable: true,
   },
   {
     code: "15.1",
