@@ -1890,13 +1890,13 @@ disabled={
       )}
 
       {/* 상단 고정 헤더 */}
-      <header
-        style={{ display: !hubSelected && !showPrintPreview ? "none" : undefined }}
+<header
         className="no-print editor-screen"
         style={{
           background: "#0f172a",
           color: "#f8fafc",
           padding: "12px 18px",
+          display: !hubSelected && !showPrintPreview ? "none" : undefined,
         }}
       >
         <div
