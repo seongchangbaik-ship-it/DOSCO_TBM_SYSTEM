@@ -463,6 +463,7 @@ export interface EduResultRow41 {
   content: string;
   instructor: string;
   note: string;
+  sourceLogId?: string;
 }
 
 export interface EduResultDoc41 {

@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
+import EduLogImportModal from "@/components/partner-eval/EduLogImportModal";
 import {
   EVAL_LINK_PATHS,
   EduResultDoc41,
@@ -21,6 +22,9 @@ export const EVAL_FORM_EXTRA_CODES: string[] = ["4.1", "7.2", "11.2"];
 
 interface EvalFormsExtraProps {
   code: string;
+  partner?: string;
+  periodStart?: string;
+  periodEnd?: string;
   disabled: boolean;
   docPayloads: EvalDocPayloads;
   onChangePayload: <K extends keyof EvalDocPayloads>(
@@ -123,15 +127,24 @@ function FormHeaderBar({
 
 function EduResultForm41({
   doc,
+  partner = "",
+  periodStart = "",
+  periodEnd = "",
   disabled,
   onUpdate,
   onMarkComplete,
 }: {
   doc: EduResultDoc41;
+  partner?: string;
+  periodStart?: string;
+  periodEnd?: string;
   disabled: boolean;
   onUpdate: (next: EduResultDoc41) => void;
   onMarkComplete: () => void;
 }) {
+  const [showImportModal, setShowImportModal] = useState<boolean>(false);
+  const [importNotice, setImportNotice] = useState<string>("");
+
   function addRow(eduTypePreset: string) {
     const newRow: EduResultRow41 = {
       id: createEvalRowId("edures"),
@@ -156,33 +169,105 @@ function EduResultForm41({
     onUpdate({ rows: doc.rows.filter((r) => r.id !== id) });
   }
 
+  function handleImportRows(importedRows: EduResultRow41[]) {
+    if (importedRows.length === 0) return;
+    onUpdate({ rows: [...doc.rows, ...importedRows] });
+    setImportNotice(
+      `교육 실시 일지 ${importedRows.length}건을 불러왔습니다. 내용 확인 후 하단 [💾 이 항목 저장하기]를 눌러 저장해 주세요.`
+    );
+  }
+
   return (
     <div>
       <FormHeaderBar
         title="나-1. 안전보건교육 (정기/특별/채용/관리감독자/MSDS)"
-        desc="교육 실시 내역을 입력하면 A4 출력물에 그대로 반영됩니다. 기존 교육일지·서명부는 별도로 열거나 첨부할 수 있습니다."
+        desc="교육 실시 내역을 직접 입력하거나 법정교육 실시현황에서 선택해 불러올 수 있습니다."
         disabled={disabled}
         onMarkComplete={onMarkComplete}
         extraActions={
-          <a
-            href={EVAL_LINK_PATHS.education}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn secondary"
-            style={{
-              padding: "5px 10px",
-              fontSize: 12,
-              fontWeight: 700,
-              textDecoration: "none",
-              color: "#0369a1",
-              borderColor: "#bae6fd",
-              background: "#f0f9ff",
-            }}
-          >
-            안전보건 법정교육 페이지 열기 ↗
-          </a>
+          <>
+            {!disabled && (
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setShowImportModal(true)}
+                style={{
+                  padding: "5px 10px",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  color: "#0f766e",
+                  borderColor: "#99f6e4",
+                  background: "#f0fdfa",
+                }}
+              >
+                📥 교육 실시 데이터 가져오기
+              </button>
+            )}
+            <a
+              href={EVAL_LINK_PATHS.education}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn secondary"
+              style={{
+                padding: "5px 10px",
+                fontSize: 12,
+                fontWeight: 700,
+                textDecoration: "none",
+                color: "#0369a1",
+                borderColor: "#bae6fd",
+                background: "#f0f9ff",
+              }}
+            >
+              안전보건 법정교육 페이지 열기 ↗
+            </a>
+          </>
         }
       />
+
+      {importNotice && (
+        <div
+          style={{
+            background: "#f0fdfa",
+            border: "1px solid #99f6e4",
+            color: "#0f766e",
+            borderRadius: 8,
+            padding: "8px 12px",
+            fontSize: 12.5,
+            fontWeight: 700,
+            marginBottom: 10,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <span>✅ {importNotice}</span>
+          <button
+            type="button"
+            onClick={() => setImportNotice("")}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "#0f766e",
+              fontWeight: 800,
+              cursor: "pointer",
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {showImportModal && (
+        <EduLogImportModal
+          partner={partner}
+          periodStart={periodStart}
+          periodEnd={periodEnd}
+          existingRows={doc.rows}
+          onImport={handleImportRows}
+          onClose={() => setShowImportModal(false)}
+        />
+      )}
 
       {!disabled && (
         <div
@@ -777,6 +862,9 @@ function EmergencyEduForm112({
 
 export default function EvalFormsExtra({
   code,
+  partner,
+  periodStart,
+  periodEnd,
   disabled,
   docPayloads,
   onChangePayload,
@@ -787,6 +875,9 @@ export default function EvalFormsExtra({
     return (
       <EduResultForm41
         doc={doc}
+        partner={partner || docPayloads["1.1"]?.companyName || ""}
+        periodStart={periodStart}
+        periodEnd={periodEnd}
         disabled={disabled}
         onUpdate={(next) => onChangePayload("4.1", next)}
         onMarkComplete={() => onChangeStatus("4.1", "보유")}

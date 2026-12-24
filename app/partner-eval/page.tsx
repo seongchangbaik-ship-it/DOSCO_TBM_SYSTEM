@@ -2588,8 +2588,15 @@ partner={
                                   />
 ) : EVAL_FORM_EXTRA_CODES.indexOf(item.code) !==
                                   -1 ? (
-                                  <EvalFormsExtra
+<EvalFormsExtra
                                     code={item.code}
+                                    partner={
+                                      pinProfile?.partner ||
+                                      metaInfo?.partner ||
+                                      ""
+                                    }
+                                    periodStart={campaign?.period_start || ""}
+                                    periodEnd={campaign?.period_end || ""}
                                     disabled={isClosed}
                                     docPayloads={docPayloads}
                                     onChangePayload={updateDocPayload}
