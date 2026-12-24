@@ -40,6 +40,7 @@ import EvalFormsExtra, {
 import EvalPrintBundle from "@/components/partner-eval/EvalPrintBundle";
 import EmergencyOrgForm111 from "@/components/partner-eval/EmergencyOrgForm111";
 import PpeLedgerForm151 from "@/components/partner-eval/PpeLedgerForm151";
+import SiteInspectionPortalView from "@/components/partner-eval/SiteInspectionPortalView";
 import {
   ActivityLogForm61,
   EVAL_SHARED_FILE_CODES,
