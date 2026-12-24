@@ -1333,8 +1333,8 @@ if (code === "7.2") {
                       type="button"
                       className="btn secondary"
                       style={{ padding: "2px 8px", fontSize: 11, color: "#dc2626" }}
-                      onClick={() =>
-                        onUpdate({
+onClick={() =>
+                        onChangePayload("7.2", {
                           ...doc,
                           monthlySheets: sheets.filter((x) => x.id !== sh.id),
                         })
