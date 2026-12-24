@@ -56,6 +56,24 @@ function isEsrojisPartner(partner: string): boolean {
   return (partner || "").indexOf("에스로지스") !== -1;
 }
 
+const PARTNER_DEFAULT_INSPECTORS: Record<string, string> = {
+  다인스틸: "유정호",
+  나로스틸: "홍정원",
+  세현스틸: "박필광",
+  에스로지스: "박선영",
+};
+
+function getDefaultInspectorForPartner(partner: string, fallback = ""): string {
+  const p = (partner || "").trim();
+  const keys = Object.keys(PARTNER_DEFAULT_INSPECTORS);
+  for (let i = 0; i < keys.length; i++) {
+    if (p.indexOf(keys[i]) !== -1) {
+      return PARTNER_DEFAULT_INSPECTORS[keys[i]];
+    }
+  }
+  return fallback;
+}
+
 function todayYmd(): string {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -75,11 +93,13 @@ function buildSheet(
     ? ["1공장 출하", "2공장 출하", "지게차"]
     : getSiteInspectionLocations(partner);
   const itemDefs = isEsrojisPartner(partner) ? ESROJIS_ITEMS : STANDARD_ITEMS;
+  const resolvedInspector =
+    (inspectorName || "").trim() || getDefaultInspectorForPartner(partner);
   return {
     id: createEvalRowId("insp_portal"),
     inspectionDate,
     partnerName: partner,
-    inspectorName,
+    inspectorName: resolvedInspector,
     locations: locNames.map((name, idx) => ({ id: `loc_${idx + 1}`, name })),
     checkRows: itemDefs.map((it) => ({
       id: createEvalRowId("chk"),
@@ -131,8 +151,12 @@ export default function SiteInspectionPortalView({
 }: SiteInspectionPortalViewProps) {
   const [tab, setTab] = useState<"write" | "list">("write");
   const [sheets, setSheets] = useState<SiteInspectionMonthlySheet72[]>([]);
+const resolvedInspector = useMemo(
+    () => getDefaultInspectorForPartner(partner, defaultInspector),
+    [partner, defaultInspector]
+  );
   const [draft, setDraft] = useState<SiteInspectionMonthlySheet72>(() =>
-    buildSheet(partner, defaultInspector)
+    buildSheet(partner, resolvedInspector)
   );
   const [printTarget, setPrintTarget] = useState<SiteInspectionMonthlySheet72 | null>(null);
   const [savedBanner, setSavedBanner] = useState<string>("");
@@ -154,8 +178,8 @@ export default function SiteInspectionPortalView({
     } catch {
       setSheets([]);
     }
-    setDraft(buildSheet(partner, defaultInspector));
-  }, [partner, defaultInspector]);
+setDraft(buildSheet(partner, resolvedInspector));
+  }, [partner, resolvedInspector]);
 
   function persistSheets(next: SiteInspectionMonthlySheet72[]) {
     setSheets(next);
@@ -167,14 +191,17 @@ export default function SiteInspectionPortalView({
     }
   }
 
-  function cycleResult(rowId: string, locId: string) {
+function setResultValue(rowId: string, locId: string, nextVal: "○" | "X") {
     setDraft((prev) => ({
       ...prev,
       checkRows: prev.checkRows.map((r) => {
         if (r.id !== rowId) return r;
         const cur = r.results?.[locId] || "";
-        const nextVal: "○" | "X" | "" = cur === "" ? "○" : cur === "○" ? "X" : "";
-        return { ...r, results: { ...(r.results || {}), [locId]: nextVal } };
+        const resolvedVal: "○" | "X" | "" = cur === nextVal ? "" : nextVal;
+        return {
+          ...r,
+          results: { ...(r.results || {}), [locId]: resolvedVal },
+        };
       }),
     }));
   }
@@ -216,13 +243,32 @@ export default function SiteInspectionPortalView({
     }));
   }
 
-  function handleSaveDraft() {
-    const exists = sheets.some((s) => s.id === draft.id);
+function handleSaveDraft() {
+    const normalizedDraft: SiteInspectionMonthlySheet72 = {
+      ...draft,
+      inspectorName:
+        (draft.inspectorName || "").trim() || resolvedInspector,
+      checkRows: draft.checkRows.map((row) => {
+        const nextResults: Record<string, "○" | "X" | ""> = {
+          ...(row.results || {}),
+        };
+        for (const loc of draft.locations) {
+          if (nextResults[loc.id] !== "X") {
+            nextResults[loc.id] = "○";
+          }
+        }
+        return { ...row, results: nextResults };
+      }),
+    };
+    const exists = sheets.some((s) => s.id === normalizedDraft.id);
     const next = exists
-      ? sheets.map((s) => (s.id === draft.id ? draft : s))
-      : [draft, ...sheets];
+      ? sheets.map((s) => (s.id === normalizedDraft.id ? normalizedDraft : s))
+      : [normalizedDraft, ...sheets];
+    setDraft(normalizedDraft);
     persistSheets(next);
-    setSavedBanner(`${draft.inspectionDate} 현장 순회 점검일지가 저장되었습니다.`);
+    setSavedBanner(
+      `${normalizedDraft.inspectionDate} 현장 순회 점검일지가 저장되었습니다. (미체크 항목은 양호 ○로 자동 반영)`
+    );
     setTab("list");
   }
 
@@ -419,24 +465,50 @@ export default function SiteInspectionPortalView({
                   <tr key={row.id}>
                     <td style={{ border: "1px solid #cbd5e1", padding: 6, textAlign: "center", fontWeight: 700 }}>{row.category}</td>
                     <td style={{ border: "1px solid #cbd5e1", padding: 6 }}>{row.itemText}</td>
-                    {draft.locations.map((loc) => {
+{draft.locations.map((loc) => {
                       const val = row.results?.[loc.id] || "";
                       return (
                         <td key={`${row.id}_${loc.id}`} style={{ border: "1px solid #cbd5e1", padding: 4, textAlign: "center" }}>
-                          <button
-                            type="button"
-                            className="btn secondary"
-                            onClick={() => cycleResult(row.id, loc.id)}
-                            style={{
-                              padding: "3px 8px",
-                              fontSize: 12,
-                              fontWeight: 800,
-                              color: val === "X" ? "#dc2626" : val === "○" ? "#15803d" : "#64748b",
-                              background: val === "X" ? "#fef2f2" : val === "○" ? "#f0fdf4" : "#ffffff",
-                            }}
-                          >
-                            {val === "○" ? "○ 양호" : val === "X" ? "X 불량" : "-"}
-                          </button>
+                          <div style={{ display: "inline-flex", gap: 4 }}>
+                            <button
+                              type="button"
+                              onClick={() => setResultValue(row.id, loc.id, "○")}
+                              style={{
+                                padding: "3px 7px",
+                                fontSize: 11.5,
+                                fontWeight: 800,
+                                borderRadius: 6,
+                                cursor: "pointer",
+                                border:
+                                  val === "○"
+                                    ? "1.5px solid #15803d"
+                                    : "1px solid #cbd5e1",
+                                background: val === "○" ? "#dcfce7" : "#ffffff",
+                                color: val === "○" ? "#15803d" : "#475569",
+                              }}
+                            >
+                              ○ 양호
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setResultValue(row.id, loc.id, "X")}
+                              style={{
+                                padding: "3px 7px",
+                                fontSize: 11.5,
+                                fontWeight: 800,
+                                borderRadius: 6,
+                                cursor: "pointer",
+                                border:
+                                  val === "X"
+                                    ? "1.5px solid #dc2626"
+                                    : "1px solid #cbd5e1",
+                                background: val === "X" ? "#fee2e2" : "#ffffff",
+                                color: val === "X" ? "#dc2626" : "#475569",
+                              }}
+                            >
+                              X 불량
+                            </button>
+                          </div>
                         </td>
                       );
                     })}
@@ -495,10 +567,10 @@ export default function SiteInspectionPortalView({
           </div>
 
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button
+<button
               type="button"
               className="btn secondary"
-              onClick={() => setDraft(buildSheet(partner, defaultInspector))}
+              onClick={() => setDraft(buildSheet(partner, resolvedInspector))}
             >
               새 일지 초기화
             </button>

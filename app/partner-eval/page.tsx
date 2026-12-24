@@ -2974,8 +2974,8 @@ partner={
         )}
       </main>
 
-{/* 하단 고정 저장 바 */}
-      {campaign && (
+{/* 하단 고정 저장 바 (평가 서류 준비 화면에서만 표시) */}
+      {campaign && !(hubSelected && portalMode === "inspection") && (
         <div
           className="no-print editor-screen"
           style={{
