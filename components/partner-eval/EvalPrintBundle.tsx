@@ -35,6 +35,7 @@ import EduPlanPrintSheets from "@/components/partner-eval/EduPlanPrintSheets";
 import { resolveEmergencyOrgTree } from "@/components/partner-eval/EmergencyOrgForm111";
 import EduResultPrintSheets from "@/components/partner-eval/EduResultPrintSheets";
 import TbmPrintSheets from "@/components/partner-eval/TbmPrintSheets";
+import PpeLedgerPrintSheets from "@/components/partner-eval/PpeLedgerPrintSheets";
 
 interface EvalPrintBundleProps {
   campaign: EvalCampaignRow;
@@ -2600,83 +2601,24 @@ style={{
           )}
           {renderItemPhotoSheets("11.2")}
 
-          {/* 15.1 개인보호구 지급대장 */}
-          {showDoc("15.1") && (
-          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
-            <DocHeader
-              codeLabel="[별첨 15.1]"
-              title="개인보호구 지급대장"
-              companyLabel={companyDisplay}
-              campaignTitle={campaign.title}
-            />
-
-            <div
-              style={{
-                fontSize: 10.5,
-                color: "#334155",
-                marginBottom: 8,
-              }}
-            >
-              ※ 출력 후 실제 보호구 수령인이 우측 <b>[수령 서명]</b> 칸에 직접
-              서명해 주세요.
-            </div>
-
-            <table style={TABLE_STYLE}>
-              <thead>
-                <tr>
-                  <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
-                  <th style={{ ...TH_STYLE, width: "11%" }}>성명</th>
-                  <th style={{ ...TH_STYLE, width: "12%" }}>직책/소속</th>
-                  <th style={{ ...TH_STYLE, width: "15%" }}>지급 품목</th>
-                  <th style={{ ...TH_STYLE, width: "12%" }}>규격/사이즈</th>
-                  <th style={{ ...TH_STYLE, width: "7%" }}>수량</th>
-                  <th style={{ ...TH_STYLE, width: "13%" }}>지급일</th>
-                  <th style={{ ...TH_STYLE, width: "12%" }}>비고</th>
-                  <th style={{ ...TH_STYLE, width: "13%" }}>수령 서명</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ppeDoc.rows.map((row, idx) => (
-                  <tr key={`pr_ppe_${row.id}`}>
-                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
-                      {idx + 1}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
-                      {row.workerName}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.role}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.itemName}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.spec}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.quantity}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.issuedDate}
-                    </td>
-                    <td style={TD_STYLE}>{row.note}</td>
-                    <td style={{ ...TD_STYLE, height: 30 }} />
-                  </tr>
-                ))}
-                {Array.from({ length: effectivePpeBlankRows }).map((_, idx) => (
-                  <tr key={`pr_ppe_blank_${idx}`}>
-                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
-                      {ppeDoc.rows.length + idx + 1}
-                    </td>
-                    {Array.from({ length: 8 }).map((__, cIdx) => (
-                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-          )}
+{/* 15.1 개인보호구 지급대장 (월별 · 라인 대표 일괄 수령 양식) */}
+          {showDoc("15.1") && (() => {
+            const priorPageExists = hasPriorPage;
+            hasPriorPage = true;
+            return (
+              <PpeLedgerPrintSheets
+                doc={ppeDoc}
+                partner={partner}
+                companyName={companyDisplay}
+                ceoName={ceoName}
+                policyCeoName={policyDoc.ceoName}
+                evalYear={campaign.eval_year}
+                extraBlankRows={effectivePpeBlankRows}
+                hasPriorPage={priorPageExists}
+                sheetBaseStyle={SHEET_BASE_STYLE}
+              />
+            );
+          })()}
           {renderItemPhotoSheets("15.1")}
         </>
       )}
