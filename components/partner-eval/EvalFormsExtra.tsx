@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import EduLogImportModal from "@/components/partner-eval/EduLogImportModal";
 import {
-EVAL_LINK_PATHS,
+  EVAL_LINK_PATHS,
   EduResultAttachment41,
   EduResultDoc41,
   EduResultRow41,
@@ -422,7 +422,6 @@ function EduResultForm41({
         />
       )}
 
-      {/* 등록 버튼 2종 (데이터 가져오기 / 파일 첨부) */}
       {!disabled && (
         <div
           style={{
@@ -496,7 +495,6 @@ function EduResultForm41({
         </div>
       )}
 
-      {/* 최근 작업 안내 */}
       {actionNotice && (
         <div
           style={{
@@ -538,7 +536,6 @@ function EduResultForm41({
         </div>
       )}
 
-      {/* 등록 현황 요약 (간단한 한 줄 표 대신 건수 안내만 표시) */}
       {totalCount === 0 ? (
         <div
           style={{
@@ -796,49 +793,18 @@ function EduResultForm41({
       )}
     </div>
   );
-}// ---- 나-3 (7.2) 현장 안전점검 ----
+}
 
-const PARTNER_LINE_PRESETS: Record<string, string[]> = {
-  다인스틸: ["P5", "P9", "P10", "P5(야간)", "P9(야간)"],
-  나로스틸: ["C1", "P1", "P7", "P8", "P7(야간)"],
-  세현스틸: [
-    "SL2",
-    "SL5",
-    "SCP1",
-    "SCP2",
-    "1공무",
-    "2공무",
-    "1품질",
-    "2품질",
-```tsx
-],
-      에스로지스: ["1출하", "2출하"],
-    };
+// ---- 나-3 (7.2) 현장 안전점검 ----
 
-function getDefaultInspectionLocations(partner?: string): string[] {
-```[cite: 68, 77]
+const PARTNER_INSPECTION_LOCATIONS: Record<string, string[]> = {
+  다인스틸: ["P5", "P9", "P10"],
+  나로스틸: ["C1", "P1", "P7", "P8"],
+  세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
+  에스로지스: ["1공장 출하", "2공장 출하", "지게차"],
+};
 
-### 2. `components/partner-eval/PpeLedgerForm151.tsx` — 라인 프리셋에서 `(야간)` 제거(선택)
-교체할 코드:
-```ts
-const PARTNER_LINE_PRESETS: Record<string, string[]> = {
-  다인스틸: ["P5", "P9", "P10", "P5(야간)", "P9(야간)"],
-  나로스틸: ["C1", "P1", "P7", "P8", "P7(야간)"],
-  세현스틸: [
-    "SL2",
-    "SL5",
-    "SCP1",
-    "SCP2",
-    "1공무",
-    "2공무",
-    "1품질",
-    "2품질",
-```tsx
-],
-      에스로지스: ["1출하", "2출하"],
-    };
-
-function getDefaultInspectionLocations(partner?: string): string[] {
+export function getDefaultInspectionLocations(partner?: string): string[] {
   const p = (partner || "").trim();
   const keys = Object.keys(PARTNER_INSPECTION_LOCATIONS);
   for (let i = 0; i < keys.length; i++) {
@@ -860,33 +826,36 @@ function SiteInspectionForm72({
   onUpdate: (next: SiteInspectionDoc72) => void;
   onMarkComplete: () => void;
 }) {
-  function addRow(kindPreset: string) {
+  const locationPresets = getDefaultInspectionLocations(partner);
+
+  function addRow(kindPreset: string, locationPreset = "") {
     const newRow: SiteInspectionRow72 = {
       id: createEvalRowId("insp"),
       inspectionDate: getTodayYmd(),
       kind: kindPreset,
-      location: "",
+      location: locationPreset,
       inspector: "",
       findingText: "",
       actionText: "",
       note: "",
     };
-    onUpdate({ rows: [...doc.rows, newRow] });
+    onUpdate({ ...doc, rows: [...doc.rows, newRow] });
   }
 
   function updateRow(id: string, patch: Partial<SiteInspectionRow72>) {
     onUpdate({
+      ...doc,
       rows: doc.rows.map((r) => (r.id === id ? { ...r, ...patch } : r)),
     });
   }
 
   function removeRow(id: string) {
-    onUpdate({ rows: doc.rows.filter((r) => r.id !== id) });
+    onUpdate({ ...doc, rows: doc.rows.filter((r) => r.id !== id) });
   }
 
   return (
     <div>
-<FormHeaderBar
+      <FormHeaderBar
         title="나-3. 현장 안전점검 실시 기록"
         desc="업체 자체 현장 순회점검 및 개선 조치 내역을 직접 작성하고 저장·출력하여 제출해 주세요. (관리자 순회점검과 별도)"
         disabled={disabled}
@@ -912,6 +881,24 @@ function SiteInspectionForm72({
               style={{ padding: "4px 10px", fontSize: 12, fontWeight: 700 }}
             >
               + {kindName} 추가
+            </button>
+          ))}
+          {locationPresets.map((locName) => (
+            <button
+              key={`loc_${locName}`}
+              type="button"
+              className="btn secondary"
+              onClick={() => addRow("정기순회", locName)}
+              style={{
+                padding: "4px 10px",
+                fontSize: 12,
+                fontWeight: 700,
+                background: "#f0f9ff",
+                borderColor: "#bae6fd",
+                color: "#0369a1",
+              }}
+            >
+              + {locName} 점검
             </button>
           ))}
         </div>
@@ -946,7 +933,7 @@ function SiteInspectionForm72({
                     fontSize: 12.5,
                   }}
                 >
-입력된 현장 안전점검 기록이 없습니다. 위 버튼으로 점검 항목을
+                  입력된 현장 안전점검 기록이 없습니다. 위 버튼으로 점검 항목을
                   추가해 직접 작성해 주세요.
                 </td>
               </tr>
@@ -1051,8 +1038,6 @@ function SiteInspectionForm72({
           </tbody>
         </table>
       </div>
-
-{/* 원청 순회점검 요약표 연동 제거됨 */}
     </div>
   );
 }
@@ -1295,7 +1280,7 @@ export default function EvalFormsExtra({
     );
   }
 
-if (code === "7.2") {
+  if (code === "7.2") {
     const doc = docPayloads["7.2"] || createDefaultSiteInspectionDoc();
     return (
       <SiteInspectionForm72

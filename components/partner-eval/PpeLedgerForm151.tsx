@@ -60,17 +60,27 @@ const EXTRA_PPE_SUGGESTIONS: string[] = [
   "방열장갑",
 ];
 
-const PARTNER_INSPECTION_LOCATIONS: Record<string, string[]> = {
+const PARTNER_LINE_PRESETS: Record<string, string[]> = {
   다인스틸: ["P5", "P9", "P10"],
   나로스틸: ["C1", "P1", "P7", "P8"],
-  세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
-  에스로지스: ["1공장 출하", "2공장 출하", "지게차"],
+  세현스틸: [
+    "SL2",
+    "SL5",
+    "SCP1",
+    "SCP2",
+    "1공무",
+    "2공무",
+    "1품질",
+    "2품질",
+  ],
+  에스로지스: ["1출하", "2출하"],
 };
 
-function getDefaultInspectionLocations(partner?: string): string[] {
+const PARTNER_DEFAULT_CEO: Record<string, string> = {
   다인스틸: "유정호",
   나로스틸: "홍정원",
   세현스틸: "박필광",
+  에스로지스: "박선영",
 };
 
 export function getDefaultCeoByPartner(
