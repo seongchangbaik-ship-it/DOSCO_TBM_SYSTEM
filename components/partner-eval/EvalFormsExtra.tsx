@@ -798,9 +798,20 @@ function EduResultForm41({
   );
 }// ---- 나-3 (7.2) 현장 안전점검 ----
 
-const PARTNER_LINE_PRESETS: Record<string, string[]> = {
+const PARTNER_INSPECTION_LOCATIONS: Record<string, string[]> = {
   다인스틸: ["P5", "P9", "P10"],
   나로스틸: ["C1", "P1", "P7", "P8"],
+  세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
+  에스로지스: ["1공장 출하", "2공장 출하", "지게차"],
+};
+```[cite: 68, 77]
+
+### 2. `components/partner-eval/PpeLedgerForm151.tsx` — 라인 프리셋에서 `(야간)` 제거(선택)
+교체할 코드:
+```ts
+const PARTNER_LINE_PRESETS: Record<string, string[]> = {
+  다인스틸: ["P5", "P9", "P10", "P5(야간)", "P9(야간)"],
+  나로스틸: ["C1", "P1", "P7", "P8", "P7(야간)"],
   세현스틸: [
     "SL2",
     "SL5",
@@ -810,19 +821,10 @@ const PARTNER_LINE_PRESETS: Record<string, string[]> = {
     "2공무",
     "1품질",
     "2품질",
-  ],
-  에스로지스: ["1출하", "2출하"],
-};
-```[cite: 68]
-
-* **검증:** `7.2` 점검장소 및 `15.1` 라인 버튼에 `(야간)`이 노출되지 않고 주간조 라인만 뜨면 정상입니다[cite: 68, 77].
-
-### 터미널 푸시/배포 코드
-```powershell
-git add .
-git status
-git commit -m "feat(partner-eval): exclude night-shift presets from site inspection and PPE lines"
-git push
+```tsx
+      ],
+      에스로지스: ["1출하", "2출하"],
+    };
 
 function getDefaultInspectionLocations(partner?: string): string[] {
   const p = (partner || "").trim();
