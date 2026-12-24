@@ -27,9 +27,7 @@ interface AdminDocViewerModalProps {
   onClose: () => void;
 }
 
-const VIEWER_SINGLE_OPTIONS = EVAL_ITEMS.filter(
-  (it) => it.kind === "write" || it.kind === "photo_log_check"
-).map((it) => ({
+const VIEWER_SINGLE_OPTIONS = EVAL_ITEMS.map((it) => ({
   code: it.code,
   label: `${it.displayNo} ${it.title}`,
 }));
@@ -274,11 +272,16 @@ export default function AdminDocViewerModal({
                 }}
               >
                 <option value="">전체 묶음 보기</option>
-                {VIEWER_SINGLE_OPTIONS.map((opt) => (
-                  <option key={opt.code} value={opt.code}>
-                    {opt.label}
-                  </option>
-                ))}
+{VIEWER_SINGLE_OPTIONS.map((opt) => {
+                  const pCount =
+                    mergedPayloads.itemAttachments?.[opt.code]?.length || 0;
+                  return (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
+                      {pCount > 0 ? ` (사진 ${pCount})` : ""}
+                    </option>
+                  );
+                })}
               </select>
             </label>
 

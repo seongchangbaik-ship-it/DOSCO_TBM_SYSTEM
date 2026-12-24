@@ -509,6 +509,15 @@ export interface EmergencyEduDoc112 {
   rows: EmergencyEduRow112[];
 }
 
+export interface EvalItemAttachment {
+  id: string;
+  name: string;
+  fileType: "image" | "pdf";
+  pages: string[];
+  caption: string;
+  uploadedAt: string;
+}
+
 export interface EvalDocPayloads {
   "1.1"?: PolicyDoc11;
   "1.2"?: EduPlanDoc12;
@@ -523,6 +532,7 @@ export interface EvalDocPayloads {
   "15.1"?: PpeDoc151;
   "17.2"?: PreventionDoc172;
   "18.1"?: AccidentHistoryDoc181;
+  itemAttachments?: Record<string, EvalItemAttachment[]>;
 }
 
 // ---- Supabase DB Row 타입 ----

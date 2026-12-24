@@ -58,6 +58,7 @@ const EDU_TYPE_TITLES: Record<string, string> = {
 
 const TBL: React.CSSProperties = {
   width: "100%",
+  minWidth: 0,
   borderCollapse: "collapse",
   fontSize: 10.2,
   lineHeight: 1.35,
@@ -387,117 +388,101 @@ export default function EduResultPrintSheets({
 
           return (
             <React.Fragment key={`full_log_${log.id}_${refRow.id}`}>
-              {/* 1페이지: 교육일지 본문 */}
+{/* 1페이지: 교육일지 본문 */}
               <section className={sheetClass()} style={LOG_SHEET_STYLE}>
                 <div
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    gap: 12,
-                    marginBottom: 9,
+                    gap: 16,
+                    marginBottom: 10,
                     borderBottom: "2px solid #0f172a",
-                    paddingBottom: 7,
+                    paddingBottom: 8,
                   }}
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <h2
                       style={{
-                        margin: "0 0 3px 0",
+                        margin: "0 0 4px 0",
                         fontSize: 19,
                         fontWeight: 900,
-                        letterSpacing: "0.04em",
+                        letterSpacing: "0.03em",
                         color: "#0f172a",
+                        lineHeight: 1.25,
+                        wordBreak: "keep-all",
                       }}
                     >
                       안전보건교육 실시 일지
                     </h2>
-                    <div style={{ fontSize: 10, color: "#334155" }}>
+                    <div
+                      style={{
+                        fontSize: 10,
+                        color: "#334155",
+                        lineHeight: 1.35,
+                        wordBreak: "keep-all",
+                      }}
+                    >
                       {log.legal_basis || ""}
                     </div>
                   </div>
 
                   {!log.hide_approval && (
-                    <table
+                    <div
                       style={{
-                        width: "auto",
+                        width: 180,
                         flexShrink: 0,
-                        borderCollapse: "collapse",
-                        fontSize: 10,
+                        marginLeft: "auto",
+                        display: "grid",
+                        gridTemplateColumns: "22px 1fr 1fr 1fr",
+                        border: "1px solid #0f172a",
+                        background: "#ffffff",
+                        fontSize: 9.5,
                         textAlign: "center",
+                        boxSizing: "border-box",
                       }}
                     >
-                      <tbody>
-                        <tr>
-                          <th
-                            rowSpan={2}
-                            style={{
-                              border: "1px solid #334155",
-                              background: "#f1f5f9",
-                              padding: "3px 4px",
-                              width: 22,
-                              lineHeight: 1.35,
-                            }}
-                          >
-                            결
-                            <br />재
-                          </th>
-                          <th
-                            style={{
-                              border: "1px solid #334155",
-                              background: "#f1f5f9",
-                              padding: "3px 5px",
-                              width: 50,
-                            }}
-                          >
-                            담당
-                          </th>
-                          <th
-                            style={{
-                              border: "1px solid #334155",
-                              background: "#f1f5f9",
-                              padding: "3px 5px",
-                              width: 50,
-                            }}
-                          >
-                            검토
-                          </th>
-                          <th
-                            style={{
-                              border: "1px solid #334155",
-                              background: "#f1f5f9",
-                              padding: "3px 5px",
-                              width: 50,
-                            }}
-                          >
-                            확인
-                          </th>
-                        </tr>
-                        <tr>
-                          <td
-                            style={{
-                              border: "1px solid #334155",
-                              height: 38,
-                              width: 50,
-                            }}
-                          />
-                          <td
-                            style={{
-                              border: "1px solid #334155",
-                              height: 38,
-                              width: 50,
-                            }}
-                          />
-                          <td
-                            style={{
-                              border: "1px solid #334155",
-                              height: 38,
-                              width: 50,
-                            }}
-                          />
-                        </tr>
-                      </tbody>
-                    </table>
+                      <div
+                        style={{
+                          gridRow: "1 / span 2",
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          background: "#f1f5f9",
+                          fontWeight: 800,
+                          borderRight: "1px solid #0f172a",
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        <span>결</span>
+                        <span>재</span>
+                      </div>
+                      {["담당", "검토", "확인"].map((lb, idx) => (
+                        <div
+                          key={lb}
+                          style={{
+                            background: "#f1f5f9",
+                            fontWeight: 800,
+                            padding: "3px 2px",
+                            borderBottom: "1px solid #0f172a",
+                            borderRight: idx < 2 ? "1px solid #0f172a" : "none",
+                            textAlign: "center",
+                          }}
+                        >
+                          {lb}
+                        </div>
+                      ))}
+                      {[0, 1, 2].map((idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            height: 36,
+                            borderRight: idx < 2 ? "1px solid #0f172a" : "none",
+                          }}
+                        />
+                      ))}
+                    </div>
                   )}
                 </div>
 
@@ -511,8 +496,12 @@ export default function EduResultPrintSheets({
                       </td>
                       <th style={{ ...TH, width: "16%" }}>교육 일자</th>
                       <td style={{ ...TD, width: "34%" }}>
-                        {log.edu_date}{" "}
-                        {log.edu_duration ? `(${log.edu_duration})` : ""}
+{log.edu_date}{" "}
+                        {log.edu_duration
+                          ? log.edu_duration.indexOf("(") !== -1
+                            ? log.edu_duration
+                            : `(${log.edu_duration})`
+                          : ""}
                       </td>
                     </tr>
                     <tr>

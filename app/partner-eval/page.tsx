@@ -45,6 +45,8 @@ import {
   EvalRosterWorker,
   SharedFilesPanel,
 } from "@/components/partner-eval/EvalLinkedModules";
+import ItemPhotoAttachmentBox from "@/components/partner-eval/ItemPhotoAttachmentBox";
+
 interface EvalCampaignSummary {
   id: string;
   title: string;
@@ -1601,10 +1603,12 @@ return (
                 <button
                   type="button"
                   className="btn"
-                  disabled={
+disabled={
                     previewOnlyItem
                       ? previewOnlyItem.code === "6.1" &&
-                        (docPayloads["6.1"]?.entries || []).length === 0
+                        (docPayloads["6.1"]?.entries || []).length === 0 &&
+                        (docPayloads.itemAttachments?.["6.1"] || []).length ===
+                          0
                       : !printIncludeCover &&
                         !printIncludeChecklist &&
                         !printIncludeDocs &&
@@ -2264,11 +2268,9 @@ const riskFiles =
                           item.supportsNotApplicable
                             ? ["보유", "미보유", "해당없음", "미작성"]
                             : ["보유", "미보유", "미작성"];
-                        const hasExpandableArea =
-                          item.kind === "write" ||
-                          item.kind === "photo_log_check" ||
-                          item.kind === "patrol_check" ||
-                          item.kind === "file_check";
+const itemPhotoCount = (
+                          docPayloads.itemAttachments?.[item.code] || []
+                        ).length;
 
                         return (
                           <div
@@ -2474,37 +2476,55 @@ flexShrink: 0,
                                   </a>
                                 )}
 
-                                {hasExpandableArea && (
-                                  <button
-                                    type="button"
-                                    className="btn secondary"
-                                    onClick={() =>
-                                      setExpandedCode(
-                                        isExpanded ? null : item.code
-                                      )
-                                    }
-                                    style={{
-                                      padding: "5px 10px",
-                                      fontSize: 12,
-                                      fontWeight: 700,
-                                      color: "#5b21b6",
-                                      borderColor: "#ddd6fe",
-                                      background: isExpanded
-                                        ? "#ede9fe"
-                                        : "#f5f3ff",
-                                    }}
-                                  >
-                                    {isExpanded
-                                      ? "▲ 닫기"
-                                      : item.kind === "write"
-                                      ? "✏️ 작성 양식 열기"
-                                      : item.kind === "photo_log_check"
-                                      ? "📷 활동 일지 열기"
-                                      : item.kind === "patrol_check"
-                                      ? "📊 점검 요약 보기"
-                                      : "📥 자료 확인"}
-                                  </button>
-                                )}
+<button
+                                  type="button"
+                                  className="btn secondary"
+                                  onClick={() =>
+                                    setExpandedCode(
+                                      isExpanded ? null : item.code
+                                    )
+                                  }
+                                  style={{
+                                    padding: "5px 10px",
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    color: "#5b21b6",
+                                    borderColor: "#ddd6fe",
+                                    background: isExpanded
+                                      ? "#ede9fe"
+                                      : "#f5f3ff",
+                                  }}
+                                >
+                                  {isExpanded
+                                    ? "▲ 닫기"
+                                    : item.kind === "write"
+                                    ? `✏️ 작성 양식 열기${
+                                        itemPhotoCount > 0
+                                          ? ` (사진 ${itemPhotoCount})`
+                                          : ""
+                                      }`
+                                    : item.kind === "photo_log_check"
+                                    ? `📷 활동 일지 열기${
+                                        itemPhotoCount > 0
+                                          ? ` (사진 ${itemPhotoCount})`
+                                          : ""
+                                      }`
+                                    : item.kind === "patrol_check"
+                                    ? `📊 점검 요약 보기${
+                                        itemPhotoCount > 0
+                                          ? ` (사진 ${itemPhotoCount})`
+                                          : ""
+                                      }`
+                                    : item.kind === "file_check"
+                                    ? `📥 자료 확인${
+                                        itemPhotoCount > 0
+                                          ? ` (사진 ${itemPhotoCount})`
+                                          : ""
+                                      }`
+                                    : itemPhotoCount > 0
+                                    ? `📷 사진 첨부 (${itemPhotoCount})`
+                                    : "📷 사진·증빙 첨부"}
+                                </button>
                               </div>
                             </div>
 
@@ -2526,8 +2546,8 @@ flexShrink: 0,
                               />
                             </div>
 
-{/* 확장 영역 (Step 4 작성 양식 / Step 6 연동 모듈 연결 지점) */}
-                            {isExpanded && hasExpandableArea && (
+{/* 확장 영역 (Step 4 작성 양식 / Step 6 연동 모듈 + 전 항목 사진 첨부) */}
+                            {isExpanded && (
                               <div
                                 style={{
                                   marginTop: 10,
@@ -2627,67 +2647,110 @@ partner={
                                   />
                                 ) : null}
 
-{(item.kind === "write" ||
-                                  item.kind === "photo_log_check") && (
+<ItemPhotoAttachmentBox
+                                  itemLabel={`${item.displayNo || item.code} ${item.title}`}
+                                  title={
+                                    item.code === "4.1" || item.code === "6.1"
+                                      ? "📷 추가 현장 사진 · 증빙 첨부"
+                                      : "📷 사진 · 증빙 자료 첨부"
+                                  }
+                                  attachments={
+                                    docPayloads.itemAttachments?.[item.code] ||
+                                    []
+                                  }
+                                  disabled={isClosed}
+                                  onChange={(nextList) =>
+                                    updateDocPayload("itemAttachments", {
+                                      ...(docPayloads.itemAttachments || {}),
+                                      [item.code]: nextList,
+                                    })
+                                  }
+                                />
+
+                                <div
+                                  style={{
+                                    marginTop: 14,
+                                    paddingTop: 12,
+                                    borderTop: "1px dashed #cbd5e1",
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center",
+                                    flexWrap: "wrap",
+                                    gap: 10,
+                                  }}
+                                >
+                                  <div style={{ fontSize: 12.5 }}>
+                                    {isClosed ? (
+                                      <span className="muted">
+                                        마감된 회차입니다. [미리보기]로 작성
+                                        내용을 확인하거나 출력할 수 있습니다.
+                                      </span>
+                                    ) : itemSavedTimes[item.code] &&
+                                      !isDirty ? (
+                                      <span
+                                        style={{
+                                          color: "#15803d",
+                                          fontWeight: 800,
+                                        }}
+                                      >
+                                        ✅ 저장되었습니다 (
+                                        {itemSavedTimes[item.code]})
+                                      </span>
+                                    ) : itemSavedTimes[item.code] ? (
+                                      <span
+                                        style={{
+                                          color: "#b45309",
+                                          fontWeight: 700,
+                                        }}
+                                      >
+                                        최근 저장 {itemSavedTimes[item.code]} ·
+                                        추가 변경사항이 있습니다.
+                                      </span>
+                                    ) : (
+                                      <span className="muted">
+                                        작성 후 [미리보기]로 확인하거나
+                                        [저장하기]를 눌러 주세요.
+                                      </span>
+                                    )}
+                                  </div>
+
                                   <div
                                     style={{
-                                      marginTop: 14,
-                                      paddingTop: 12,
-                                      borderTop: "1px dashed #cbd5e1",
                                       display: "flex",
-                                      justifyContent: "space-between",
-                                      alignItems: "center",
+                                      gap: 8,
                                       flexWrap: "wrap",
-                                      gap: 10,
                                     }}
                                   >
-                                    <div style={{ fontSize: 12.5 }}>
-                                      {isClosed ? (
-                                        <span className="muted">
-                                          마감된 회차입니다. [미리보기]로 작성
-                                          내용을 확인하거나 출력할 수 있습니다.
-                                        </span>
-                                      ) : itemSavedTimes[item.code] &&
-                                        !isDirty ? (
-                                        <span
-                                          style={{
-                                            color: "#15803d",
-                                            fontWeight: 800,
-                                          }}
-                                        >
-                                          ✅ 저장되었습니다 (
-                                          {itemSavedTimes[item.code]})
-                                        </span>
-                                      ) : itemSavedTimes[item.code] ? (
-                                        <span
-                                          style={{
-                                            color: "#b45309",
-                                            fontWeight: 700,
-                                          }}
-                                        >
-                                          최근 저장 {itemSavedTimes[item.code]}{" "}
-                                          · 추가 변경사항이 있습니다.
-                                        </span>
-                                      ) : (
-                                        <span className="muted">
-                                          작성 후 [미리보기]로 확인하거나
-                                          [저장하기]를 눌러 주세요.
-                                        </span>
-                                      )}
-                                    </div>
-
-                                    <div
+                                    <button
+                                      type="button"
+                                      className="btn secondary"
+                                      onClick={() =>
+                                        handleOpenSinglePreview(
+                                          item.code,
+                                          `${item.displayNo || item.code} ${
+                                            item.title
+                                          }`
+                                        )
+                                      }
                                       style={{
-                                        display: "flex",
-                                        gap: 8,
-                                        flexWrap: "wrap",
+                                        color: "#0369a1",
+                                        borderColor: "#bae6fd",
+                                        background: "#f0f9ff",
+                                        fontWeight: 800,
+                                        padding: "8px 16px",
+                                        fontSize: 13,
                                       }}
                                     >
+                                      👁️ 미리보기
+                                    </button>
+
+                                    {!isClosed && (
                                       <button
                                         type="button"
-                                        className="btn secondary"
+                                        className="btn"
+                                        disabled={isClosed || saving}
                                         onClick={() =>
-                                          handleOpenSinglePreview(
+                                          handleSaveItem(
                                             item.code,
                                             `${item.displayNo || item.code} ${
                                               item.title
@@ -2695,64 +2758,37 @@ partner={
                                           )
                                         }
                                         style={{
-                                          color: "#0369a1",
-                                          borderColor: "#bae6fd",
-                                          background: "#f0f9ff",
+                                          background: "#1d4ed8",
+                                          borderColor: "#1d4ed8",
                                           fontWeight: 800,
-                                          padding: "8px 16px",
+                                          padding: "8px 18px",
                                           fontSize: 13,
+                                          minWidth: 136,
                                         }}
                                       >
-                                        👁️ 미리보기
+                                        {savingItemCode === item.code || saving
+                                          ? "저장 중..."
+                                          : "💾 이 항목 저장하기"}
                                       </button>
+                                    )}
 
-{!isClosed && (
-                                        <button
-                                          type="button"
-                                          className="btn"
-                                          disabled={isClosed || saving}
-                                          onClick={() =>
-                                            handleSaveItem(
-                                              item.code,
-                                              `${item.displayNo || item.code} ${
-                                                item.title
-                                              }`
-                                            )
-                                          }
-                                          style={{
-                                            background: "#1d4ed8",
-                                            borderColor: "#1d4ed8",
-                                            fontWeight: 800,
-                                            padding: "8px 18px",
-                                            fontSize: 13,
-                                            minWidth: 136,
-                                          }}
-                                        >
-                                          {savingItemCode === item.code ||
-                                          saving
-                                            ? "저장 중..."
-                                            : "💾 이 항목 저장하기"}
-                                        </button>
-                                      )}
-
-                                      <button
-                                        type="button"
-                                        className="btn secondary"
-                                        onClick={() => setExpandedCode(null)}
-                                        style={{
-                                          color: "#475569",
-                                          borderColor: "#cbd5e1",
-                                          background: "#ffffff",
-                                          fontWeight: 800,
-                                          padding: "8px 14px",
-                                          fontSize: 13,
-                                        }}
-                                      >
-                                        ▲ 접기
-                                      </button>
-                                    </div>
+                                    <button
+                                      type="button"
+                                      className="btn secondary"
+                                      onClick={() => setExpandedCode(null)}
+                                      style={{
+                                        color: "#475569",
+                                        borderColor: "#cbd5e1",
+                                        background: "#ffffff",
+                                        fontWeight: 800,
+                                        padding: "8px 14px",
+                                        fontSize: 13,
+                                      }}
+                                    >
+                                      ▲ 접기
+                                    </button>
                                   </div>
-                                )}
+                                </div>
                               </div>
                             )}
                           </div>

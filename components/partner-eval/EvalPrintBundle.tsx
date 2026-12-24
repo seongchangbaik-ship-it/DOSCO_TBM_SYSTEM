@@ -9,8 +9,9 @@ import {
   EvalCheckEntry,
   EvalCheckStatus,
 EVAL_RISK_SOURCE_CODES,
-  EvalDocKind,
+EvalDocKind,
   EvalDocPayloads,
+  EvalItemAttachment,
   EvalPlantKey,
   EvalSharedFileEntry,
   calculateEvalProgress,
@@ -306,7 +307,208 @@ const effectivePpeBlankRows = Math.max(0, Math.min(20, ppeExtraBlankRows));
     today.getMonth() + 1
   ).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
-if (onlyCode === "6.1" && activityEntries.length === 0) {
+const CHECK_ONLY_CODES = [
+    "3.1",
+    "8.1",
+    "12.2",
+    "13.1",
+    "14.1",
+    "16.1",
+    "17.1",
+    "17.2",
+  ];
+  const itemAttachmentsMap = docPayloads.itemAttachments || {};
+
+  function getItemPhotos(code: string): EvalItemAttachment[] {
+    const list = itemAttachmentsMap[code];
+    return Array.isArray(list) ? list : [];
+  }
+
+  function showItemPhotos(code: string): boolean {
+    if (onlyCode) return onlyCode === code;
+    if (code === "6.1") return includeActivityLog || includeDocs;
+    return includeDocs;
+  }
+
+  function renderItemPhotoSheets(code: string): React.ReactNode {
+    if (!showItemPhotos(code)) return null;
+    const list = getItemPhotos(code);
+    if (list.length === 0) return null;
+
+    const itemDef = EVAL_ITEMS.find((it) => it.code === code);
+    const labelText = itemDef
+      ? `${itemDef.displayNo} ${itemDef.title}`
+      : code;
+
+    type SheetGroup =
+      | { kind: "images"; items: EvalItemAttachment[] }
+      | { kind: "pdf"; item: EvalItemAttachment; pageUrl: string; pageNo: number; total: number };
+
+    const groups: SheetGroup[] = [];
+    let pendingImages: EvalItemAttachment[] = [];
+
+    const flushImages = () => {
+      for (let i = 0; i < pendingImages.length; i += 2) {
+        groups.push({
+          kind: "images",
+          items: pendingImages.slice(i, i + 2),
+        });
+      }
+      pendingImages = [];
+    };
+
+    for (let i = 0; i < list.length; i++) {
+      const att = list[i];
+      if (!att.pages || att.pages.length === 0) continue;
+      if (att.fileType === "pdf") {
+        flushImages();
+        for (let p = 0; p < att.pages.length; p++) {
+          groups.push({
+            kind: "pdf",
+            item: att,
+            pageUrl: att.pages[p],
+            pageNo: p + 1,
+            total: att.pages.length,
+          });
+        }
+      } else {
+        pendingImages.push(att);
+      }
+    }
+    flushImages();
+
+    if (groups.length === 0) return null;
+
+    return groups.map((group, gIdx) => {
+      if (group.kind === "pdf") {
+        return (
+          <section
+            key={`ip_pdf_${code}_${group.item.id}_${group.pageNo}`}
+            className={nextSheetClass()}
+            style={{
+              ...SHEET_BASE_STYLE,
+              padding: "7mm 8mm",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                fontSize: 9.8,
+                color: "#334155",
+                borderBottom: "1.5px solid #0f172a",
+                paddingBottom: 4,
+                marginBottom: 6,
+                gap: 8,
+              }}
+            >
+              <b style={{ wordBreak: "keep-all" }}>
+                [{labelText}] {group.item.caption || group.item.name}
+                {group.total > 1 ? ` (${group.pageNo} / ${group.total})` : ""}
+              </b>
+              <span style={{ whiteSpace: "nowrap", fontWeight: 700 }}>
+                {companyDisplay}
+              </span>
+            </div>
+            <img
+              src={group.pageUrl}
+              alt={`${labelText} 첨부 ${group.pageNo}`}
+              style={{
+                width: "100%",
+                maxHeight: "242mm",
+                objectFit: "contain",
+                display: "block",
+                margin: "0 auto",
+              }}
+            />
+          </section>
+        );
+      }
+
+      const isSingle = group.items.length === 1;
+      return (
+        <section
+          key={`ip_img_${code}_${gIdx}`}
+          className={nextSheetClass()}
+          style={{
+            ...SHEET_BASE_STYLE,
+            padding: "10mm 11mm",
+          }}
+        >
+          <DocHeader
+            title={`${labelText} — 첨부 사진`}
+            companyLabel={companyDisplay}
+          />
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+            }}
+          >
+            {group.items.map((att) => (
+              <div
+                key={`ip_one_${att.id}`}
+                className="avoid-break"
+                style={{
+                  border: "1px solid #0f172a",
+                  borderRadius: 4,
+                  padding: 8,
+                  textAlign: "center",
+                  background: "#ffffff",
+                }}
+              >
+                <img
+                  src={att.pages[0]}
+                  alt={att.caption || att.name}
+                  style={{
+                    width: "100%",
+                    maxHeight: isSingle
+                      ? att.caption
+                        ? "210mm"
+                        : "225mm"
+                      : att.caption
+                      ? "104mm"
+                      : "110mm",
+                    objectFit: "contain",
+                    display: "block",
+                    margin: "0 auto",
+                  }}
+                />
+                {att.caption && (
+                  <div
+                    style={{
+                      marginTop: 6,
+                      fontSize: 10.8,
+                      fontWeight: 700,
+                      color: "#1e293b",
+                    }}
+                  >
+                    {att.caption}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+    });
+  }
+
+  const hasAnyItemPhotos = EVAL_ITEMS.some(
+    (it) => showItemPhotos(it.code) && getItemPhotos(it.code).length > 0
+  );
+
+  if (
+    onlyCode === "6.1" &&
+    activityEntries.length === 0 &&
+    getItemPhotos("6.1").length === 0
+  ) {
     return (
       <div
         style={{
@@ -318,10 +520,35 @@ if (onlyCode === "6.1" && activityEntries.length === 0) {
           fontWeight: 700,
         }}
       >
-        작성된 안전캠페인·결의대회 활동 일지가 없습니다.
+        작성된 안전캠페인·결의대회 활동 일지나 첨부 사진이 없습니다.
         <br />
         <span style={{ fontSize: 12, fontWeight: 400, color: "#64748b" }}>
-          작성 화면에서 [+ 활동 일지 추가]를 눌러 내용을 입력한 뒤 다시 미리보기를 확인해 주세요.
+          작성 화면에서 활동 일지를 추가하거나 사진을 첨부한 뒤 다시 미리보기를 확인해 주세요.
+        </span>
+      </div>
+    );
+  }
+
+  if (
+    onlyCode &&
+    CHECK_ONLY_CODES.indexOf(onlyCode) !== -1 &&
+    getItemPhotos(onlyCode).length === 0
+  ) {
+    return (
+      <div
+        style={{
+          ...SHEET_BASE_STYLE,
+          textAlign: "center",
+          padding: "48px 20px",
+          color: "#475569",
+          fontSize: 13.5,
+          fontWeight: 700,
+        }}
+      >
+        이 항목에 첨부된 사진·증빙 자료가 없습니다.
+        <br />
+        <span style={{ fontSize: 12, fontWeight: 400, color: "#64748b" }}>
+          작성 화면 하단의 [사진 · 증빙 자료 첨부]에서 사진을 올린 뒤 다시 미리보기를 확인해 주세요.
         </span>
       </div>
     );
@@ -332,7 +559,8 @@ if (onlyCode === "6.1" && activityEntries.length === 0) {
     !includeChecklist &&
     !includeDocs &&
     activityEntries.length === 0 &&
-    !shouldPrintPatrol
+    !shouldPrintPatrol &&
+    !hasAnyItemPhotos
   ) {
     return (
       <div
@@ -1185,11 +1413,12 @@ style={{
                         </span>
                       </div>
                     </div>
-                  </div>
+</div>
                 </div>
               </section>
             );
           })()}
+          {renderItemPhotoSheets("1.1")}
 
 {/* 1.2 연간 안전보건교육계획 (C안) */}
           {showDoc("1.2") && (() => {
@@ -1207,6 +1436,7 @@ style={{
               />
             );
           })()}
+          {renderItemPhotoSheets("1.2")}
 
           {/* 2.1 안전보건관리 선임 현황 */}
           {showDoc("2.1") && (
@@ -1267,11 +1497,12 @@ style={{
               </tbody>
             </table>
 
-            <div style={{ marginTop: 12, fontSize: 10.5, color: "#475569" }}>
+<div style={{ marginTop: 12, fontSize: 10.5, color: "#475569" }}>
               ※ 선임장 사본이 있는 경우 본 현황표 뒤에 첨부해 주세요.
             </div>
           </section>
           )}
+          {renderItemPhotoSheets("2.1")}
 
           {/* 2.2 안전보건관리 조직도 */}
           {showDoc("2.2") && (
@@ -1512,11 +1743,12 @@ style={{
                       </div>
                     ))}
                   </div>
-                </>
+</>
               )}
 </div>
           </section>
           )}
+          {renderItemPhotoSheets("2.2")}
 
           {/* 11.1 비상연락망 */}
           {showDoc("11.1") && (
@@ -1630,9 +1862,20 @@ style={{
             </div>
           </section>
           )}
+          {renderItemPhotoSheets("11.1")}
 
 {/* 나-1 안전보건교육 실시 결과 (원본 교육일지 + 첨부 사진/PDF) */}
           {showDoc("4.1") && (() => {
+            const hasEduContent =
+              (eduResultDoc.rows || []).length > 0 ||
+              (eduResultDoc.attachments || []).length > 0;
+            if (
+              onlyCode === "4.1" &&
+              !hasEduContent &&
+              getItemPhotos("4.1").length > 0
+            ) {
+              return null;
+            }
             const priorPageExists = hasPriorPage;
             hasPriorPage = true;
             return (
@@ -1645,6 +1888,7 @@ style={{
               />
             );
           })()}
+          {renderItemPhotoSheets("4.1")}
 
           {/* 나-3 현장 안전점검 실시 기록 */}
           {showDoc("7.2") && (
@@ -1680,7 +1924,7 @@ style={{
                     <td style={TD_STYLE}>{row.note}</td>
                   </tr>
                 ))}
-                {Array.from({ length: siteInspBlankCount }).map((_, idx) => (
+{Array.from({ length: siteInspBlankCount }).map((_, idx) => (
                   <tr key={`pr_insp_blank_${idx}`}>
                     <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
                       {idx + 1}
@@ -1694,6 +1938,7 @@ style={{
             </table>
           </section>
           )}
+          {renderItemPhotoSheets("7.2")}
 
           {/* 다-2 비상 시 교육·훈련 실시 결과 */}
           {showDoc("11.2") && (
@@ -1759,7 +2004,7 @@ style={{
               <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 10 }}>
                 {formatKoreanDate(todayYmd)}
               </div>
-              <div style={{ fontSize: 14, fontWeight: 900 }}>
+<div style={{ fontSize: 14, fontWeight: 900 }}>
                 {companyDisplay} &nbsp;&nbsp; 대표{" "}
                 <span style={{ display: "inline-block", minWidth: 72 }}>
                   {ceoName || policyDoc.ceoName || "____________"}
@@ -1769,6 +2014,7 @@ style={{
             </div>
           </section>
           )}
+          {renderItemPhotoSheets("11.2")}
 
           {/* 15.1 개인보호구 지급대장 */}
           {showDoc("15.1") && (
@@ -1842,11 +2088,12 @@ style={{
                       <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
                     ))}
                   </tr>
-))}
+                ))}
               </tbody>
             </table>
           </section>
           )}
+          {renderItemPhotoSheets("15.1")}
         </>
       )}
 
@@ -1957,6 +2204,15 @@ style={{
           </section>
         );
       })}
+
+{renderItemPhotoSheets("6.1")}
+
+      {/* ========== 단순 체크 · 파일 연동 항목 첨부 증빙 사진 ========== */}
+      {CHECK_ONLY_CODES.map((c) => (
+        <React.Fragment key={`chk_photos_${c}`}>
+          {renderItemPhotoSheets(c)}
+        </React.Fragment>
+      ))}
 
       {/* ========== 5. [별첨 7.2] 안전 순회점검 및 개선 결과 요약표 ========== */}
       {shouldPrintPatrol && (
