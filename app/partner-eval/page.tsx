@@ -1983,43 +1983,12 @@ disabled={
           display: !hubSelected ? "none" : undefined,
         }}
       >
-        {portalMode === "inspection" ? (
-          <div className="card" style={{ padding: 24 }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: 8,
-                marginBottom: 14,
-              }}
-            >
-              <div>
-                <h1 style={{ margin: 0, fontSize: 20 }}>
-                  🛡️ {pinProfile?.partner || metaInfo?.partner || ""} 현장 안전점검
-                </h1>
-                <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
-                  일지 작성과 점검 현황(출력) 탭을 다음 단계에서 바로 연결합니다.
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => setHubSelected(false)}
-              >
-                ← 메뉴 선택으로
-              </button>
-            </div>
-            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <span className="pill" style={{ background: "#f0fdfa", color: "#0f766e" }}>
-                일지 작성 (준비중)
-              </span>
-              <span className="pill" style={{ background: "#f1f5f9", color: "#334155" }}>
-                점검 현황 · 출력 (준비중)
-              </span>
-            </div>
-          </div>
+{portalMode === "inspection" ? (
+          <SiteInspectionPortalView
+            partner={pinProfile?.partner || metaInfo?.partner || ""}
+            defaultInspector={pinProfile?.ceo_name || ""}
+            onBackToHub={() => setHubSelected(false)}
+          />
         ) : !campaign ? (
           <div className="card" style={{ textAlign: "center", padding: 36 }}>
             <b style={{ fontSize: 16 }}>현재 오픈된 평가 회차가 없습니다.</b>
