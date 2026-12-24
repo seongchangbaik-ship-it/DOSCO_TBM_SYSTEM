@@ -5,7 +5,11 @@ import {
   ALL_MONTHS,
   EduPlanApprovalMode,
   EduPlanV2Item,
+  formatEduDayLabel,
+  formatEduDayShort,
   formatPlannedMonthsLabel,
+  getDefaultEduAuthor,
+  getMonthSessions,
 } from "@/lib/eduPlanV2";
 import type { EduPlanDoc12 } from "@/lib/partnerEvalConfig";
 
@@ -189,37 +193,66 @@ function formatYearMonthDot(ymd: string, fallbackYear: number): string {
   return `${fallbackYear}. 1.`;
 }
 
-function formatSummaryActual(item: EduPlanV2Item): string {
+function renderSummaryActualLines(item: EduPlanV2Item): React.ReactNode {
   const done = [...(item.completedMonths || [])].sort((a, b) => a - b);
   if (done.length > 0) {
-    return done
-      .map((m) => {
-        const dt = (item.monthActualDates?.[String(m)] || "").trim();
-        return dt ? `${m}월(${dt})` : `${m}월 완료`;
-      })
-      .join(", ");
+    const labels: string[] = [];
+    for (let i = 0; i < done.length; i++) {
+      const m = done[i];
+      const sessions = getMonthSessions(item, m);
+      for (let j = 0; j < sessions.length; j++) {
+        labels.push(formatEduDayLabel(m, sessions[j].day));
+      }
+    }
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {labels.map((lb, idx) => (
+          <div key={`sa_${idx}`}>{lb}</div>
+        ))}
+      </div>
+    );
   }
   return (item.actualDate || "").trim();
 }
 
-function formatSummaryContent(item: EduPlanV2Item): string {
+function renderSummaryContent(item: EduPlanV2Item): React.ReactNode {
   const done = [...(item.completedMonths || [])].sort((a, b) => a - b);
-  const customEntries = done
-    .map((m) => {
-      const txt = (item.monthContents?.[String(m)] || "").trim();
-      return txt ? `${m}월: ${txt}` : "";
-    })
-    .filter(Boolean);
-  if (customEntries.length > 0) {
-    return customEntries.join(" / ");
+  const defaultTxt = (item.content || "").trim();
+  const customLines: string[] = [];
+  let hasDifferentContent = false;
+
+  for (let i = 0; i < done.length; i++) {
+    const m = done[i];
+    const sessions = getMonthSessions(item, m);
+    for (let j = 0; j < sessions.length; j++) {
+      const txt = (sessions[j].content || "").trim();
+      if (!txt) continue;
+      if (txt !== defaultTxt) {
+        hasDifferentContent = true;
+      }
+      const dateLabel = sessions[j].day.trim()
+        ? formatEduDayLabel(m, sessions[j].day)
+        : `${m}월`;
+      customLines.push(`${dateLabel}: ${txt}`);
+    }
   }
-  return item.content || "-";
+
+  if (hasDifferentContent && customLines.length > 0) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        {customLines.map((line, idx) => (
+          <div key={`sc_${idx}`}>{line}</div>
+        ))}
+      </div>
+    );
+  }
+
+  return defaultTxt || "-";
 }
 
 export default function EduPlanPrintSheets({
   doc,
   companyName,
-  ceoName,
   evalYear,
   hasPriorPage,
   isSinglePreview,
@@ -300,6 +333,9 @@ export default function EduPlanPrintSheets({
   const monthlyChunks = chunkList(monthlyItems, 3);
   const summaryChunks = chunkList(summaryItems, 8);
   const year = v2.planYear || evalYear;
+  const deptDisplay = v2.department || companyName;
+  const authorDisplay = v2.authorName || getDefaultEduAuthor(companyName);
+  const writtenDateDisplay = v2.writtenDate || `${year}-01-02`;
   const showCover = Boolean(isSinglePreview && v2.includeCoverOnPrint);
 
   let priorRendered = hasPriorPage;
@@ -365,7 +401,7 @@ export default function EduPlanPrintSheets({
                 marginTop: 22,
               }}
             >
-              {formatYearMonthDot(v2.writtenDate, year)}
+              {formatYearMonthDot(writtenDateDisplay, year)}
             </div>
           </div>
 
@@ -379,10 +415,10 @@ export default function EduPlanPrintSheets({
             <div style={{ fontSize: 22, fontWeight: 900, color: "#0f172a" }}>
               {companyName}
             </div>
-            {v2.department && (
+            {(deptDisplay || authorDisplay) && (
               <div style={{ fontSize: 12.5, color: "#475569", marginTop: 6 }}>
-                {v2.department}
-                {v2.authorName ? ` · 작성자 ${v2.authorName}` : ""}
+                {deptDisplay}
+                {authorDisplay ? ` · 작성자 ${authorDisplay}` : ""}
               </div>
             )}
           </div>
@@ -394,9 +430,9 @@ export default function EduPlanPrintSheets({
         <SheetTopBar
           title={`${year}년도 교육 필요성 파악현황 및 연간 일정`}
           companyName={companyName}
-          department={v2.department}
-          authorName={v2.authorName}
-          writtenDate={v2.writtenDate}
+          department={deptDisplay}
+          authorName={authorDisplay}
+          writtenDate={writtenDateDisplay}
           approvalMode={v2.approvalMode}
           showApproval={true}
         />
@@ -415,9 +451,21 @@ export default function EduPlanPrintSheets({
           <thead>
             <tr>
               <th style={{ ...TH, width: "5%" }}>NO</th>
-              <th style={{ ...TH, width: "8%" }}>법정<br />교육</th>
-              <th style={{ ...TH, width: "8%" }}>전문화<br />교육</th>
-              <th style={{ ...TH, width: "8%" }}>기타<br />교육</th>
+              <th style={{ ...TH, width: "8%" }}>
+                법정
+                <br />
+                교육
+              </th>
+              <th style={{ ...TH, width: "8%" }}>
+                전문화
+                <br />
+                교육
+              </th>
+              <th style={{ ...TH, width: "8%" }}>
+                기타
+                <br />
+                교육
+              </th>
               <th style={{ ...TH, width: "24%" }}>교육내용</th>
               <th style={{ ...TH, width: "31%" }}>교육필요성 파악</th>
               <th style={{ ...TH, width: "16%" }}>교육기관</th>
@@ -504,7 +552,14 @@ export default function EduPlanPrintSheets({
         <table style={TBL}>
           <thead>
             <tr>
-              <th style={{ ...TH, width: "24%", textAlign: "left", paddingLeft: 6 }}>
+              <th
+                style={{
+                  ...TH,
+                  width: "24%",
+                  textAlign: "left",
+                  paddingLeft: 6,
+                }}
+              >
                 교육 과정명
               </th>
               {ALL_MONTHS.map((m) => (
@@ -613,9 +668,9 @@ export default function EduPlanPrintSheets({
           <SheetTopBar
             title={`${year}년도 안전보건교육 세부 계획 (월별)`}
             companyName={companyName}
-            department={v2.department}
-            authorName={v2.authorName}
-            writtenDate={v2.writtenDate}
+            department={deptDisplay}
+            authorName={authorDisplay}
+            writtenDate={writtenDateDisplay}
             approvalMode={v2.approvalMode}
             showApproval={false}
           />
@@ -683,28 +738,74 @@ export default function EduPlanPrintSheets({
                             (item.plannedMonths || []).indexOf(m) !== -1;
                           const isDone =
                             (item.completedMonths || []).indexOf(m) !== -1;
-const customText = (
+                          const sessions = isDone
+                            ? getMonthSessions(item, m)
+                            : [];
+                          const fallbackContent = (
                             item.monthContents?.[mKey] || ""
                           ).trim();
-                          const bodyText = isDone
-                            ? customText || item.content || ""
-                            : isPlanned
-                            ? customText ||
+
+                          const sessionTexts = sessions
+                            .map((s) => (s.content || "").trim())
+                            .filter(Boolean);
+                          const uniqueTexts = Array.from(new Set(sessionTexts));
+
+                          const bodyNode: React.ReactNode = isDone ? (
+                            uniqueTexts.length > 1 ? (
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: 1.5,
+                                }}
+                              >
+                                {sessionTexts.map((txt, tIdx) => (
+                                  <div key={`mt_${item.id}_${m}_${tIdx}`}>
+                                    {txt}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              uniqueTexts[0] ||
+                              fallbackContent ||
                               item.content ||
-                              (item.onDemand ? "발생 시 실시" : "")
-                            : item.onDemand
-                            ? customText || "발생 시"
-                            : "";
-                          const dt = (item.monthActualDates[mKey] || "").trim();
-                          const statusText = isDone
-                            ? dt
-                              ? `●${dt}`
-                              : "●완료"
-                            : isPlanned
-                            ? "예정"
-                            : "";
+                              ""
+                            )
+                          ) : isPlanned ? (
+                            fallbackContent ||
+                            item.content ||
+                            (item.onDemand ? "발생 시 실시" : "")
+                          ) : item.onDemand ? (
+                            fallbackContent || "발생 시"
+                          ) : (
+                            ""
+                          );
+
+                          const statusNode: React.ReactNode = isDone ? (
+                            <div
+                              style={{
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 1.5,
+                              }}
+                            >
+                              {sessions.map((s, dIdx) => {
+                                const shortD = formatEduDayShort(s.day);
+                                return (
+                                  <div key={`md_${item.id}_${m}_${dIdx}`}>
+                                    {shortD ? `●${shortD}` : "●완료"}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : isPlanned ? (
+                            "예정"
+                          ) : (
+                            ""
+                          );
+
                           return (
-                            <>
+                            <React.Fragment key={`hf_${item.id}_${m}`}>
                               <td
                                 style={{
                                   ...TD,
@@ -721,12 +822,12 @@ const customText = (
                                   ...TD,
                                   padding: "3.5px 4px",
                                   color:
-                                    !customText && !isPlanned
+                                    !isDone && !isPlanned
                                       ? "#94a3b8"
                                       : "#0f172a",
                                 }}
                               >
-                                {bodyText}
+                                {bodyNode}
                               </td>
                               <td
                                 style={{
@@ -736,7 +837,7 @@ const customText = (
                                   fontSize: 8.6,
                                 }}
                               >
-                                {isPlanned || customText
+                                {isPlanned || isDone
                                   ? item.goalTarget || "100%"
                                   : ""}
                               </td>
@@ -751,9 +852,9 @@ const customText = (
                                   background: isDone ? "#f0fdf4" : "#ffffff",
                                 }}
                               >
-                                {statusText}
+                                {statusNode}
                               </td>
-                            </>
+                            </React.Fragment>
                           );
                         };
                         return (
@@ -772,7 +873,7 @@ const customText = (
         </section>
       ))}
 
-      {/* 3장(+): 단건·수시 교육 세부 계획표 (관리감독자·화재예방·관리책임자·위험성평가·MSDS 등) */}
+      {/* 3장(+): 단건·수시 교육 세부 계획표 (관리감독자·화재예방·MSDS 등) */}
       {summaryChunks.map((chunk, sIdx) => (
         <section
           key={`pr_edu_schunk_${sIdx}`}
@@ -782,9 +883,9 @@ const customText = (
           <SheetTopBar
             title={`${year}년도 안전보건교육 세부 계획 (과정별)`}
             companyName={companyName}
-            department={v2.department}
-            authorName={v2.authorName}
-            writtenDate={v2.writtenDate}
+            department={deptDisplay}
+            authorName={authorDisplay}
+            writtenDate={writtenDateDisplay}
             approvalMode={v2.approvalMode}
             showApproval={false}
           />
@@ -806,7 +907,9 @@ const customText = (
                   ? `< ${item.shortName || item.name} : ${item.hoursNote} >`
                   : `< ${item.shortName || item.name} >`;
                 const plannedDisplay = formatPlannedMonthsLabel(item);
-                const actualDisplay = formatSummaryActual(item);
+                const hasActual =
+                  (item.completedMonths || []).length > 0 ||
+                  Boolean((item.actualDate || "").trim());
                 return (
                   <React.Fragment key={`pr_srow_${item.id}`}>
                     <tr>
@@ -855,8 +958,8 @@ const customText = (
                       >
                         {item.location || "-"}
                       </td>
-<td style={{ ...TD, padding: "9px 8px" }}>
-                        {formatSummaryContent(item)}
+                      <td style={{ ...TD, padding: "9px 8px" }}>
+                        {renderSummaryContent(item)}
                       </td>
                       <td
                         style={{
@@ -884,11 +987,11 @@ const customText = (
                           ...TD,
                           textAlign: "center",
                           padding: "9px 5px",
-                          fontWeight: actualDisplay ? 800 : 400,
-                          color: actualDisplay ? "#15803d" : "#64748b",
+                          fontWeight: hasActual ? 800 : 400,
+                          color: hasActual ? "#15803d" : "#64748b",
                         }}
                       >
-                        {actualDisplay}
+                        {renderSummaryActualLines(item)}
                       </td>
                     </tr>
                   </React.Fragment>
@@ -907,23 +1010,6 @@ const customText = (
           >
             ※ 교육 실시 후 교육일지·참석자 서명부 및 현장 사진은 별도 증빙으로
             보관·첨부합니다.
-          </div>
-
-          <div
-            className="avoid-break"
-            style={{
-              marginTop: 28,
-              paddingTop: 14,
-              borderTop: "1px solid #94a3b8",
-              textAlign: "right",
-              paddingRight: 10,
-              fontSize: 13.5,
-              fontWeight: 900,
-              color: "#0f172a",
-            }}
-          >
-            {companyName} &nbsp;&nbsp; 대표{" "}
-            {ceoName || "________"} &nbsp;&nbsp; (인)
           </div>
         </section>
       ))}

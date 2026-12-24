@@ -31,6 +31,8 @@ import {
   EVAL_SHARED_FILE_LABELS,
   formatFileSizeShort,
 } from "@/components/partner-eval/EvalLinkedModules";
+import AdminDocViewerModal from "@/components/partner-eval/AdminDocViewerModal";
+import AdminDocViewerModal from "@/components/partner-eval/AdminDocViewerModal";
 
 const EVAL_FILES_BUCKET = "eval-files";
 
@@ -215,6 +217,9 @@ const [campaigns, setCampaigns] = useState<EvalCampaignRow[]>([]);
 
 // 25개 서류 체크 현황 미리보기 모달
   const [previewSlot, setPreviewSlot] = useState<EvalTargetSlot | null>(null);
+
+  // PIN 없이 업체 서류(전체 묶음·개별) 바로 열람·인쇄 모달
+  const [viewerSlot, setViewerSlot] = useState<EvalTargetSlot | null>(null);
 
   // 위험성평가 파일 업로드 모달 (8.1 / 9.1 / 10.1 / 17.1)
   const [fileModalSlot, setFileModalSlot] = useState<EvalTargetSlot | null>(null);
@@ -2032,7 +2037,22 @@ const progress = calculateEvalProgress(
                                 style={{ padding: "2px 7px", fontSize: 11 }}
                                 onClick={() => setPreviewSlot(slot)}
                               >
-{EVAL_ITEMS.length}항목 보기
+                                {EVAL_ITEMS.length}항목 보기
+                              </button>
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                style={{
+                                  padding: "2px 7px",
+                                  fontSize: 11,
+                                  color: "#0369a1",
+                                  borderColor: "#bae6fd",
+                                  background: "#f0f9ff",
+                                  fontWeight: 700,
+                                }}
+                                onClick={() => setViewerSlot(slot)}
+                              >
+                                👁️ 서류 바로 보기
                               </button>
                               <button
                                 type="button"
@@ -2858,10 +2878,28 @@ const mergedEntries = getMergedRiskFileEntries(
                       </div>
                     ))}
                   </div>
-                )}
+)}
               </div>
             </div>
           </div>
+        );
+      })()}
+
+      {viewerSlot && selectedCampaign && (() => {
+        const viewerKey = makeSlotKey(viewerSlot.partner, viewerSlot.plant);
+        return (
+          <AdminDocViewerModal
+            campaign={selectedCampaign}
+            partner={viewerSlot.partner}
+            plant={viewerSlot.plant}
+            ceoName={pinByKey[viewerKey]?.ceo_name || ""}
+            docRow={docByKey[viewerKey] || null}
+            linkedRiskFiles={getLinkedRiskFilesForSlot(
+              viewerSlot,
+              selectedCampaign
+            )}
+            onClose={() => setViewerSlot(null)}
+          />
         );
       })()}
     </div>

@@ -91,7 +91,7 @@ export const EVAL_ITEMS: EvalItemDef[] = [
     title: "안전보건 교육 계획",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "교육 필요성 파악 및 연간 안전보건교육계획 작성·출력 (기본 8종 체크형)",
+hint: "교육 필요성 파악 및 연간 안전보건교육계획 작성·출력 (기본 6종 체크형)",
   },
   {
     code: "2.1",
@@ -779,11 +779,13 @@ export function createDefaultPolicyDoc(
 }
 
 export function createDefaultEduPlanDoc(
-  planYear = new Date().getFullYear()
+  planYear = new Date().getFullYear(),
+  partner = "",
+  ceoName = ""
 ): EduPlanDoc12 {
   return {
     planYear,
-    planV2: createDefaultEduPlanV2(planYear),
+    planV2: createDefaultEduPlanV2(planYear, ceoName, partner),
     rows: [
       {
         id: createEvalRowId("edu"),
@@ -971,7 +973,7 @@ export function createInitialDocPayloads(
 ): EvalDocPayloads {
   return {
     "1.1": createDefaultPolicyDoc(partner, ceoName),
-    "1.2": createDefaultEduPlanDoc(evalYear),
+"1.2": createDefaultEduPlanDoc(evalYear, partner, ceoName),
     "2.1": createDefaultAppointmentDoc(),
     "2.2": createDefaultOrgChartDoc(partner, ceoName),
     "4.1": createDefaultEduResultDoc(),
@@ -1065,11 +1067,15 @@ export function carryOverPrevHalfData(
           planV2: {
             ...cloned.planV2,
             planYear: nextYear,
+writtenDate: isNewYear
+              ? `${nextYear}-01-02`
+              : cloned.planV2.writtenDate,
             items: isNewYear
               ? cloned.planV2.items.map((it) => ({
                   ...it,
                   completedMonths: [],
                   monthActualDates: {},
+                  monthSessions: {},
                   actualDate: "",
                 }))
               : cloned.planV2.items,

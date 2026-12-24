@@ -2699,7 +2699,7 @@ partner={
                                         👁️ 미리보기
                                       </button>
 
-                                      {!isClosed && (
+{!isClosed && (
                                         <button
                                           type="button"
                                           className="btn"
@@ -2727,6 +2727,22 @@ partner={
                                             : "💾 이 항목 저장하기"}
                                         </button>
                                       )}
+
+                                      <button
+                                        type="button"
+                                        className="btn secondary"
+                                        onClick={() => setExpandedCode(null)}
+                                        style={{
+                                          color: "#475569",
+                                          borderColor: "#cbd5e1",
+                                          background: "#ffffff",
+                                          fontWeight: 800,
+                                          padding: "8px 14px",
+                                          fontSize: 13,
+                                        }}
+                                      >
+                                        ▲ 접기
+                                      </button>
                                     </div>
                                   </div>
                                 )}

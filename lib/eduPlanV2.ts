@@ -2,6 +2,11 @@ export type EduPlanCategory = "법정교육" | "전문화교육" | "기타교육
 export type EduPlanLayout = "monthly" | "summary";
 export type EduPlanApprovalMode = "2" | "4";
 
+export interface EduPlanMonthSession {
+  day: string;
+  content: string;
+}
+
 export interface EduPlanV2Item {
   id: string;
   enabled: boolean;
@@ -22,6 +27,7 @@ export interface EduPlanV2Item {
   completedMonths: number[];
   monthActualDates: Record<string, string>;
   monthContents: Record<string, string>;
+  monthSessions?: Record<string, EduPlanMonthSession[]>;
   actualDate: string;
 }
 
@@ -40,10 +46,16 @@ export interface EduSyncSourceRow {
   eduType: string;
 }
 
-function getTodayYmd(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const DEFAULT_EDU_AUTHORS_BY_PARTNER: Record<string, string> = {
+  다인스틸: "유정호",
+  나로스틸: "홍정원",
+  세현스틸: "박필광",
+  에스로지스: "박선영",
+};
+
+export function getDefaultEduAuthor(partner?: string): string {
+  const key = (partner || "").trim();
+  return DEFAULT_EDU_AUTHORS_BY_PARTNER[key] || "";
 }
 
 export function createEduPlanV2ItemId(): string {
@@ -52,16 +64,73 @@ export function createEduPlanV2ItemId(): string {
 
 export const ALL_MONTHS: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
+export function formatEduDayShort(rawDay: string): string {
+  const s = (rawDay || "").trim();
+  if (!s) return "";
+  if (/^\d{1,2}$/.test(s)) return `${Number(s)}일`;
+  if (/^\d{1,2}\s*일$/.test(s)) return `${Number(s.replace(/\D/g, ""))}일`;
+  const ymd = s.match(/^\d{4}[-./]\d{1,2}[-./](\d{1,2})$/);
+  if (ymd) return `${Number(ymd[1])}일`;
+  const md = s.match(/^\d{1,2}[-/]\s*(\d{1,2})$/);
+  if (md) return `${Number(md[1])}일`;
+  const km = s.match(/^\d{1,2}\s*월\s*(\d{1,2})\s*일?$/);
+  if (km) return `${Number(km[1])}일`;
+  return s;
+}
+
+export function formatEduDayLabel(month: number, rawDay: string): string {
+  const short = formatEduDayShort(rawDay);
+  if (!short) return `${month}월 완료`;
+  if (short.indexOf("월") !== -1) return short;
+  return `${month}월 ${short}`;
+}
+
+export function getMonthSessions(
+  item: EduPlanV2Item,
+  month: number
+): EduPlanMonthSession[] {
+  const mKey = String(month);
+  const existing = item.monthSessions?.[mKey];
+  if (Array.isArray(existing) && existing.length > 0) {
+    return existing.map((s) => ({
+      day: s.day || "",
+      content: s.content || "",
+    }));
+  }
+  const legacyDateRaw = (item.monthActualDates?.[mKey] || "").trim();
+  const legacyContent = item.monthContents?.[mKey] || "";
+  if (legacyDateRaw) {
+    const parts = legacyDateRaw
+      .split(",")
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      return parts.map((p, idx) => ({
+        day: formatEduDayShort(p),
+        content: idx === 0 ? legacyContent : "",
+      }));
+    }
+  }
+  return [{ day: "", content: legacyContent }];
+}
+
+export function summarizeMonthDates(sessions: EduPlanMonthSession[]): string {
+  return sessions
+    .map((s) => formatEduDayShort(s.day))
+    .filter(Boolean)
+    .join(", ");
+}
+
 export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
   return [
-{
+    {
       id: "edu_regular",
       enabled: true,
       category: "법정교육",
       name: "근로자 정기안전보건교육",
       shortName: "근로자 정기교육",
       necessity: "산업안전보건법에 의한 법정교육",
-      provider: "대한산업안전협회",
+      provider: "자체",
       layout: "monthly",
       hoursNote: "반기별 6시간 [월1시간] 이상",
       target: "전직원",
@@ -87,6 +156,7 @@ export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
         "11": "근로자 정기안전보건교육(11월)",
         "12": "근로자 정기안전보건교육(12월)",
       },
+      monthSessions: {},
       actualDate: "",
     },
     {
@@ -109,6 +179,7 @@ export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
       completedMonths: [],
       monthActualDates: {},
       monthContents: {},
+      monthSessions: {},
       actualDate: "",
     },
     {
@@ -118,19 +189,20 @@ export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
       name: "관리감독자 안전보건교육",
       shortName: "관리감독자 교육",
       necessity: "산업안전보건법에 의한 법정교육",
-      provider: "한국산업안전협회",
+      provider: "자체",
       layout: "summary",
       hoursNote: "",
       target: "관리감독자",
       location: "교육기관",
       content: "관리감독자의 역할, 산업안전보건법",
       goalTarget: "전원(100%)",
-      plannedMonths: [12],
+      plannedMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
       onDemand: false,
       plannedNote: "",
       completedMonths: [],
       monthActualDates: {},
       monthContents: {},
+      monthSessions: {},
       actualDate: "",
     },
     {
@@ -153,28 +225,7 @@ export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
       completedMonths: [],
       monthActualDates: {},
       monthContents: {},
-      actualDate: "",
-    },
-    {
-      id: "edu_manager",
-      enabled: true,
-      category: "법정교육",
-      name: "관리책임자 직무교육",
-      shortName: "관리책임자 직무교육",
-      necessity: "산업안전보건법에 의한 법정교육",
-      provider: "외부교육",
-      layout: "summary",
-      hoursNote: "",
-      target: "안전보건관리책임자",
-      location: "비대면교육",
-      content: "안전보건관리책임자 직무교육",
-      goalTarget: "전원(100%)",
-      plannedMonths: [],
-      onDemand: true,
-      plannedNote: "대상 시",
-      completedMonths: [],
-      monthActualDates: {},
-      monthContents: {},
+      monthSessions: {},
       actualDate: "",
     },
     {
@@ -197,28 +248,7 @@ export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
       completedMonths: [],
       monthActualDates: {},
       monthContents: {},
-      actualDate: "",
-    },
-    {
-      id: "edu_risk",
-      enabled: true,
-      category: "전문화교육",
-      name: "위험성평가 담당자교육",
-      shortName: "위험성평가 교육",
-      necessity: "위험성평가 실시",
-      provider: "외부교육",
-      layout: "summary",
-      hoursNote: "",
-      target: "담당 대상자",
-      location: "외부",
-      content: "위험성평가 담당자 교육",
-      goalTarget: "전원(100%)",
-      plannedMonths: [2],
-      onDemand: false,
-      plannedNote: "2월 중",
-      completedMonths: [],
-      monthActualDates: {},
-      monthContents: {},
+      monthSessions: {},
       actualDate: "",
     },
     {
@@ -235,12 +265,13 @@ export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
       location: "회의실",
       content: "물질안전보건자료(MSDS) 교육",
       goalTarget: "전원(100%)",
-      plannedMonths: [],
-      onDemand: true,
-      plannedNote: "해당월",
+      plannedMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+      onDemand: false,
+      plannedNote: "",
       completedMonths: [],
       monthActualDates: {},
       monthContents: {},
+      monthSessions: {},
       actualDate: "",
     },
   ];
@@ -248,13 +279,17 @@ export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
 
 export function createDefaultEduPlanV2(
   evalYear: number,
-  authorName = ""
+  authorName = "",
+  partner = ""
 ): EduPlanV2Data {
+  const cleanPartner = (partner || "").trim();
+  const resolvedAuthor =
+    getDefaultEduAuthor(cleanPartner) || (authorName || "").trim();
   return {
     planYear: evalYear,
-    department: "안전보건담당",
-    authorName,
-    writtenDate: getTodayYmd(),
+    department: cleanPartner || "안전보건담당",
+    authorName: resolvedAuthor,
+    writtenDate: `${evalYear}-01-02`,
     approvalMode: "2",
     includeCoverOnPrint: false,
     items: createDefaultEduPlanV2Items(),
@@ -264,13 +299,27 @@ export function createDefaultEduPlanV2(
 export function cloneEduPlanV2(data: EduPlanV2Data): EduPlanV2Data {
   return {
     ...data,
-    items: (data.items || []).map((it) => ({
-      ...it,
-      plannedMonths: [...(it.plannedMonths || [])],
-      completedMonths: [...(it.completedMonths || [])],
-      monthActualDates: { ...(it.monthActualDates || {}) },
-      monthContents: { ...(it.monthContents || {}) },
-    })),
+    items: (data.items || []).map((it) => {
+      const clonedSessions: Record<string, EduPlanMonthSession[]> = {};
+      if (it.monthSessions) {
+        const keys = Object.keys(it.monthSessions);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          clonedSessions[k] = (it.monthSessions[k] || []).map((s) => ({
+            day: s.day || "",
+            content: s.content || "",
+          }));
+        }
+      }
+      return {
+        ...it,
+        plannedMonths: [...(it.plannedMonths || [])],
+        completedMonths: [...(it.completedMonths || [])],
+        monthActualDates: { ...(it.monthActualDates || {}) },
+        monthContents: { ...(it.monthContents || {}) },
+        monthSessions: clonedSessions,
+      };
+    }),
   };
 }
 
@@ -282,17 +331,16 @@ export function formatPlannedMonthsLabel(item: EduPlanV2Item): string {
   return item.onDemand ? "발생 시" : "-";
 }
 
-function parseMonthAndMmdd(
+function parseMonthAndDay(
   ymd: string
-): { month: number; mmdd: string; full: string } | null {
+): { month: number; dayText: string; full: string } | null {
   const trimmed = (ymd || "").trim();
   const parts = trimmed.split("-");
   if (parts.length !== 3) return null;
   const m = Number(parts[1]);
   const d = Number(parts[2]);
   if (!m || m < 1 || m > 12 || !d || d < 1 || d > 31) return null;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return { month: m, mmdd: `${pad(m)}/${pad(d)}`, full: trimmed };
+  return { month: m, dayText: `${d}일`, full: trimmed };
 }
 
 function matchItemIndexForRecord(
@@ -300,8 +348,7 @@ function matchItemIndexForRecord(
   eduType: string,
   fromEmergency: boolean
 ): number {
-  const raw = (eduType || "").trim();
-  const lower = raw.toLowerCase();
+  const lower = (eduType || "").trim().toLowerCase();
 
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
@@ -322,9 +369,6 @@ function matchItemIndexForRecord(
     if (lower.indexOf("관리감독") !== -1 && nm.indexOf("관리감독") !== -1) {
       return i;
     }
-    if (lower.indexOf("관리책임") !== -1 && nm.indexOf("관리책임") !== -1) {
-      return i;
-    }
     if (
       (lower.indexOf("채용") !== -1 || lower.indexOf("신규") !== -1) &&
       (nm.indexOf("신규") !== -1 || nm.indexOf("채용") !== -1)
@@ -341,9 +385,6 @@ function matchItemIndexForRecord(
       (lower.indexOf("msds") !== -1 || lower.indexOf("물질안전") !== -1) &&
       (nm.indexOf("msds") !== -1 || nm.indexOf("물질안전") !== -1)
     ) {
-      return i;
-    }
-    if (lower.indexOf("위험성") !== -1 && nm.indexOf("위험성") !== -1) {
       return i;
     }
     if (
@@ -369,7 +410,7 @@ export function syncActualDatesFromRecords(
   let syncedCount = 0;
 
   function applyRecord(row: EduSyncSourceRow, fromEmergency: boolean) {
-    const parsed = parseMonthAndMmdd(row.eduDate);
+    const parsed = parseMonthAndDay(row.eduDate);
     if (!parsed) return;
     const idx = matchItemIndexForRecord(
       next.items,
@@ -379,18 +420,55 @@ export function syncActualDatesFromRecords(
     if (idx === -1) return;
 
     const item = next.items[idx];
-    if (item.completedMonths.indexOf(parsed.month) === -1) {
+    const mKey = String(parsed.month);
+    const alreadyDone = item.completedMonths.indexOf(parsed.month) !== -1;
+    const sessions = alreadyDone
+      ? getMonthSessions(item, parsed.month)
+      : [];
+
+    const exists = sessions.some(
+      (s) => formatEduDayShort(s.day) === parsed.dayText
+    );
+    if (!exists) {
+      const emptyIdx = sessions.findIndex((s) => !s.day.trim());
+      if (emptyIdx !== -1) {
+        sessions[emptyIdx] = {
+          day: parsed.dayText,
+          content:
+            sessions[emptyIdx].content ||
+            item.monthContents?.[mKey] ||
+            item.content ||
+            "",
+        };
+      } else {
+        sessions.push({
+          day: parsed.dayText,
+          content:
+            sessions.length === 0
+              ? item.monthContents?.[mKey] || item.content || ""
+              : item.content || "",
+        });
+      }
+    }
+
+    if (!alreadyDone) {
       item.completedMonths.push(parsed.month);
       item.completedMonths.sort((a, b) => a - b);
     }
 
-    const mKey = String(parsed.month);
-    const prevMmdd = (item.monthActualDates[mKey] || "").trim();
-    const mmddList = prevMmdd ? prevMmdd.split(",").map((s) => s.trim()) : [];
-    if (mmddList.indexOf(parsed.mmdd) === -1) {
-      mmddList.push(parsed.mmdd);
-      mmddList.sort();
-      item.monthActualDates[mKey] = mmddList.join(", ");
+    item.monthSessions = {
+      ...(item.monthSessions || {}),
+      [mKey]: sessions,
+    };
+    item.monthActualDates = {
+      ...(item.monthActualDates || {}),
+      [mKey]: summarizeMonthDates(sessions),
+    };
+    if (sessions[0]?.content) {
+      item.monthContents = {
+        ...(item.monthContents || {}),
+        [mKey]: sessions[0].content,
+      };
     }
 
     const prevActual = (item.actualDate || "").trim();

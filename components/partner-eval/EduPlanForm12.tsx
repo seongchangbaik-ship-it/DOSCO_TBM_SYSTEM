@@ -6,12 +6,15 @@ import {
   EduPlanApprovalMode,
   EduPlanCategory,
   EduPlanLayout,
+  EduPlanMonthSession,
   EduPlanV2Data,
   EduPlanV2Item,
   EduSyncSourceRow,
   cloneEduPlanV2,
   createDefaultEduPlanV2,
   createEduPlanV2ItemId,
+  getMonthSessions,
+  summarizeMonthDates,
   syncActualDatesFromRecords,
 } from "@/lib/eduPlanV2";
 import type { EduPlanDoc12 } from "@/lib/partnerEvalConfig";
@@ -19,6 +22,8 @@ import type { EduPlanDoc12 } from "@/lib/partnerEvalConfig";
 interface EduPlanForm12Props {
   doc: EduPlanDoc12;
   evalYear: number;
+  partner?: string;
+  ceoName?: string;
   disabled: boolean;
   eduRows41?: EduSyncSourceRow[];
   emergencyRows112?: EduSyncSourceRow[];
@@ -65,6 +70,8 @@ function getCategoryColors(cat: EduPlanCategory): {
 export default function EduPlanForm12({
   doc,
   evalYear,
+  partner = "",
+  ceoName = "",
   disabled,
   eduRows41 = [],
   emergencyRows112 = [],
@@ -74,7 +81,7 @@ export default function EduPlanForm12({
   const v2: EduPlanV2Data =
     doc.planV2 && Array.isArray(doc.planV2.items)
       ? doc.planV2
-      : createDefaultEduPlanV2(doc.planYear || evalYear);
+      : createDefaultEduPlanV2(doc.planYear || evalYear, ceoName, partner);
 
   const [syncNotice, setSyncNotice] = useState<string>("");
 
@@ -97,7 +104,7 @@ export default function EduPlanForm12({
     commitV2(next);
   }
 
-function toggleMonth(
+  function toggleMonth(
     id: string,
     field: "plannedMonths" | "completedMonths",
     month: number
@@ -110,42 +117,65 @@ function toggleMonth(
       if (idx === -1) list.push(month);
       else list.splice(idx, 1);
       list.sort((a, b) => a - b);
-      if (field === "completedMonths" && idx !== -1 && list.length === 0) {
-        return { ...it, [field]: list, actualDate: "" };
+
+      if (field === "completedMonths") {
+        const mKey = String(month);
+        if (idx === -1) {
+          const prevSessions = it.monthSessions?.[mKey];
+          const nextSessions =
+            Array.isArray(prevSessions) && prevSessions.length > 0
+              ? prevSessions
+              : getMonthSessions(it, month);
+          return {
+            ...it,
+            completedMonths: list,
+            monthSessions: {
+              ...(it.monthSessions || {}),
+              [mKey]: nextSessions,
+            },
+          };
+        }
+        if (list.length === 0) {
+          return { ...it, completedMonths: list, actualDate: "" };
+        }
       }
+
       return { ...it, [field]: list };
     });
     commitV2(next);
   }
 
-  function setMonthActualDate(id: string, month: number, value: string) {
+  function updateMonthSessions(
+    id: string,
+    month: number,
+    updater: (sessions: EduPlanMonthSession[], item: EduPlanV2Item) => EduPlanMonthSession[]
+  ) {
     const next = cloneEduPlanV2(v2);
     next.items = next.items.map((it) => {
       if (it.id !== id) return it;
       const mKey = String(month);
-      const nextDates = { ...(it.monthActualDates || {}), [mKey]: value };
+      const currentSessions = getMonthSessions(it, month);
+      const nextSessions = updater(currentSessions, it);
       const nextCompleted = [...(it.completedMonths || [])];
-      if (value.trim() && nextCompleted.indexOf(month) === -1) {
+      if (nextSessions.length > 0 && nextCompleted.indexOf(month) === -1) {
         nextCompleted.push(month);
         nextCompleted.sort((a, b) => a - b);
       }
       return {
         ...it,
-        monthActualDates: nextDates,
         completedMonths: nextCompleted,
-      };
-    });
-    commitV2(next);
-  }
-
-  function setMonthContent(id: string, month: number, value: string) {
-    const next = cloneEduPlanV2(v2);
-    next.items = next.items.map((it) => {
-      if (it.id !== id) return it;
-      const mKey = String(month);
-      return {
-        ...it,
-        monthContents: { ...(it.monthContents || {}), [mKey]: value },
+        monthSessions: {
+          ...(it.monthSessions || {}),
+          [mKey]: nextSessions,
+        },
+        monthActualDates: {
+          ...(it.monthActualDates || {}),
+          [mKey]: summarizeMonthDates(nextSessions),
+        },
+        monthContents: {
+          ...(it.monthContents || {}),
+          [mKey]: nextSessions[0]?.content || "",
+        },
       };
     });
     commitV2(next);
@@ -173,6 +203,7 @@ function toggleMonth(
       completedMonths: [],
       monthActualDates: {},
       monthContents: {},
+      monthSessions: {},
       actualDate: "",
     });
     commitV2(next);
@@ -189,18 +220,22 @@ function toggleMonth(
     if (disabled) return;
     if (
       !window.confirm(
-        "기본 8종 교육(정기·신규·관리감독자·화재예방·관리책임자·특별·위험성평가·MSDS)으로 초기화하시겠습니까?"
+        "기본 6종 교육(정기·신규·관리감독자·화재예방·특별·MSDS, 모두 자체/기본값 적용) 및 작성팀·작성자·작성일자(1월 2일)를 기본값으로 초기화하시겠습니까?"
       )
     ) {
       return;
     }
-    const fresh = createDefaultEduPlanV2(v2.planYear || evalYear, v2.authorName);
-    fresh.department = v2.department;
-    fresh.writtenDate = v2.writtenDate;
+    const fresh = createDefaultEduPlanV2(
+      v2.planYear || evalYear,
+      ceoName,
+      partner || v2.department
+    );
     fresh.approvalMode = v2.approvalMode;
     fresh.includeCoverOnPrint = v2.includeCoverOnPrint;
     commitV2(fresh);
-    setSyncNotice("기본 8종 교육 항목으로 초기화했습니다.");
+    setSyncNotice(
+      "기본 6종 교육 및 업체별 작성정보(1월 2일 기준)로 초기화했습니다. 하단 [이 항목 저장하기]를 눌러 주세요."
+    );
   }
 
   function handleSyncActualDates() {
@@ -211,9 +246,7 @@ function toggleMonth(
       emergencyRows112
     );
     if (syncedCount === 0) {
-      setSyncNotice(
-        "나-1 · 다-2에 일치하는 교육 실시일 기록이 없습니다."
-      );
+      setSyncNotice("나-1 · 다-2에 일치하는 교육 실시일 기록이 없습니다.");
       return;
     }
     commitV2(next);
@@ -271,7 +304,7 @@ function toggleMonth(
               onClick={handleResetDefault}
               style={{ padding: "5px 10px", fontSize: 12, fontWeight: 700 }}
             >
-              📄 기본 8종 초기화
+              📄 기본 6종 초기화
             </button>
           )}
           <button
@@ -350,7 +383,7 @@ function toggleMonth(
               onChange={(e) =>
                 commitV2({ ...v2, department: e.target.value })
               }
-              placeholder="예: 안전보건담당"
+              placeholder={partner || "업체명 입력"}
             />
           </div>
           <div className="field">
@@ -472,10 +505,7 @@ function toggleMonth(
             </thead>
             <tbody>
               {v2.items.map((it) => (
-                <tr
-                  key={it.id}
-                  style={{ opacity: it.enabled ? 1 : 0.55 }}
-                >
+                <tr key={it.id} style={{ opacity: it.enabled ? 1 : 0.55 }}>
                   <td style={{ ...TD_STYLE, textAlign: "center" }}>
                     <input
                       type="checkbox"
@@ -584,8 +614,9 @@ function toggleMonth(
             2단계. 연간 세부 교육계획 및 실시 현황 ({enabledItems.length}건)
           </b>
           <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>
-            연초에는 [계획(예정) 월]을 누르고, 실제 교육 후에는 [실시완료]
-            또는 [실시일]을 최신화하세요.
+            연초에는 [계획(예정) 월]을 누르고, 실제 교육 후에는 [실시 완료]
+            월을 눌러 실시일(예: 15일)과 내용을 입력하세요. 같은 월에 여러 번
+            실시한 경우 [+] 버튼을 눌러 칸을 추가하세요.
           </span>
         </div>
 
@@ -607,6 +638,10 @@ function toggleMonth(
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {enabledItems.map((it, idx) => {
               const catColor = getCategoryColors(it.category);
+              const completedList = [...(it.completedMonths || [])].sort(
+                (a, b) => a - b
+              );
+
               return (
                 <div
                   key={`det_${it.id}`}
@@ -758,7 +793,7 @@ function toggleMonth(
                         onChange={(e) =>
                           updateItem(it.id, { plannedNote: e.target.value })
                         }
-                        placeholder="예: 2월 중, 해당월"
+                        placeholder="예: 매월, 2월 중"
                       />
                     </div>
                   </div>
@@ -890,7 +925,7 @@ function toggleMonth(
                     </div>
                   </div>
 
-                  {/* 실시 완료(최신화) */}
+                  {/* 실시 완료(최신화) — 전 항목 통일 */}
                   <div>
                     <div
                       style={{
@@ -902,13 +937,7 @@ function toggleMonth(
                     >
                       ● 실시 완료 (교육 후 눌러서 최신화)
                     </div>
-<div
-                      style={{
-                        display: "flex",
-                        gap: 4,
-                        flexWrap: "wrap",
-                      }}
-                    >
+                    <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
                       {ALL_MONTHS.map((m) => {
                         const done = it.completedMonths.indexOf(m) !== -1;
                         return (
@@ -939,139 +968,209 @@ function toggleMonth(
                       })}
                     </div>
 
-                    {(() => {
-                      const completedList = [...(it.completedMonths || [])].sort(
-                        (a, b) => a - b
-                      );
-                      if (completedList.length === 0) {
-                        return (
-                          <div style={{ marginTop: 6 }}>
-                            <div className="muted" style={{ fontSize: 11.5 }}>
-                              위 실시 완료 월을 클릭하면 해당 월의 실시일 · 세부
-                              내용 입력칸이 자동으로 나타납니다.
-                            </div>
-                            {(it.actualDate || "").trim() && (
-                              <div
+                    {completedList.length === 0 ? (
+                      <div style={{ marginTop: 6 }}>
+                        <div className="muted" style={{ fontSize: 11.5 }}>
+                          위 실시 완료 월을 클릭하면 해당 월의 실시일(예: 15일)
+                          · 세부 내용 입력칸이 자동으로 나타납니다.
+                        </div>
+                        {(it.actualDate || "").trim() && (
+                          <div
+                            style={{
+                              marginTop: 6,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                              flexWrap: "wrap",
+                              padding: "6px 8px",
+                              borderRadius: 6,
+                              border: "1px solid #e2e8f0",
+                              background: "#f8fafc",
+                              fontSize: 11.5,
+                            }}
+                          >
+                            <span style={{ fontWeight: 700, color: "#475569" }}>
+                              기존 실시일 메모:
+                            </span>
+                            <span style={{ color: "#0f172a" }}>
+                              {it.actualDate}
+                            </span>
+                            {!disabled && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateItem(it.id, { actualDate: "" })
+                                }
                                 style={{
-                                  marginTop: 6,
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 6,
-                                  flexWrap: "wrap",
-                                  padding: "6px 8px",
-                                  borderRadius: 6,
-                                  border: "1px solid #e2e8f0",
-                                  background: "#f8fafc",
-                                  fontSize: 11.5,
+                                  padding: "1px 6px",
+                                  borderRadius: 5,
+                                  border: "1px solid #fecaca",
+                                  background: "#ffffff",
+                                  color: "#dc2626",
+                                  fontSize: 11,
+                                  cursor: "pointer",
                                 }}
                               >
-                                <span
-                                  style={{ fontWeight: 700, color: "#475569" }}
-                                >
-                                  기존 실시일 메모:
-                                </span>
-                                <span style={{ color: "#0f172a" }}>
-                                  {it.actualDate}
-                                </span>
-                                {!disabled && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      updateItem(it.id, { actualDate: "" })
-                                    }
-                                    style={{
-                                      padding: "1px 6px",
-                                      borderRadius: 5,
-                                      border: "1px solid #fecaca",
-                                      background: "#ffffff",
-                                      color: "#dc2626",
-                                      fontSize: 11,
-                                      cursor: "pointer",
-                                    }}
-                                  >
-                                    지우기
-                                  </button>
-                                )}
-                              </div>
+                                지우기
+                              </button>
                             )}
                           </div>
-                        );
-                      }
-
-                      return (
-                        <div
-                          style={{
-                            marginTop: 8,
-                            padding: "8px 10px",
-                            borderRadius: 8,
-                            border: "1px solid #bbf7d0",
-                            background: "#f0fdf4",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 6,
-                          }}
-                        >
-                          {completedList.map((m) => {
-                            const mKey = String(m);
-                            return (
-                              <div
-                                key={`md_${it.id}_${m}`}
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          marginTop: 8,
+                          padding: "8px 10px",
+                          borderRadius: 8,
+                          border: "1px solid #bbf7d0",
+                          background: "#f0fdf4",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
+                        }}
+                      >
+                        {completedList.map((m) => {
+                          const sessions = getMonthSessions(it, m);
+                          return sessions.map((session, sIdx) => (
+                            <div
+                              key={`ms_${it.id}_${m}_${sIdx}`}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 6,
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <span
                                 style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: 6,
-                                  flexWrap: "wrap",
+                                  display: "inline-block",
+                                  minWidth: 42,
+                                  textAlign: "center",
+                                  padding: "3px 6px",
+                                  borderRadius: 6,
+                                  background:
+                                    sIdx === 0 ? "#dcfce7" : "#ecfdf5",
+                                  color: "#15803d",
+                                  fontSize: 11.5,
+                                  fontWeight: 800,
+                                  flexShrink: 0,
                                 }}
                               >
-                                <span
+                                {sIdx === 0 ? `${m}월` : `↳${m}월`}
+                              </span>
+                              <input
+                                style={{
+                                  ...INPUT_STYLE,
+                                  width: 122,
+                                  flex: "0 0 122px",
+                                  background: "#ffffff",
+                                }}
+                                disabled={disabled}
+                                value={session.day}
+                                onChange={(e) =>
+                                  updateMonthSessions(
+                                    it.id,
+                                    m,
+                                    (prev) =>
+                                      prev.map((row, idx2) =>
+                                        idx2 === sIdx
+                                          ? { ...row, day: e.target.value }
+                                          : row
+                                      )
+                                  )
+                                }
+                                placeholder="실시일(예:15일)"
+                              />
+                              <input
+                                style={{
+                                  ...INPUT_STYLE,
+                                  flex: "1 1 180px",
+                                  background: "#ffffff",
+                                }}
+                                disabled={disabled}
+                                value={session.content}
+                                onChange={(e) =>
+                                  updateMonthSessions(
+                                    it.id,
+                                    m,
+                                    (prev) =>
+                                      prev.map((row, idx2) =>
+                                        idx2 === sIdx
+                                          ? { ...row, content: e.target.value }
+                                          : row
+                                      )
+                                  )
+                                }
+                                placeholder={it.content || "세부 교육내용 입력"}
+                              />
+                              {!disabled && (
+                                <button
+                                  type="button"
+                                  title={`${m}월 실시 일정 추가`}
+                                  onClick={() =>
+                                    updateMonthSessions(
+                                      it.id,
+                                      m,
+                                      (prev, targetItem) => [
+                                        ...prev,
+                                        {
+                                          day: "",
+                                          content: targetItem.content || "",
+                                        },
+                                      ]
+                                    )
+                                  }
                                   style={{
-                                    display: "inline-block",
-                                    minWidth: 38,
-                                    textAlign: "center",
-                                    padding: "3px 6px",
+                                    width: 26,
+                                    height: 26,
+                                    padding: 0,
                                     borderRadius: 6,
-                                    background: "#dcfce7",
+                                    border: "1px solid #86efac",
+                                    background: "#ffffff",
                                     color: "#15803d",
-                                    fontSize: 11.5,
-                                    fontWeight: 800,
+                                    fontSize: 15,
+                                    fontWeight: 900,
+                                    lineHeight: 1,
+                                    cursor: "pointer",
                                     flexShrink: 0,
                                   }}
                                 >
-                                  {m}월
-                                </span>
-                                <input
-                                  style={{
-                                    ...INPUT_STYLE,
-                                    width: 126,
-                                    flex: "0 0 126px",
-                                    background: "#ffffff",
-                                  }}
-                                  disabled={disabled}
-                                  value={it.monthActualDates?.[mKey] || ""}
-                                  onChange={(e) =>
-                                    setMonthActualDate(it.id, m, e.target.value)
+                                  +
+                                </button>
+                              )}
+                              {!disabled && sessions.length > 1 && (
+                                <button
+                                  type="button"
+                                  title="이 줄 삭제"
+                                  onClick={() =>
+                                    updateMonthSessions(it.id, m, (prev) =>
+                                      prev.filter((_, idx2) => idx2 !== sIdx)
+                                    )
                                   }
-                                  placeholder="실시일 (예: 03/15)"
-                                />
-                                <input
                                   style={{
-                                    ...INPUT_STYLE,
-                                    flex: "1 1 200px",
+                                    width: 26,
+                                    height: 26,
+                                    padding: 0,
+                                    borderRadius: 6,
+                                    border: "1px solid #fecaca",
                                     background: "#ffffff",
+                                    color: "#dc2626",
+                                    fontSize: 13,
+                                    fontWeight: 800,
+                                    lineHeight: 1,
+                                    cursor: "pointer",
+                                    flexShrink: 0,
                                   }}
-                                  disabled={disabled}
-                                  value={it.monthContents?.[mKey] || ""}
-                                  onChange={(e) =>
-                                    setMonthContent(it.id, m, e.target.value)
-                                  }
-                                  placeholder={it.content || "세부 교육내용 입력"}
-                                />
-                              </div>
-                            );
-                          })}
-                        </div>
-                      );
-                    })()}
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </div>
+                          ));
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               );

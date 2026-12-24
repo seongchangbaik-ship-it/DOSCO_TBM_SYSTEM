@@ -1495,11 +1495,14 @@ export default function EvalFormsPartA({
   }
 
 if (code === "1.2") {
-    const doc = docPayloads["1.2"] || createDefaultEduPlanDoc(evalYear);
+    const doc =
+      docPayloads["1.2"] || createDefaultEduPlanDoc(evalYear, partner, ceoName);
     return (
       <EduPlanForm12
         doc={doc}
         evalYear={evalYear}
+        partner={partner}
+        ceoName={ceoName}
         disabled={disabled}
         eduRows41={docPayloads["4.1"]?.rows || []}
         emergencyRows112={docPayloads["11.2"]?.rows || []}
