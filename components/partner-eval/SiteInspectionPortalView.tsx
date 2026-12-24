@@ -191,17 +191,30 @@ setDraft(buildSheet(partner, resolvedInspector));
     }
   }
 
-function setResultValue(rowId: string, locId: string, nextVal: "○" | "X") {
+function toggleDefect(rowId: string, locId: string) {
     setDraft((prev) => ({
       ...prev,
       checkRows: prev.checkRows.map((r) => {
         if (r.id !== rowId) return r;
-        const cur = r.results?.[locId] || "";
-        const resolvedVal: "○" | "X" | "" = cur === nextVal ? "" : nextVal;
+        const cur = r.results?.[locId] || "○";
+        const nextVal: "○" | "X" = cur === "X" ? "○" : "X";
         return {
           ...r,
-          results: { ...(r.results || {}), [locId]: resolvedVal },
+          results: { ...(r.results || {}), [locId]: nextVal },
         };
+      }),
+    }));
+  }
+
+  function setAllLocationsGood() {
+    setDraft((prev) => ({
+      ...prev,
+      checkRows: prev.checkRows.map((r) => {
+        const nextResults: Record<string, "○" | "X" | ""> = {};
+        for (const loc of prev.locations) {
+          nextResults[loc.id] = "○";
+        }
+        return { ...r, results: nextResults };
       }),
     }));
   }
@@ -421,8 +434,14 @@ function handleSaveDraft() {
 
       {tab === "write" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div className="formgrid">
-            <div className="field">
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: 10,
+            }}
+          >
+            <div className="field" style={{ margin: 0 }}>
               <label>점검일자</label>
               <input
                 type="date"
@@ -431,11 +450,11 @@ function handleSaveDraft() {
                 onChange={(e) => setDraft({ ...draft, inspectionDate: e.target.value })}
               />
             </div>
-            <div className="field">
+            <div className="field" style={{ margin: 0 }}>
               <label>업체명</label>
               <input className="input" value={draft.partnerName} readOnly />
             </div>
-            <div className="field">
+            <div className="field" style={{ margin: 0 }}>
               <label>순찰자 (인)</label>
               <input
                 className="input"
@@ -446,84 +465,147 @@ function handleSaveDraft() {
             </div>
           </div>
 
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 8,
+              padding: "8px 12px",
+              borderRadius: 8,
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              fontSize: 12.5,
+            }}
+          >
+            <span style={{ color: "#334155" }}>
+              기본값 <b>○ 양호</b> · 지적할 곳만 클릭해 <b>X 불량</b>으로 전환
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span
+                style={{
+                  padding: "3px 9px",
+                  borderRadius: 999,
+                  fontWeight: 800,
+                  fontSize: 12,
+                  background: "#fee2e2",
+                  color: "#dc2626",
+                }}
+              >
+                불량{" "}
+                {draft.checkRows.reduce(
+                  (sum, r) =>
+                    sum +
+                    draft.locations.filter((loc) => r.results?.[loc.id] === "X").length,
+                  0
+                )}
+                건
+              </span>
+              <button
+                type="button"
+                className="btn secondary"
+                style={{ padding: "4px 10px", fontSize: 12 }}
+                onClick={setAllLocationsGood}
+              >
+                전 항목 ○
+              </button>
+            </div>
+          </div>
+
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5 }}>
               <thead>
                 <tr>
-                  <th style={{ border: "1px solid #cbd5e1", padding: 6, background: "#f1f5f9", width: 90 }}>구분</th>
-                  <th style={{ border: "1px solid #cbd5e1", padding: 6, background: "#f1f5f9" }}>점검사항</th>
+                  <th style={{ border: "1px solid #cbd5e1", padding: "7px 8px", background: "#f8fafc", width: 86 }}>
+                    구분
+                  </th>
+                  <th style={{ border: "1px solid #cbd5e1", padding: "7px 10px", background: "#f8fafc", textAlign: "left" }}>
+                    점검사항
+                  </th>
                   {draft.locations.map((loc) => (
-                    <th key={loc.id} style={{ border: "1px solid #cbd5e1", padding: 6, background: "#f1f5f9", minWidth: 88 }}>
+                    <th
+                      key={loc.id}
+                      style={{
+                        border: "1px solid #cbd5e1",
+                        padding: "7px 6px",
+                        background: "#f8fafc",
+                        minWidth: 74,
+                      }}
+                    >
                       {loc.name}
                     </th>
                   ))}
-                  <th style={{ border: "1px solid #cbd5e1", padding: 6, background: "#f1f5f9", width: 80 }}>일괄</th>
                 </tr>
               </thead>
               <tbody>
-                {draft.checkRows.map((row) => (
-                  <tr key={row.id}>
-                    <td style={{ border: "1px solid #cbd5e1", padding: 6, textAlign: "center", fontWeight: 700 }}>{row.category}</td>
-                    <td style={{ border: "1px solid #cbd5e1", padding: 6 }}>{row.itemText}</td>
-{draft.locations.map((loc) => {
-                      const val = row.results?.[loc.id] || "";
-                      return (
-                        <td key={`${row.id}_${loc.id}`} style={{ border: "1px solid #cbd5e1", padding: 4, textAlign: "center" }}>
-                          <div style={{ display: "inline-flex", gap: 4 }}>
-                            <button
-                              type="button"
-                              onClick={() => setResultValue(row.id, loc.id, "○")}
-                              style={{
-                                padding: "3px 7px",
-                                fontSize: 11.5,
-                                fontWeight: 800,
-                                borderRadius: 6,
-                                cursor: "pointer",
-                                border:
-                                  val === "○"
-                                    ? "1.5px solid #15803d"
-                                    : "1px solid #cbd5e1",
-                                background: val === "○" ? "#dcfce7" : "#ffffff",
-                                color: val === "○" ? "#15803d" : "#475569",
-                              }}
-                            >
-                              ○ 양호
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setResultValue(row.id, loc.id, "X")}
-                              style={{
-                                padding: "3px 7px",
-                                fontSize: 11.5,
-                                fontWeight: 800,
-                                borderRadius: 6,
-                                cursor: "pointer",
-                                border:
-                                  val === "X"
-                                    ? "1.5px solid #dc2626"
-                                    : "1px solid #cbd5e1",
-                                background: val === "X" ? "#fee2e2" : "#ffffff",
-                                color: val === "X" ? "#dc2626" : "#475569",
-                              }}
-                            >
-                              X 불량
-                            </button>
-                          </div>
-                        </td>
-                      );
-                    })}
-                    <td style={{ border: "1px solid #cbd5e1", padding: 4, textAlign: "center" }}>
-                      <button
-                        type="button"
-                        className="btn secondary"
-                        style={{ padding: "3px 7px", fontSize: 11 }}
-                        onClick={() => setAllRowGood(row.id)}
+                {draft.checkRows.map((row) => {
+                  const rowHasDefect = draft.locations.some(
+                    (loc) => row.results?.[loc.id] === "X"
+                  );
+                  return (
+                    <tr
+                      key={row.id}
+                      style={{ background: rowHasDefect ? "#fffafb" : "#ffffff" }}
+                    >
+                      <td
+                        style={{
+                          border: "1px solid #e2e8f0",
+                          padding: "6px 8px",
+                          textAlign: "center",
+                          fontWeight: 700,
+                          color: "#475569",
+                          fontSize: 12,
+                        }}
                       >
-                        전체 ○
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                        {row.category}
+                      </td>
+                      <td
+                        style={{
+                          border: "1px solid #e2e8f0",
+                          padding: "6px 10px",
+                          color: "#0f172a",
+                        }}
+                      >
+                        {row.itemText}
+                      </td>
+                      {draft.locations.map((loc) => {
+                        const isDefect = row.results?.[loc.id] === "X";
+                        return (
+                          <td
+                            key={`${row.id}_${loc.id}`}
+                            style={{
+                              border: "1px solid #e2e8f0",
+                              padding: "4px 6px",
+                              textAlign: "center",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleDefect(row.id, loc.id)}
+                              title={`${loc.name} ${row.itemText} (${isDefect ? "불량" : "양호"})`}
+                              style={{
+                                minWidth: 54,
+                                padding: "4px 8px",
+                                fontSize: 12,
+                                fontWeight: 800,
+                                borderRadius: 6,
+                                cursor: "pointer",
+                                border: isDefect
+                                  ? "1.5px solid #dc2626"
+                                  : "1px solid #cbd5e1",
+                                background: isDefect ? "#fee2e2" : "#f8fafc",
+                                color: isDefect ? "#dc2626" : "#0f766e",
+                              }}
+                            >
+                              {isDefect ? "✕ 불량" : "○ 양호"}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
