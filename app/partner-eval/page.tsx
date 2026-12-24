@@ -38,6 +38,7 @@ import EvalFormsExtra, {
   EVAL_FORM_EXTRA_CODES,
 } from "@/components/partner-eval/EvalFormsExtra";
 import EvalPrintBundle from "@/components/partner-eval/EvalPrintBundle";
+import EmergencyOrgForm111 from "@/components/partner-eval/EmergencyOrgForm111";
 import {
   ActivityLogForm61,
   EVAL_SHARED_FILE_CODES,
@@ -2576,7 +2577,20 @@ partner={
                                     onChangePayload={updateDocPayload}
                                     onChangeStatus={updateCheckStatus}
                                   />
-) : EVAL_FORM_PART_B_CODES.indexOf(
+) : item.code === "11.1" ? (
+                                  <EmergencyOrgForm111
+                                    partner={
+                                      pinProfile?.partner ||
+                                      metaInfo?.partner ||
+                                      ""
+                                    }
+                                    ceoName={pinProfile?.ceo_name || ""}
+                                    disabled={isClosed}
+                                    docPayloads={docPayloads}
+                                    onChangePayload={updateDocPayload}
+                                    onChangeStatus={updateCheckStatus}
+                                  />
+                                ) : EVAL_FORM_PART_B_CODES.indexOf(
                                     item.code
                                   ) !== -1 ? (
                                   <EvalFormsPartB

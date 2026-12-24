@@ -32,6 +32,7 @@ createDefaultPpeDoc,
 } from "@/lib/partnerEvalConfig";
 import { PatrolSummaryResponse } from "@/components/partner-eval/EvalLinkedModules";
 import EduPlanPrintSheets from "@/components/partner-eval/EduPlanPrintSheets";
+import { resolveEmergencyOrgTree } from "@/components/partner-eval/EmergencyOrgForm111";
 import EduResultPrintSheets from "@/components/partner-eval/EduResultPrintSheets";
 import TbmPrintSheets from "@/components/partner-eval/TbmPrintSheets";
 
@@ -1514,364 +1515,937 @@ style={{
           )}
           {renderItemPhotoSheets("2.1")}
 
-          {/* 2.2 안전보건관리 조직도 */}
-          {showDoc("2.2") && (
-          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
-            <DocHeader
-              codeLabel="[별첨 2.2]"
-              title={orgChartDoc.title || "안전보건관리 조직도"}
-              companyLabel={companyDisplay}
-              campaignTitle={campaign.title}
-            />
+{/* 2.2 안전보건관리 조직도 (관리감독자 1줄 자동 축소 배치) */}
+          {showDoc("2.2") && (() => {
+            const supCount = orgChartDoc.supervisors.length;
+            const colPad =
+              supCount <= 3
+                ? 7
+                : supCount === 4
+                ? 5.5
+                : supCount === 5
+                ? 4
+                : supCount === 6
+                ? 3
+                : supCount <= 8
+                ? 2
+                : 1.5;
+            const cardPad =
+              supCount <= 4
+                ? "10px 10px"
+                : supCount <= 6
+                ? "8px 5px"
+                : "6px 3px";
+            const roleFs =
+              supCount <= 4
+                ? 10.8
+                : supCount <= 6
+                ? 9.6
+                : supCount <= 8
+                ? 8.5
+                : 7.5;
+            const nameFs =
+              supCount <= 4
+                ? 14
+                : supCount <= 6
+                ? 12.2
+                : supCount <= 8
+                ? 10.5
+                : 9.2;
+            const affFs =
+              supCount <= 4
+                ? 10.8
+                : supCount <= 6
+                ? 9.6
+                : supCount <= 8
+                ? 8.4
+                : 7.4;
+            const memPad =
+              supCount <= 4
+                ? "7px 8px"
+                : supCount <= 6
+                ? "6px 4px"
+                : "5px 2px";
+            const memFs =
+              supCount <= 4
+                ? 10.8
+                : supCount <= 6
+                ? 9.6
+                : supCount <= 8
+                ? 8.4
+                : 7.4;
+            const maxColW =
+              supCount <= 3 ? 205 : supCount === 4 ? 180 : 160;
 
-            <div
-              style={{
-                textAlign: "right",
-                fontSize: 11,
-                color: "#475569",
-                marginBottom: 18,
-              }}
-            >
-              기준 / 개정 일자: <b>{orgChartDoc.updatedDate || "-"}</b>
-            </div>
+            return (
+              <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+                <DocHeader
+                  codeLabel="[별첨 2.2]"
+                  title={orgChartDoc.title || "안전보건관리 조직도"}
+                  companyLabel={companyDisplay}
+                  campaignTitle={campaign.title}
+                />
 
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                padding: "20px 8px",
-                border: "1px solid #cbd5e1",
-                borderRadius: 6,
-                background: "#ffffff",
-              }}
-            >
-              {/* 대표이사 + 참모 */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexWrap: "wrap",
-                  gap: 0,
-                }}
-              >
                 <div
-                  className="avoid-break"
                   style={{
-                    border: "2.5px solid #0f172a",
-                    background: "#eff6ff",
-                    borderRadius: 8,
-                    padding: "12px 24px",
-                    minWidth: 210,
-                    textAlign: "center",
+                    textAlign: "right",
+                    fontSize: 11,
+                    color: "#475569",
+                    marginBottom: 18,
                   }}
                 >
-                  <div
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 800,
-                      color: "#1e3a8a",
-                    }}
-                  >
-                    {orgChartDoc.ceo.role || "대표이사"}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 17,
-                      fontWeight: 900,
-                      color: "#0f172a",
-                      marginTop: 4,
-                    }}
-                  >
-                    {orgChartDoc.ceo.name || "(미입력)"}
-                  </div>
-                  {orgChartDoc.ceo.affiliation && (
-                    <div style={{ fontSize: 11.5, color: "#334155", marginTop: 2 }}>
-                      {orgChartDoc.ceo.affiliation}
-                    </div>
-                  )}
+                  기준 / 개정 일자: <b>{orgChartDoc.updatedDate || "-"}</b>
                 </div>
 
-                {orgChartDoc.safetyAdvisor.enabled && (
-                  <div style={{ display: "flex", alignItems: "center" }}>
-                    <div
-                      style={{
-                        width: 28,
-                        borderTop: "2px dashed #475569",
-                      }}
-                    />
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    padding: "22px 8px",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 6,
+                    background: "#ffffff",
+                  }}
+                >
+                  {/* 대표이사(정중앙) + 우측 참모 */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr auto 1fr",
+                      alignItems: "center",
+                      width: "100%",
+                    }}
+                  >
+                    <div />
                     <div
                       className="avoid-break"
                       style={{
-                        border: "1.5px dashed #475569",
-                        background: "#f8fafc",
+                        border: "2.5px solid #0f172a",
+                        background: "#eff6ff",
                         borderRadius: 8,
-                        padding: "10px 16px",
-                        minWidth: 170,
+                        padding: "11px 22px",
+                        minWidth: 195,
                         textAlign: "center",
                       }}
                     >
                       <div
                         style={{
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: 800,
-                          color: "#334155",
+                          color: "#1e3a8a",
+                          wordBreak: "keep-all",
                         }}
                       >
-                        {orgChartDoc.safetyAdvisor.role || "안전관리 위탁기관"}
+                        {orgChartDoc.ceo.role || "대표이사"}
                       </div>
                       <div
                         style={{
-                          fontSize: 13.5,
-                          fontWeight: 800,
+                          fontSize: 17,
+                          fontWeight: 900,
                           color: "#0f172a",
-                          marginTop: 3,
+                          marginTop: 4,
                         }}
                       >
-                        {orgChartDoc.safetyAdvisor.name || "(미입력)"}
+                        {orgChartDoc.ceo.name || "(미입력)"}
                       </div>
-                      {orgChartDoc.safetyAdvisor.affiliation && (
+                      {orgChartDoc.ceo.affiliation && (
                         <div
                           style={{
                             fontSize: 11,
-                            color: "#475569",
+                            color: "#334155",
                             marginTop: 2,
                           }}
                         >
-                          {orgChartDoc.safetyAdvisor.affiliation}
+                          {orgChartDoc.ceo.affiliation}
                         </div>
                       )}
                     </div>
-                  </div>
-                )}
-              </div>
 
-              {orgChartDoc.supervisors.length > 0 && (
-                <>
-                  <div
-                    style={{
-                      width: 2,
-                      height: 30,
-                      background: "#0f172a",
-                    }}
-                  />
-                  <div
-                    style={{
-                      width: "82%",
-                      borderTop: "2px solid #0f172a",
-                    }}
-                  />
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "center",
-                      alignItems: "flex-start",
-                      flexWrap: "wrap",
-                      gap: 14,
-                      width: "100%",
-                      paddingTop: 14,
-                    }}
-                  >
-                    {orgChartDoc.supervisors.map((sup) => (
-                      <div
-                        key={`pr_org_${sup.id}`}
-                        className="avoid-break"
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "center",
-                          minWidth: 150,
-                          maxWidth: 205,
-                        }}
-                      >
-                        <div
-                          style={{
-                            border: "2px solid #334155",
-                            background: "#f5f3ff",
-                            borderRadius: 7,
-                            padding: "10px 14px",
-                            width: "100%",
-                            textAlign: "center",
-                            boxSizing: "border-box",
-                          }}
-                        >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        minWidth: 0,
+                      }}
+                    >
+                      {orgChartDoc.safetyAdvisor.enabled && (
+                        <>
                           <div
                             style={{
-                              fontSize: 11,
-                              fontWeight: 800,
-                              color: "#5b21b6",
+                              width: 22,
+                              borderTop: "2px dashed #475569",
+                              flexShrink: 0,
                             }}
-                          >
-                            {sup.role || "관리감독자"}
-                          </div>
+                          />
                           <div
+                            className="avoid-break"
                             style={{
-                              fontSize: 14,
-                              fontWeight: 900,
-                              color: "#0f172a",
-                              marginTop: 3,
+                              border: "1.5px dashed #475569",
+                              background: "#f8fafc",
+                              borderRadius: 8,
+                              padding: "9px 12px",
+                              minWidth: 145,
+                              maxWidth: 185,
+                              textAlign: "center",
+                              boxSizing: "border-box",
                             }}
                           >
-                            {sup.name || "(미입력)"}
-                          </div>
-                          {sup.affiliation && (
                             <div
                               style={{
-                                fontSize: 11,
+                                fontSize: 10,
+                                fontWeight: 800,
                                 color: "#334155",
+                                wordBreak: "keep-all",
+                              }}
+                            >
+                              {orgChartDoc.safetyAdvisor.role ||
+                                "안전관리 위탁기관"}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 13,
+                                fontWeight: 800,
+                                color: "#0f172a",
+                                marginTop: 3,
+                              }}
+                            >
+                              {orgChartDoc.safetyAdvisor.name || "(미입력)"}
+                            </div>
+                            {orgChartDoc.safetyAdvisor.affiliation && (
+                              <div
+                                style={{
+                                  fontSize: 10.5,
+                                  color: "#475569",
+                                  marginTop: 2,
+                                  wordBreak: "keep-all",
+                                }}
+                              >
+                                {orgChartDoc.safetyAdvisor.affiliation}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 관리감독자 1줄(nowrap) 자동 축소 트리 */}
+                  {supCount > 0 && (
+                    <>
+                      <div
+                        style={{
+                          width: 0,
+                          height: 22,
+                          borderLeft: "2px solid #0f172a",
+                        }}
+                      />
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "center",
+                          alignItems: "flex-start",
+                          flexWrap: "nowrap",
+                          width: "100%",
+                        }}
+                      >
+                        {orgChartDoc.supervisors.map((sup, idx) => (
+                          <div
+                            key={`pr_org_${sup.id}`}
+                            className="avoid-break"
+                            style={{
+                              position: "relative",
+                              flex: "1 1 0",
+                              minWidth: 0,
+                              maxWidth: maxColW,
+                              paddingTop: 16,
+                              paddingLeft: colPad,
+                              paddingRight: colPad,
+                              display: "flex",
+                              flexDirection: "column",
+                              alignItems: "center",
+                              boxSizing: "border-box",
+                            }}
+                          >
+                            {supCount > 1 && (
+                              <div
+                                style={{
+                                  position: "absolute",
+                                  top: 0,
+                                  left: idx === 0 ? "50%" : 0,
+                                  right: idx === supCount - 1 ? "50%" : 0,
+                                  borderTop: "2px solid #0f172a",
+                                }}
+                              />
+                            )}
+                            <div
+                              style={{
+                                position: "absolute",
+                                top: 0,
+                                left: "50%",
+                                transform: "translateX(-50%)",
+                                width: 0,
+                                height: 16,
+                                borderLeft: "2px solid #0f172a",
+                              }}
+                            />
+
+                            <div
+                              style={{
+                                border: "2px solid #334155",
+                                background: "#f5f3ff",
+                                borderRadius: 7,
+                                padding: cardPad,
+                                width: "100%",
+                                textAlign: "center",
+                                boxSizing: "border-box",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  fontSize: roleFs,
+                                  fontWeight: 800,
+                                  color: "#5b21b6",
+                                  lineHeight: 1.25,
+                                  wordBreak: "keep-all",
+                                }}
+                              >
+                                {sup.role || "관리감독자"}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: nameFs,
+                                  fontWeight: 900,
+                                  color: "#0f172a",
+                                  marginTop: 3,
+                                  lineHeight: 1.25,
+                                  wordBreak: "keep-all",
+                                }}
+                              >
+                                {sup.name || "(미입력)"}
+                              </div>
+                              {sup.affiliation && (
+                                <div
+                                  style={{
+                                    fontSize: affFs,
+                                    color: "#334155",
+                                    marginTop: 2,
+                                    lineHeight: 1.25,
+                                    wordBreak: "keep-all",
+                                  }}
+                                >
+                                  {sup.affiliation}
+                                </div>
+                              )}
+                            </div>
+
+                            <div
+                              style={{
+                                width: 0,
+                                height: 14,
+                                borderLeft: "1.5px solid #475569",
+                              }}
+                            />
+
+                            <div
+                              style={{
+                                border: "1px solid #475569",
+                                background: "#ffffff",
+                                borderRadius: 6,
+                                padding: memPad,
+                                width: "100%",
+                                fontSize: memFs,
+                                color: "#0f172a",
+                                textAlign: "center",
+                                boxSizing: "border-box",
+                                whiteSpace: "pre-wrap",
+                                wordBreak: "keep-all",
+                                lineHeight: 1.35,
+                              }}
+                            >
+                              {sup.membersText || "소속 작업자"}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
+          {renderItemPhotoSheets("2.2")}
+
+{/* 11.1 비상연락망 (조직도형 1줄 관리감독자 + 작업자 이름·연락처 트리) */}
+          {showDoc("11.1") && (() => {
+            const emTree = resolveEmergencyOrgTree(
+              emergencyDoc,
+              orgChartDoc,
+              partner,
+              ceoName
+            );
+            const supCount = emTree.supervisors.length;
+            const maxWorkers = emTree.supervisors.reduce((mx, s) => {
+              const cnt = (s.workers || []).filter(
+                (w) => (w.name || "").trim() || (w.phone || "").trim()
+              ).length;
+              return cnt > mx ? cnt : mx;
+            }, 0);
+            const denseVertical = maxWorkers >= 7;
+
+            const colPad =
+              supCount <= 3
+                ? 6
+                : supCount === 4
+                ? 5
+                : supCount === 5
+                ? 3.5
+                : supCount === 6
+                ? 2.5
+                : supCount <= 8
+                ? 2
+                : 1.5;
+            const supPad =
+              supCount <= 4
+                ? "6px 6px"
+                : supCount <= 6
+                ? "5px 3.5px"
+                : "4px 2px";
+            const roleFs =
+              supCount <= 4
+                ? 9.8
+                : supCount <= 6
+                ? 8.8
+                : supCount <= 8
+                ? 7.8
+                : 7.2;
+            const nameFs =
+              supCount <= 4
+                ? 12.4
+                : supCount <= 6
+                ? 11
+                : supCount <= 8
+                ? 9.6
+                : 8.6;
+            const supPhoneFs =
+              supCount <= 4
+                ? 10
+                : supCount <= 6
+                ? 9
+                : supCount <= 8
+                ? 7.9
+                : 7.1;
+            const wkNameFs =
+              supCount <= 4
+                ? 10.4
+                : supCount <= 6
+                ? 9.4
+                : supCount <= 8
+                ? 8.4
+                : 7.5;
+            const wkPhoneFs =
+              supCount <= 4
+                ? 9.8
+                : supCount <= 6
+                ? 8.8
+                : supCount <= 8
+                ? 7.8
+                : 7.0;
+            const maxColW =
+              supCount <= 3 ? 200 : supCount === 4 ? 175 : 155;
+
+            return (
+              <section
+                className={nextSheetClass()}
+                style={{ ...SHEET_BASE_STYLE, padding: "11mm 11mm" }}
+              >
+                <DocHeader
+                  codeLabel="[별첨 11.1]"
+                  title="비상연락망"
+                  companyLabel={companyDisplay}
+                  campaignTitle={campaign.title}
+                />
+
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    fontSize: 10.5,
+                    color: "#334155",
+                    marginBottom: 6,
+                  }}
+                >
+                  <b style={{ color: "#0f172a", fontSize: 11.5 }}>
+                    1) 사내 비상연락 체계도 (라인 · 조별)
+                  </b>
+                  <span>
+                    기준일: <b>{emTree.updatedDate || "-"}</b>
+                    {emTree.ceo.phone ? (
+                      <>
+                        {" "}
+                        &nbsp;|&nbsp; 대표번호: <b>{emTree.ceo.phone}</b>
+                      </>
+                    ) : null}
+                  </span>
+                </div>
+
+                {/* 사내 비상연락망 조직도 박스 */}
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    padding: denseVertical ? "10px 6px" : "14px 6px",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 6,
+                    background: "#ffffff",
+                    marginBottom: denseVertical ? 10 : 14,
+                  }}
+                >
+                  {/* 대표이사(정중앙) + 우측 참모 */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr auto 1fr",
+                      alignItems: "center",
+                      width: "100%",
+                    }}
+                  >
+                    <div />
+                    <div
+                      className="avoid-break"
+                      style={{
+                        border: "2.5px solid #0f172a",
+                        background: "#eff6ff",
+                        borderRadius: 7,
+                        padding: denseVertical ? "6px 18px" : "8px 20px",
+                        minWidth: 190,
+                        textAlign: "center",
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: 10.2,
+                          fontWeight: 800,
+                          color: "#1e3a8a",
+                          wordBreak: "keep-all",
+                        }}
+                      >
+                        {emTree.ceo.role || "대표이사"}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 15,
+                          fontWeight: 900,
+                          color: "#0f172a",
+                          marginTop: 2,
+                        }}
+                      >
+                        {emTree.ceo.name || "(미입력)"}
+                      </div>
+                      {emTree.ceo.phone && (
+                        <div
+                          style={{
+                            fontSize: 11.2,
+                            fontWeight: 800,
+                            color: "#0f172a",
+                            marginTop: 3,
+                            paddingTop: 3,
+                            borderTop: "1px solid #bfdbfe",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {emTree.ceo.phone}
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        minWidth: 0,
+                      }}
+                    >
+                      {emTree.advisor.enabled && (
+                        <>
+                          <div
+                            style={{
+                              width: 18,
+                              borderTop: "2px dashed #475569",
+                              flexShrink: 0,
+                            }}
+                          />
+                          <div
+                            className="avoid-break"
+                            style={{
+                              border: "1.5px dashed #475569",
+                              background: "#f8fafc",
+                              borderRadius: 7,
+                              padding: "6px 10px",
+                              minWidth: 138,
+                              maxWidth: 180,
+                              textAlign: "center",
+                              boxSizing: "border-box",
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontSize: 9.5,
+                                fontWeight: 800,
+                                color: "#334155",
+                                wordBreak: "keep-all",
+                              }}
+                            >
+                              {emTree.advisor.role || "안전관리 위탁기관"}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: 12,
+                                fontWeight: 800,
+                                color: "#0f172a",
                                 marginTop: 2,
                               }}
                             >
-                              {sup.affiliation}
+                              {emTree.advisor.name || "(미입력)"}
                             </div>
-                          )}
-                        </div>
-                        <div
+                            {(emTree.advisor.phone ||
+                              emTree.advisor.affiliation) && (
+                              <div
+                                style={{
+                                  fontSize: 9.5,
+                                  fontWeight: 700,
+                                  color: "#475569",
+                                  marginTop: 2,
+                                  wordBreak: "keep-all",
+                                }}
+                              >
+                                {emTree.advisor.phone ||
+                                  emTree.advisor.affiliation}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 관리감독자 1줄(nowrap) + 하단 작업자 이름·전화번호 카드 */}
+                  {supCount > 0 && (
+                    <>
+                      <div
+                        style={{
+                          width: 0,
+                          height: denseVertical ? 12 : 16,
+                          borderLeft: "2px solid #0f172a",
+                        }}
+                      />
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "center",
+                          alignItems: "flex-start",
+                          flexWrap: "nowrap",
+                          width: "100%",
+                        }}
+                      >
+                        {emTree.supervisors.map((sup, idx) => {
+                          const activeWorkers = (sup.workers || []).filter(
+                            (w) =>
+                              (w.name || "").trim() || (w.phone || "").trim()
+                          );
+                          return (
+                            <div
+                              key={`pr_em_sup_${sup.id}`}
+                              className="avoid-break"
+                              style={{
+                                position: "relative",
+                                flex: "1 1 0",
+                                minWidth: 0,
+                                maxWidth: maxColW,
+                                paddingTop: denseVertical ? 10 : 13,
+                                paddingLeft: colPad,
+                                paddingRight: colPad,
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "center",
+                                boxSizing: "border-box",
+                              }}
+                            >
+                              {supCount > 1 && (
+                                <div
+                                  style={{
+                                    position: "absolute",
+                                    top: 0,
+                                    left: idx === 0 ? "50%" : 0,
+                                    right: idx === supCount - 1 ? "50%" : 0,
+                                    borderTop: "2px solid #0f172a",
+                                  }}
+                                />
+                              )}
+                              <div
+                                style={{
+                                  position: "absolute",
+                                  top: 0,
+                                  left: "50%",
+                                  transform: "translateX(-50%)",
+                                  width: 0,
+                                  height: denseVertical ? 10 : 13,
+                                  borderLeft: "2px solid #0f172a",
+                                }}
+                              />
+
+                              {/* 관리감독자 박스 */}
+                              <div
+                                style={{
+                                  border: "2px solid #334155",
+                                  background: "#f5f3ff",
+                                  borderRadius: 6,
+                                  padding: supPad,
+                                  width: "100%",
+                                  textAlign: "center",
+                                  boxSizing: "border-box",
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    fontSize: roleFs,
+                                    fontWeight: 800,
+                                    color: "#5b21b6",
+                                    lineHeight: 1.2,
+                                    wordBreak: "keep-all",
+                                  }}
+                                >
+                                  {sup.affiliation
+                                    ? `${sup.affiliation} · ${
+                                        sup.role || "관리감독자"
+                                      }`
+                                    : sup.role || "관리감독자"}
+                                </div>
+                                <div
+                                  style={{
+                                    fontSize: nameFs,
+                                    fontWeight: 900,
+                                    color: "#0f172a",
+                                    marginTop: 2,
+                                    lineHeight: 1.2,
+                                    wordBreak: "keep-all",
+                                  }}
+                                >
+                                  {sup.name || "(미입력)"}
+                                </div>
+                                {sup.phone && (
+                                  <div
+                                    style={{
+                                      fontSize: supPhoneFs,
+                                      fontWeight: 800,
+                                      color: "#1e293b",
+                                      marginTop: 3,
+                                      paddingTop: 2,
+                                      borderTop: "1px solid #ddd6fe",
+                                      whiteSpace: "nowrap",
+                                      lineHeight: 1.2,
+                                    }}
+                                  >
+                                    {sup.phone}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* 소속 작업자 이름 · 전화번호 세로 연결 */}
+                              {activeWorkers.length === 0 ? (
+                                <>
+                                  <div
+                                    style={{
+                                      width: 0,
+                                      height: 8,
+                                      borderLeft: "1.5px solid #64748b",
+                                    }}
+                                  />
+                                  <div
+                                    style={{
+                                      border: "1px solid #94a3b8",
+                                      background: "#ffffff",
+                                      borderRadius: 5,
+                                      padding: "4px 4px",
+                                      width: "100%",
+                                      fontSize: wkPhoneFs,
+                                      color: "#64748b",
+                                      textAlign: "center",
+                                      boxSizing: "border-box",
+                                    }}
+                                  >
+                                    소속 작업자
+                                  </div>
+                                </>
+                              ) : (
+                                activeWorkers.map((wk, wIdx) => (
+                                  <React.Fragment
+                                    key={`pr_em_wk_${sup.id}_${wk.id}_${wIdx}`}
+                                  >
+                                    <div
+                                      style={{
+                                        width: 0,
+                                        height: denseVertical ? 4 : 6,
+                                        borderLeft: "1.5px solid #475569",
+                                      }}
+                                    />
+                                    <div
+                                      style={{
+                                        border: "1px solid #475569",
+                                        background: "#ffffff",
+                                        borderRadius: 4,
+                                        padding: denseVertical
+                                          ? "2.5px 3px"
+                                          : "4px 4px",
+                                        width: "100%",
+                                        textAlign: "center",
+                                        boxSizing: "border-box",
+                                      }}
+                                    >
+                                      <div
+                                        style={{
+                                          fontSize: wkNameFs,
+                                          fontWeight: 800,
+                                          color: "#0f172a",
+                                          lineHeight: 1.2,
+                                          wordBreak: "keep-all",
+                                        }}
+                                      >
+                                        {wk.name || "-"}
+                                      </div>
+                                      {wk.phone && (
+                                        <div
+                                          style={{
+                                            fontSize: wkPhoneFs,
+                                            fontWeight: 700,
+                                            color: "#1e293b",
+                                            marginTop: 1.5,
+                                            paddingTop: 1.5,
+                                            borderTop: "1px solid #e2e8f0",
+                                            whiteSpace: "nowrap",
+                                            lineHeight: 1.15,
+                                          }}
+                                        >
+                                          {wk.phone}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </React.Fragment>
+                                ))
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* 유관기관 및 원청 비상연락망 */}
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: 11.5,
+                    marginBottom: 4,
+                    color: "#0f172a",
+                  }}
+                >
+                  2) 유관기관 및 원청 비상연락망
+                </div>
+                <table
+                  style={{
+                    ...TABLE_STYLE,
+                    fontSize: 10,
+                    marginBottom: denseVertical ? 8 : 11,
+                  }}
+                >
+                  <thead>
+                    <tr>
+                      <th
+                        style={{
+                          ...TH_STYLE,
+                          width: "34%",
+                          padding: "3.5px 6px",
+                        }}
+                      >
+                        기관 / 업체명
+                      </th>
+                      <th
+                        style={{
+                          ...TH_STYLE,
+                          width: "26%",
+                          padding: "3.5px 6px",
+                        }}
+                      >
+                        전화번호
+                      </th>
+                      <th
+                        style={{
+                          ...TH_STYLE,
+                          width: "40%",
+                          padding: "3.5px 6px",
+                        }}
+                      >
+                        비고
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {emergencyDoc.agencyContacts.map((row) => (
+                      <tr key={`pr_ag_${row.id}`}>
+                        <td
                           style={{
-                            width: 1.5,
-                            height: 16,
-                            background: "#475569",
-                          }}
-                        />
-                        <div
-                          style={{
-                            border: "1px solid #475569",
-                            background: "#ffffff",
-                            borderRadius: 6,
-                            padding: "8px 10px",
-                            width: "100%",
-                            fontSize: 11,
-                            color: "#0f172a",
-                            textAlign: "center",
-                            boxSizing: "border-box",
-                            wordBreak: "keep-all",
+                            ...TD_STYLE,
+                            fontWeight: 700,
+                            padding: "3.5px 6px",
                           }}
                         >
-                          {sup.membersText || "소속 작업자"}
-                        </div>
-                      </div>
+                          {row.orgName}
+                        </td>
+                        <td
+                          style={{
+                            ...TD_STYLE,
+                            textAlign: "center",
+                            fontWeight: 800,
+                            padding: "3.5px 6px",
+                          }}
+                        >
+                          {row.phone}
+                        </td>
+                        <td style={{ ...TD_STYLE, padding: "3.5px 6px" }}>
+                          {row.note}
+                        </td>
+                      </tr>
                     ))}
+                  </tbody>
+                </table>
+
+                <div
+                  className="avoid-break"
+                  style={{
+                    border: "1.5px solid #0f172a",
+                    background: "#f8fafc",
+                    borderRadius: 6,
+                    padding: "7px 12px",
+                    fontSize: 10.2,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <b>■ 비상 상황 발생 시 행동 요령</b>
+                  <div>
+                    1. 인명 피해·화재 발견 즉시 <b>119 신고</b> 및 주변 작업자
+                    대피 안내 &nbsp;/&nbsp; 2. 설비 비상정지·전원 차단 후{" "}
+                    <b>관리감독자·대표자·원청 안전환경팀</b> 즉시 보고
+                    <br />
+                    3. 응급 구호 조치 및 사고 현장 보존 (2차 재해 예방 통제선
+                    설치)
                   </div>
-</>
-              )}
-</div>
-          </section>
-          )}
-          {renderItemPhotoSheets("2.2")}
-
-          {/* 11.1 비상연락망 */}
-          {showDoc("11.1") && (
-          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
-            <DocHeader
-              codeLabel="[별첨 11.1]"
-              title="비상연락망"
-              companyLabel={companyDisplay}
-              campaignTitle={campaign.title}
-            />
-
-            <div
-              style={{
-                fontWeight: 800,
-                fontSize: 12.5,
-                marginBottom: 6,
-                color: "#0f172a",
-              }}
-            >
-              1) 사내 비상연락망
-            </div>
-            <table style={{ ...TABLE_STYLE, marginBottom: 18 }}>
-              <thead>
-                <tr>
-                  <th style={{ ...TH_STYLE, width: "22%" }}>역할 / 직책</th>
-                  <th style={{ ...TH_STYLE, width: "18%" }}>성명</th>
-                  <th style={{ ...TH_STYLE, width: "26%" }}>연락처</th>
-                  <th style={{ ...TH_STYLE, width: "34%" }}>비고 / 비상 시 임무</th>
-                </tr>
-              </thead>
-              <tbody>
-                {emergencyDoc.companyContacts.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} style={{ ...TD_STYLE, height: 32, textAlign: "center" }}>
-                      등록된 사내 연락처 없음
-                    </td>
-                  </tr>
-                ) : (
-                  emergencyDoc.companyContacts.map((row) => (
-                    <tr key={`pr_em_${row.id}`}>
-                      <td style={{ ...TD_STYLE, fontWeight: 700, textAlign: "center" }}>
-                        {row.role}
-                      </td>
-                      <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
-                        {row.name}
-                      </td>
-                      <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
-                        {row.phone}
-                      </td>
-                      <td style={TD_STYLE}>{row.note}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-
-            <div
-              style={{
-                fontWeight: 800,
-                fontSize: 12.5,
-                marginBottom: 6,
-                color: "#0f172a",
-              }}
-            >
-              2) 유관기관 및 원청 비상연락망
-            </div>
-            <table style={{ ...TABLE_STYLE, marginBottom: 18 }}>
-              <thead>
-                <tr>
-                  <th style={{ ...TH_STYLE, width: "34%" }}>기관명</th>
-                  <th style={{ ...TH_STYLE, width: "26%" }}>전화번호</th>
-                  <th style={{ ...TH_STYLE, width: "40%" }}>비고</th>
-                </tr>
-              </thead>
-              <tbody>
-                {emergencyDoc.agencyContacts.map((row) => (
-                  <tr key={`pr_ag_${row.id}`}>
-                    <td style={{ ...TD_STYLE, fontWeight: 700 }}>
-                      {row.orgName}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 800 }}>
-                      {row.phone}
-                    </td>
-                    <td style={TD_STYLE}>{row.note}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div
-              className="avoid-break"
-              style={{
-                border: "1.5px solid #0f172a",
-                background: "#f8fafc",
-                borderRadius: 6,
-                padding: "10px 14px",
-                fontSize: 11,
-                lineHeight: 1.6,
-              }}
-            >
-              <b>■ 비상 상황 발생 시 행동 요령</b>
-              <div>
-                1. 인명 피해·화재 발견 즉시 <b>119 신고</b> 및 주변 작업자 대피
-                안내
-                <br />
-                2. 설비 비상정지 및 전원 차단 후 <b>관리감독자·대표자·원청 안전환경팀</b>에
-                즉시 보고
-                <br />
-3. 응급 구호 조치 및 사고 현장 보존 (2차 재해 예방 통제선 설치)
-              </div>
-            </div>
-          </section>
-          )}
+                </div>
+              </section>
+            );
+          })()}
           {renderItemPhotoSheets("11.1")}
 
 {/* 나-1 안전보건교육 실시 결과 (원본 교육일지 + 첨부 사진/PDF) */}
