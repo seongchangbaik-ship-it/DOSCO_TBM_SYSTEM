@@ -986,7 +986,7 @@ export default function SiteInspectionPortalView({
                     {[0, 1, 2, 3].map((slotIdx) => {
                       const src = photos[slotIdx];
                       return (
-                        <div
+<div
                           key={`p_slot_${slotIdx}`}
                           style={{
                             border: "1px solid #0f172a",
@@ -997,6 +997,7 @@ export default function SiteInspectionPortalView({
                             alignItems: "center",
                             justifyContent: "center",
                             background: "#ffffff",
+                            overflow: "hidden",
                           }}
                         >
                           {src ? (
@@ -1004,9 +1005,11 @@ export default function SiteInspectionPortalView({
                               src={src}
                               alt={`현장 점검 사진 ${slotIdx + 1}`}
                               style={{
-                                width: "100%",
-                                height: "100%",
-                                objectFit: "cover",
+                                maxWidth: "100%",
+                                maxHeight: "100%",
+                                width: "auto",
+                                height: "auto",
+                                objectFit: "contain",
                                 display: "block",
                               }}
                             />
@@ -1743,13 +1746,15 @@ export default function SiteInspectionPortalView({
                   >
                     {src ? (
                       <>
-                        <img
+<img
                           src={src}
                           alt={`점검 사진 ${slotIdx + 1}`}
                           style={{
-                            width: "100%",
-                            height: "100%",
-                            objectFit: "cover",
+                            maxWidth: "100%",
+                            maxHeight: "100%",
+                            width: "auto",
+                            height: "auto",
+                            objectFit: "contain",
                           }}
                         />
                         <div
