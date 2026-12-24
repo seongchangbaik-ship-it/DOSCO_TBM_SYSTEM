@@ -54,7 +54,7 @@ export const ALL_MONTHS: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
 export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
   return [
-    {
+{
       id: "edu_regular",
       enabled: true,
       category: "법정교육",
@@ -66,7 +66,7 @@ export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
       hoursNote: "반기별 6시간 [월1시간] 이상",
       target: "전직원",
       location: "사무실",
-      content: "미수강자 온라인 수강",
+      content: "근로자 정기안전보건교육",
       goalTarget: "전원(100%)",
       plannedMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
       onDemand: false,
@@ -74,8 +74,18 @@ export function createDefaultEduPlanV2Items(): EduPlanV2Item[] {
       completedMonths: [],
       monthActualDates: {},
       monthContents: {
-        "3": "상반기 안전보건교육 온라인 수강",
-        "9": "하반기 안전보건교육 온라인 수강",
+        "1": "근로자 정기안전보건교육(1월)",
+        "2": "근로자 정기안전보건교육(2월)",
+        "3": "근로자 정기안전보건교육(3월)",
+        "4": "근로자 정기안전보건교육(4월)",
+        "5": "근로자 정기안전보건교육(5월)",
+        "6": "근로자 정기안전보건교육(6월)",
+        "7": "근로자 정기안전보건교육(7월)",
+        "8": "근로자 정기안전보건교육(8월)",
+        "9": "근로자 정기안전보건교육(9월)",
+        "10": "근로자 정기안전보건교육(10월)",
+        "11": "근로자 정기안전보건교육(11월)",
+        "12": "근로자 정기안전보건교육(12월)",
       },
       actualDate: "",
     },

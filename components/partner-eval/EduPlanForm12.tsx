@@ -97,7 +97,7 @@ export default function EduPlanForm12({
     commitV2(next);
   }
 
-  function toggleMonth(
+function toggleMonth(
     id: string,
     field: "plannedMonths" | "completedMonths",
     month: number
@@ -110,6 +110,9 @@ export default function EduPlanForm12({
       if (idx === -1) list.push(month);
       else list.splice(idx, 1);
       list.sort((a, b) => a - b);
+      if (field === "completedMonths" && idx !== -1 && list.length === 0) {
+        return { ...it, [field]: list, actualDate: "" };
+      }
       return { ...it, [field]: list };
     });
     commitV2(next);
@@ -899,12 +902,11 @@ export default function EduPlanForm12({
                     >
                       ● 실시 완료 (교육 후 눌러서 최신화)
                     </div>
-                    <div
+<div
                       style={{
                         display: "flex",
                         gap: 4,
                         flexWrap: "wrap",
-                        marginBottom: it.layout === "summary" ? 8 : 0,
                       }}
                     >
                       {ALL_MONTHS.map((m) => {
@@ -937,43 +939,79 @@ export default function EduPlanForm12({
                       })}
                     </div>
 
-                    {it.layout === "summary" ? (
-                      <div className="field">
-                        <label style={{ fontSize: 11.5 }}>
-                          교육 실시일 메모 (예: 2026-03-15 또는 2월 10일 완료)
-                        </label>
-                        <input
-                          style={INPUT_STYLE}
-                          disabled={disabled}
-                          value={it.actualDate}
-                          onChange={(e) =>
-                            updateItem(it.id, { actualDate: e.target.value })
-                          }
-                          placeholder="실시일 또는 완료 메모 입력"
-                        />
-                      </div>
-                    ) : (
-                      <details style={{ marginTop: 8 }}>
-                        <summary
-                          style={{
-                            cursor: "pointer",
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            color: "#475569",
-                          }}
-                        >
-                          월별 세부 내용 · 실시일 직접 입력 (선택)
-                        </summary>
+                    {(() => {
+                      const completedList = [...(it.completedMonths || [])].sort(
+                        (a, b) => a - b
+                      );
+                      if (completedList.length === 0) {
+                        return (
+                          <div style={{ marginTop: 6 }}>
+                            <div className="muted" style={{ fontSize: 11.5 }}>
+                              위 실시 완료 월을 클릭하면 해당 월의 실시일 · 세부
+                              내용 입력칸이 자동으로 나타납니다.
+                            </div>
+                            {(it.actualDate || "").trim() && (
+                              <div
+                                style={{
+                                  marginTop: 6,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  flexWrap: "wrap",
+                                  padding: "6px 8px",
+                                  borderRadius: 6,
+                                  border: "1px solid #e2e8f0",
+                                  background: "#f8fafc",
+                                  fontSize: 11.5,
+                                }}
+                              >
+                                <span
+                                  style={{ fontWeight: 700, color: "#475569" }}
+                                >
+                                  기존 실시일 메모:
+                                </span>
+                                <span style={{ color: "#0f172a" }}>
+                                  {it.actualDate}
+                                </span>
+                                {!disabled && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateItem(it.id, { actualDate: "" })
+                                    }
+                                    style={{
+                                      padding: "1px 6px",
+                                      borderRadius: 5,
+                                      border: "1px solid #fecaca",
+                                      background: "#ffffff",
+                                      color: "#dc2626",
+                                      fontSize: 11,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    지우기
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+
+                      return (
                         <div
                           style={{
-                            display: "grid",
-                            gridTemplateColumns:
-                              "repeat(auto-fit, minmax(230px, 1fr))",
-                            gap: 6,
                             marginTop: 8,
+                            padding: "8px 10px",
+                            borderRadius: 8,
+                            border: "1px solid #bbf7d0",
+                            background: "#f0fdf4",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
                           }}
                         >
-                          {ALL_MONTHS.map((m) => {
+                          {completedList.map((m) => {
                             const mKey = String(m);
                             return (
                               <div
@@ -981,37 +1019,59 @@ export default function EduPlanForm12({
                                 style={{
                                   display: "flex",
                                   alignItems: "center",
-                                  gap: 4,
-                                  fontSize: 11.5,
+                                  gap: 6,
+                                  flexWrap: "wrap",
                                 }}
                               >
-                                <b style={{ width: 28, textAlign: "right" }}>
+                                <span
+                                  style={{
+                                    display: "inline-block",
+                                    minWidth: 38,
+                                    textAlign: "center",
+                                    padding: "3px 6px",
+                                    borderRadius: 6,
+                                    background: "#dcfce7",
+                                    color: "#15803d",
+                                    fontSize: 11.5,
+                                    fontWeight: 800,
+                                    flexShrink: 0,
+                                  }}
+                                >
                                   {m}월
-                                </b>
+                                </span>
                                 <input
-                                  style={{ ...INPUT_STYLE, flex: 2 }}
+                                  style={{
+                                    ...INPUT_STYLE,
+                                    width: 126,
+                                    flex: "0 0 126px",
+                                    background: "#ffffff",
+                                  }}
                                   disabled={disabled}
-                                  value={it.monthContents[mKey] || ""}
-                                  onChange={(e) =>
-                                    setMonthContent(it.id, m, e.target.value)
-                                  }
-                                  placeholder={it.content || "기본 내용 사용"}
-                                />
-                                <input
-                                  style={{ ...INPUT_STYLE, flex: 1, minWidth: 66 }}
-                                  disabled={disabled}
-                                  value={it.monthActualDates[mKey] || ""}
+                                  value={it.monthActualDates?.[mKey] || ""}
                                   onChange={(e) =>
                                     setMonthActualDate(it.id, m, e.target.value)
                                   }
-                                  placeholder="MM/DD"
+                                  placeholder="실시일 (예: 03/15)"
+                                />
+                                <input
+                                  style={{
+                                    ...INPUT_STYLE,
+                                    flex: "1 1 200px",
+                                    background: "#ffffff",
+                                  }}
+                                  disabled={disabled}
+                                  value={it.monthContents?.[mKey] || ""}
+                                  onChange={(e) =>
+                                    setMonthContent(it.id, m, e.target.value)
+                                  }
+                                  placeholder={it.content || "세부 교육내용 입력"}
                                 />
                               </div>
                             );
                           })}
                         </div>
-                      </details>
-                    )}
+                      );
+                    })()}
                   </div>
                 </div>
               );

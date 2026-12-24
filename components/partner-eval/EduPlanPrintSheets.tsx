@@ -190,15 +190,30 @@ function formatYearMonthDot(ymd: string, fallbackYear: number): string {
 }
 
 function formatSummaryActual(item: EduPlanV2Item): string {
-  if ((item.actualDate || "").trim()) return item.actualDate.trim();
   const done = [...(item.completedMonths || [])].sort((a, b) => a - b);
-  if (done.length === 0) return "";
-  return done
+  if (done.length > 0) {
+    return done
+      .map((m) => {
+        const dt = (item.monthActualDates?.[String(m)] || "").trim();
+        return dt ? `${m}월(${dt})` : `${m}월 완료`;
+      })
+      .join(", ");
+  }
+  return (item.actualDate || "").trim();
+}
+
+function formatSummaryContent(item: EduPlanV2Item): string {
+  const done = [...(item.completedMonths || [])].sort((a, b) => a - b);
+  const customEntries = done
     .map((m) => {
-      const dt = (item.monthActualDates[String(m)] || "").trim();
-      return dt ? `${m}월(${dt})` : `${m}월 완료`;
+      const txt = (item.monthContents?.[String(m)] || "").trim();
+      return txt ? `${m}월: ${txt}` : "";
     })
-    .join(", ");
+    .filter(Boolean);
+  if (customEntries.length > 0) {
+    return customEntries.join(" / ");
+  }
+  return item.content || "-";
 }
 
 export default function EduPlanPrintSheets({
@@ -668,16 +683,17 @@ export default function EduPlanPrintSheets({
                             (item.plannedMonths || []).indexOf(m) !== -1;
                           const isDone =
                             (item.completedMonths || []).indexOf(m) !== -1;
-                          const customText = (
-                            item.monthContents[mKey] || ""
+const customText = (
+                            item.monthContents?.[mKey] || ""
                           ).trim();
-                          const bodyText = customText
-                            ? customText
+                          const bodyText = isDone
+                            ? customText || item.content || ""
                             : isPlanned
-                            ? item.content ||
+                            ? customText ||
+                              item.content ||
                               (item.onDemand ? "발생 시 실시" : "")
                             : item.onDemand
-                            ? "발생 시"
+                            ? customText || "발생 시"
                             : "";
                           const dt = (item.monthActualDates[mKey] || "").trim();
                           const statusText = isDone
@@ -839,8 +855,8 @@ export default function EduPlanPrintSheets({
                       >
                         {item.location || "-"}
                       </td>
-                      <td style={{ ...TD, padding: "9px 8px" }}>
-                        {item.content || "-"}
+<td style={{ ...TD, padding: "9px 8px" }}>
+                        {formatSummaryContent(item)}
                       </td>
                       <td
                         style={{
