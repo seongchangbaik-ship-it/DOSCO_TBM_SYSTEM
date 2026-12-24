@@ -822,7 +822,7 @@ const PARTNER_LINE_PRESETS: Record<string, string[]> = {
     "1품질",
     "2품질",
 ```tsx
-      ],
+],
       에스로지스: ["1출하", "2출하"],
     };
 
