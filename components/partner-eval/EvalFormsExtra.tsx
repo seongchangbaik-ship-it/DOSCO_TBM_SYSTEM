@@ -798,12 +798,24 @@ function EduResultForm41({
   );
 }// ---- 나-3 (7.2) 현장 안전점검 ----
 
-const PARTNER_INSPECTION_LOCATIONS: Record<string, string[]> = {
-  다인스틸: ["P5", "P9", "P10"],
-  나로스틸: ["C1", "P1", "P7", "P8"],
-  세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
-  에스로지스: ["1공장 출하", "2공장 출하", "지게차"],
-};
+const PARTNER_LINE_PRESETS: Record<string, string[]> = {
+  다인스틸: ["P5", "P9", "P10", "P5(야간)", "P9(야간)"],
+  나로스틸: ["C1", "P1", "P7", "P8", "P7(야간)"],
+  세현스틸: [
+    "SL2",
+    "SL5",
+    "SCP1",
+    "SCP2",
+    "1공무",
+    "2공무",
+    "1품질",
+    "2품질",
+```tsx
+],
+      에스로지스: ["1출하", "2출하"],
+    };
+
+function getDefaultInspectionLocations(partner?: string): string[] {
 ```[cite: 68, 77]
 
 ### 2. `components/partner-eval/PpeLedgerForm151.tsx` — 라인 프리셋에서 `(야간)` 제거(선택)
