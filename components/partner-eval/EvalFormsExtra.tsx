@@ -3,7 +3,8 @@
 import React, { useState } from "react";
 import EduLogImportModal from "@/components/partner-eval/EduLogImportModal";
 import {
-  EVAL_LINK_PATHS,
+EVAL_LINK_PATHS,
+  EduResultAttachment41,
   EduResultDoc41,
   EduResultRow41,
   EmergencyEduDoc112,
@@ -123,7 +124,126 @@ function FormHeaderBar({
   );
 }
 
-// ---- 나-1 (4.1) 안전보건교육 (정기/특별/채용/관리감독자/MSDS) ----
+// ---- 나-1 (4.1) 안전보건교육 (원본 일지 연동 + 파일 첨부) ----
+
+interface PdfJsViewport {
+  width: number;
+  height: number;
+}
+interface PdfJsPage {
+  getViewport: (opts: { scale: number }) => PdfJsViewport;
+  render: (opts: {
+    canvasContext: CanvasRenderingContext2D;
+    viewport: PdfJsViewport;
+  }) => { promise: Promise<void> };
+}
+interface PdfJsDoc {
+  numPages: number;
+  getPage: (n: number) => Promise<PdfJsPage>;
+}
+interface PdfJsLib {
+  GlobalWorkerOptions: { workerSrc: string };
+  getDocument: (src: { data: Uint8Array }) => { promise: Promise<PdfJsDoc> };
+}
+
+function compressImageFileToDataUrl(
+  file: File,
+  maxSide = 1400,
+  quality = 0.78
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("이미지 파일을 읽지 못했습니다."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("이미지 형식을 확인해 주세요."));
+      img.onload = () => {
+        const longest = Math.max(img.width, img.height);
+        const scale = longest > maxSide ? maxSide / longest : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("이미지 변환에 실패했습니다."));
+          return;
+        }
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", quality));
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function renderPdfFileToJpegPages(file: File): Promise<string[]> {
+  const w = window as unknown as { pdfjsLib?: PdfJsLib };
+  if (!w.pdfjsLib) {
+    await new Promise<void>((resolve, reject) => {
+      const existing = document.querySelector('script[data-pdfjs="true"]');
+      if (existing) {
+        existing.addEventListener("load", () => resolve());
+        existing.addEventListener("error", () =>
+          reject(new Error("PDF 변환기를 불러오지 못했습니다."))
+        );
+        return;
+      }
+      const script = document.createElement("script");
+      script.src =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+      script.async = true;
+      script.setAttribute("data-pdfjs", "true");
+      script.onload = () => resolve();
+      script.onerror = () =>
+        reject(new Error("PDF 변환기를 불러오지 못했습니다."));
+      document.head.appendChild(script);
+    });
+  }
+
+  if (!w.pdfjsLib) {
+    throw new Error("PDF 변환기를 초기화하지 못했습니다.");
+  }
+
+  w.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  const arrayBuffer = await file.arrayBuffer();
+  const pdfDoc = await w.pdfjsLib.getDocument({
+    data: new Uint8Array(arrayBuffer),
+  }).promise;
+
+  const maxPages = Math.min(pdfDoc.numPages, 20);
+  if (pdfDoc.numPages > 20) {
+    alert(
+      `'${file.name}' 파일은 ${pdfDoc.numPages}페이지입니다. 용량 제한으로 앞쪽 20페이지만 변환합니다.`
+    );
+  }
+
+  const pages: string[] = [];
+  for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
+    const page = await pdfDoc.getPage(pageNo);
+    const baseVp = page.getViewport({ scale: 1 });
+    const longest = Math.max(baseVp.width, baseVp.height);
+    const scale = Math.min(1.6, Math.max(1.0, 1280 / longest));
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) continue;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    pages.push(canvas.toDataURL("image/jpeg", 0.74));
+  }
+
+  return pages;
+}
 
 function EduResultForm41({
   doc,
@@ -143,93 +263,248 @@ function EduResultForm41({
   onMarkComplete: () => void;
 }) {
   const [showImportModal, setShowImportModal] = useState<boolean>(false);
-  const [importNotice, setImportNotice] = useState<string>("");
+  const [uploadingFiles, setUploadingFiles] = useState<boolean>(false);
+  const [actionNotice, setActionNotice] = useState<string>("");
 
-  function addRow(eduTypePreset: string) {
-    const newRow: EduResultRow41 = {
-      id: createEvalRowId("edures"),
-      eduDate: getTodayYmd(),
-      eduType: eduTypePreset,
-      hours: "",
-      attendees: "",
-      content: "",
-      instructor: "",
-      note: "",
-    };
-    onUpdate({ rows: [...doc.rows, newRow] });
+  const allRows = Array.isArray(doc.rows) ? doc.rows : [];
+  const importedRows = allRows.filter((r) =>
+    Boolean((r.sourceLogId || "").trim())
+  );
+  const legacyRows = allRows.filter((r) => !((r.sourceLogId || "").trim()));
+  const attachments = Array.isArray(doc.attachments) ? doc.attachments : [];
+  const totalAttachPages = attachments.reduce(
+    (sum, att) => sum + (Array.isArray(att.pages) ? att.pages.length : 0),
+    0
+  );
+  const totalCount =
+    importedRows.length + attachments.length + legacyRows.length;
+
+  function handleImportRows(newRows: EduResultRow41[]) {
+    if (newRows.length === 0) return;
+    onUpdate({
+      ...doc,
+      rows: [...allRows, ...newRows],
+    });
+    setActionNotice(
+      `교육 실시 일지 ${newRows.length}건을 가져왔습니다. 하단 [👁️ 미리보기]로 확인 후 [💾 이 항목 저장하기]를 눌러 주세요.`
+    );
   }
 
-  function updateRow(id: string, patch: Partial<EduResultRow41>) {
-    onUpdate({
-      rows: doc.rows.map((r) => (r.id === id ? { ...r, ...patch } : r)),
-    });
+  async function handleAttachFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0 || disabled) return;
+    const files = Array.from(fileList);
+    e.target.value = "";
+
+    setUploadingFiles(true);
+    setActionNotice("");
+    const added: EduResultAttachment41[] = [];
+    let addedPages = 0;
+
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        if (file.size > 25 * 1024 * 1024) {
+          alert(`'${file.name}' 파일은 25MB를 초과하여 건너뜁니다.`);
+          continue;
+        }
+        setActionNotice(
+          `첨부 파일 처리 중... (${i + 1} / ${files.length}) ${file.name}`
+        );
+
+        const isPdf =
+          file.type === "application/pdf" ||
+          file.name.toLowerCase().endsWith(".pdf");
+        const isImage = file.type.indexOf("image/") === 0;
+
+        if (isPdf) {
+          const pages = await renderPdfFileToJpegPages(file);
+          if (pages.length > 0) {
+            added.push({
+              id: createEvalRowId("eduatt"),
+              name: file.name,
+              fileType: "pdf",
+              pages,
+              uploadedAt: new Date().toISOString(),
+            });
+            addedPages += pages.length;
+          }
+        } else if (isImage) {
+          const dataUrl = await compressImageFileToDataUrl(file, 1400, 0.78);
+          added.push({
+            id: createEvalRowId("eduatt"),
+            name: file.name,
+            fileType: "image",
+            pages: [dataUrl],
+            uploadedAt: new Date().toISOString(),
+          });
+          addedPages += 1;
+        } else {
+          alert(
+            `'${file.name}'은 지원하지 않는 형식입니다. 사진(JPG/PNG) 또는 PDF 파일만 첨부해 주세요.`
+          );
+        }
+      }
+
+      if (added.length > 0) {
+        onUpdate({
+          ...doc,
+          attachments: [...attachments, ...added],
+        });
+        setActionNotice(
+          `교육일지 파일 ${added.length}건(총 ${addedPages}장)이 첨부되었습니다. 하단 [👁️ 미리보기]로 확인 후 [💾 이 항목 저장하기]를 눌러 주세요.`
+        );
+      } else {
+        setActionNotice("");
+      }
+    } catch (err) {
+      alert(
+        err instanceof Error
+          ? `파일 첨부 오류: ${err.message}`
+          : "파일을 처리하는 중 오류가 발생했습니다."
+      );
+      setActionNotice("");
+    } finally {
+      setUploadingFiles(false);
+    }
   }
 
   function removeRow(id: string) {
-    onUpdate({ rows: doc.rows.filter((r) => r.id !== id) });
+    onUpdate({
+      ...doc,
+      rows: allRows.filter((r) => r.id !== id),
+    });
   }
 
-  function handleImportRows(importedRows: EduResultRow41[]) {
-    if (importedRows.length === 0) return;
-    onUpdate({ rows: [...doc.rows, ...importedRows] });
-    setImportNotice(
-      `교육 실시 일지 ${importedRows.length}건을 불러왔습니다. 내용 확인 후 하단 [💾 이 항목 저장하기]를 눌러 저장해 주세요.`
-    );
+  function removeAttachment(id: string) {
+    onUpdate({
+      ...doc,
+      attachments: attachments.filter((a) => a.id !== id),
+    });
   }
 
   return (
     <div>
       <FormHeaderBar
         title="나-1. 안전보건교육 (정기/특별/채용/관리감독자/MSDS)"
-        desc="교육 실시 내역을 직접 입력하거나 법정교육 실시현황에서 선택해 불러올 수 있습니다."
+        desc="법정교육 실시현황에서 일지를 가져오거나, 직접 작성한 교육일지 파일(사진·PDF)을 첨부하면 미리보기·인쇄 시 전체 일지가 한 장씩 출력됩니다."
         disabled={disabled}
         onMarkComplete={onMarkComplete}
         extraActions={
-          <>
-            {!disabled && (
-              <button
-                type="button"
-                className="btn secondary"
-                onClick={() => setShowImportModal(true)}
-                style={{
-                  padding: "5px 10px",
-                  fontSize: 12,
-                  fontWeight: 800,
-                  color: "#0f766e",
-                  borderColor: "#99f6e4",
-                  background: "#f0fdfa",
-                }}
-              >
-                📥 교육 실시 데이터 가져오기
-              </button>
-            )}
-            <a
-              href={EVAL_LINK_PATHS.education}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn secondary"
-              style={{
-                padding: "5px 10px",
-                fontSize: 12,
-                fontWeight: 700,
-                textDecoration: "none",
-                color: "#0369a1",
-                borderColor: "#bae6fd",
-                background: "#f0f9ff",
-              }}
-            >
-              안전보건 법정교육 페이지 열기 ↗
-            </a>
-          </>
+          <a
+            href={EVAL_LINK_PATHS.education}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn secondary"
+            style={{
+              padding: "5px 10px",
+              fontSize: 12,
+              fontWeight: 700,
+              textDecoration: "none",
+              color: "#0369a1",
+              borderColor: "#bae6fd",
+              background: "#f0f9ff",
+            }}
+          >
+            안전보건 법정교육 페이지 열기 ↗
+          </a>
         }
       />
 
-      {importNotice && (
+      {showImportModal && (
+        <EduLogImportModal
+          partner={partner}
+          periodStart={periodStart}
+          periodEnd={periodEnd}
+          existingRows={allRows}
+          onImport={handleImportRows}
+          onClose={() => setShowImportModal(false)}
+        />
+      )}
+
+      {/* 등록 버튼 2종 (데이터 가져오기 / 파일 첨부) */}
+      {!disabled && (
         <div
           style={{
-            background: "#f0fdfa",
-            border: "1px solid #99f6e4",
-            color: "#0f766e",
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gap: 10,
+            marginBottom: 12,
+          }}
+        >
+          <button
+            type="button"
+            disabled={uploadingFiles}
+            onClick={() => setShowImportModal(true)}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 4,
+              padding: "14px 16px",
+              borderRadius: 10,
+              border: "1.5px solid #5eead4",
+              background: "#f0fdfa",
+              color: "#0f766e",
+              cursor: uploadingFiles ? "wait" : "pointer",
+              fontWeight: 800,
+              fontSize: 13.5,
+            }}
+          >
+            <span>📥 교육 실시 데이터 가져오기</span>
+            <span style={{ fontSize: 11.5, fontWeight: 500, color: "#115e59" }}>
+              법정교육 실시현황 일지 전체 불러오기 (2p/건)
+            </span>
+          </button>
+
+          <label
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 4,
+              padding: "14px 16px",
+              borderRadius: 10,
+              border: "1.5px solid #93c5fd",
+              background: "#eff6ff",
+              color: "#1d4ed8",
+              cursor: uploadingFiles ? "wait" : "pointer",
+              fontWeight: 800,
+              fontSize: 13.5,
+              margin: 0,
+            }}
+          >
+            <span>
+              {uploadingFiles
+                ? "⏳ 파일 처리 중..."
+                : "📎 교육일지 파일 첨부 (사진 · PDF)"}
+            </span>
+            <span style={{ fontSize: 11.5, fontWeight: 500, color: "#1e40af" }}>
+              이미지·PDF 1장당 A4 1페이지로 출력 (다중 선택 가능)
+            </span>
+            <input
+              type="file"
+              multiple
+              disabled={uploadingFiles}
+              accept="image/*,.pdf,application/pdf"
+              style={{ display: "none" }}
+              onChange={handleAttachFiles}
+            />
+          </label>
+        </div>
+      )}
+
+      {/* 최근 작업 안내 */}
+      {actionNotice && (
+        <div
+          style={{
+            background: uploadingFiles ? "#fffbeb" : "#f0fdfa",
+            border: uploadingFiles
+              ? "1px solid #fcd34d"
+              : "1px solid #99f6e4",
+            color: uploadingFiles ? "#92400e" : "#0f766e",
             borderRadius: 8,
             padding: "8px 12px",
             fontSize: 12.5,
@@ -241,203 +516,287 @@ function EduResultForm41({
             gap: 8,
           }}
         >
-          <span>✅ {importNotice}</span>
-          <button
-            type="button"
-            onClick={() => setImportNotice("")}
-            style={{
-              background: "transparent",
-              border: "none",
-              color: "#0f766e",
-              fontWeight: 800,
-              cursor: "pointer",
-            }}
-          >
-            ✕
-          </button>
+          <span>
+            {uploadingFiles ? "⏳ " : "✅ "}
+            {actionNotice}
+          </span>
+          {!uploadingFiles && (
+            <button
+              type="button"
+              onClick={() => setActionNotice("")}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#0f766e",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              ✕
+            </button>
+          )}
         </div>
       )}
 
-      {showImportModal && (
-        <EduLogImportModal
-          partner={partner}
-          periodStart={periodStart}
-          periodEnd={periodEnd}
-          existingRows={doc.rows}
-          onImport={handleImportRows}
-          onClose={() => setShowImportModal(false)}
-        />
-      )}
-
-      {!disabled && (
+      {/* 등록 현황 요약 (간단한 한 줄 표 대신 건수 안내만 표시) */}
+      {totalCount === 0 ? (
         <div
           style={{
-            display: "flex",
-            gap: 6,
-            flexWrap: "wrap",
-            marginBottom: 8,
+            border: "1.5px dashed #cbd5e1",
+            borderRadius: 10,
+            background: "#f8fafc",
+            padding: "24px 16px",
+            textAlign: "center",
+            color: "#64748b",
+            fontSize: 13,
+            lineHeight: 1.55,
           }}
         >
-          {[
-            "정기교육",
-            "특별교육",
-            "채용 시 교육",
-            "관리감독자 교육",
-            "MSDS 교육",
-            "",
-          ].map((preset, idx) => (
-            <button
-              key={`edures_preset_${idx}`}
-              type="button"
-              className="btn secondary"
-              onClick={() => addRow(preset)}
-              style={{ padding: "4px 10px", fontSize: 12, fontWeight: 700 }}
-            >
-              + {preset || "빈 행"}
-            </button>
-          ))}
+          등록된 교육일지가 없습니다.
+          <br />
+          위 <b>[교육 실시 데이터 가져오기]</b> 또는{" "}
+          <b>[교육일지 파일 첨부]</b>로 교육일지를 등록해 주세요.
         </div>
-      )}
-
-      <div style={{ overflowX: "auto" }}>
-        <table
-          style={{ width: "100%", borderCollapse: "collapse", minWidth: 800 }}
+      ) : (
+        <div
+          style={{
+            border: "1.5px solid #86efac",
+            borderRadius: 10,
+            background: "#f0fdf4",
+            padding: "16px 18px",
+          }}
         >
-          <thead>
-            <tr>
-              <th style={{ ...TH_STYLE, width: 126 }}>교육 일자</th>
-              <th style={{ ...TH_STYLE, width: 128 }}>교육 구분</th>
-              <th style={{ ...TH_STYLE, width: 76 }}>시간</th>
-              <th style={{ ...TH_STYLE, width: 92 }}>대상/인원</th>
-              <th style={TH_STYLE}>주요 교육 내용</th>
-              <th style={{ ...TH_STYLE, width: 90 }}>강사</th>
-              <th style={{ ...TH_STYLE, width: 90 }}>비고</th>
-              {!disabled && <th style={{ ...TH_STYLE, width: 52 }}>삭제</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {doc.rows.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={disabled ? 7 : 8}
+          <div
+            style={{
+              fontSize: 14.5,
+              fontWeight: 900,
+              color: "#15803d",
+              marginBottom: 4,
+            }}
+          >
+            총 {totalCount}건의 교육일지가 등록되었습니다.
+          </div>
+          <div style={{ fontSize: 12.5, color: "#166534", lineHeight: 1.5 }}>
+            법정교육 데이터 연동 <b>{importedRows.length}건</b> · 파일 첨부{" "}
+            <b>{attachments.length}건</b>
+            {totalAttachPages > 0 ? ` (${totalAttachPages}장)` : ""}
+            {legacyRows.length > 0
+              ? ` · 기존 수기 입력 ${legacyRows.length}건`
+              : ""}
+            <br />
+            하단 <b>[👁️ 미리보기]</b> 버튼으로 등록한 일지를 확인하시고,{" "}
+            <b>[💾 이 항목 저장하기]</b>를 눌러 저장해 주세요.
+          </div>
+
+          <details style={{ marginTop: 10 }}>
+            <summary
+              style={{
+                cursor: "pointer",
+                fontSize: 12,
+                fontWeight: 700,
+                color: "#334155",
+              }}
+            >
+              등록 항목 개별 확인 · 삭제 ({totalCount}건)
+            </summary>
+
+            <div
+              style={{
+                marginTop: 8,
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              {importedRows.map((row) => (
+                <div
+                  key={row.id}
                   style={{
-                    ...TD_STYLE,
-                    textAlign: "center",
-                    padding: 16,
-                    color: "#64748b",
-                    fontSize: 12.5,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    background: "#ffffff",
+                    border: "1px solid #bbf7d0",
+                    borderRadius: 7,
+                    padding: "6px 10px",
+                    fontSize: 12,
                   }}
                 >
-                  입력된 교육 실시 내역이 없습니다. 위 버튼으로 교육 유형을
-                  선택해 추가해 주세요.
-                </td>
-              </tr>
-            ) : (
-              doc.rows.map((row) => (
-                <tr key={row.id}>
-                  <td style={TD_STYLE}>
-                    <input
-                      type="date"
-                      style={CELL_INPUT_STYLE}
-                      disabled={disabled}
-                      value={row.eduDate}
-                      onChange={(e) =>
-                        updateRow(row.id, { eduDate: e.target.value })
-                      }
-                    />
-                  </td>
-                  <td style={TD_STYLE}>
-                    <input
-                      style={CELL_INPUT_STYLE}
-                      disabled={disabled}
-                      value={row.eduType}
-                      onChange={(e) =>
-                        updateRow(row.id, { eduType: e.target.value })
-                      }
-                      placeholder="정기/특별/MSDS"
-                    />
-                  </td>
-                  <td style={TD_STYLE}>
-                    <input
-                      style={{ ...CELL_INPUT_STYLE, textAlign: "center" }}
-                      disabled={disabled}
-                      value={row.hours}
-                      onChange={(e) =>
-                        updateRow(row.id, { hours: e.target.value })
-                      }
-                      placeholder="2시간"
-                    />
-                  </td>
-                  <td style={TD_STYLE}>
-                    <input
-                      style={CELL_INPUT_STYLE}
-                      disabled={disabled}
-                      value={row.attendees}
-                      onChange={(e) =>
-                        updateRow(row.id, { attendees: e.target.value })
-                      }
-                      placeholder="전원 / 8명"
-                    />
-                  </td>
-                  <td style={TD_STYLE}>
-                    <input
-                      style={CELL_INPUT_STYLE}
-                      disabled={disabled}
-                      value={row.content}
-                      onChange={(e) =>
-                        updateRow(row.id, { content: e.target.value })
-                      }
-                      placeholder="주요 교육 내용"
-                    />
-                  </td>
-                  <td style={TD_STYLE}>
-                    <input
-                      style={CELL_INPUT_STYLE}
-                      disabled={disabled}
-                      value={row.instructor}
-                      onChange={(e) =>
-                        updateRow(row.id, { instructor: e.target.value })
-                      }
-                      placeholder="관리감독자"
-                    />
-                  </td>
-                  <td style={TD_STYLE}>
-                    <input
-                      style={CELL_INPUT_STYLE}
-                      disabled={disabled}
-                      value={row.note}
-                      onChange={(e) =>
-                        updateRow(row.id, { note: e.target.value })
-                      }
-                    />
-                  </td>
+                  <div style={{ minWidth: 0, flex: 1, color: "#0f172a" }}>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        background: "#ccfbf1",
+                        color: "#0f766e",
+                        marginRight: 6,
+                      }}
+                    >
+                      연동
+                    </span>
+                    <b>{row.eduDate}</b> · {row.eduType} ·{" "}
+                    {row.content || "(제목 없음)"}
+                  </div>
                   {!disabled && (
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      <button
-                        type="button"
-                        className="btn secondary"
-                        onClick={() => removeRow(row.id)}
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => removeRow(row.id)}
+                      style={{
+                        padding: "2px 7px",
+                        fontSize: 11,
+                        color: "#dc2626",
+                        flexShrink: 0,
+                      }}
+                    >
+                      삭제
+                    </button>
+                  )}
+                </div>
+              ))}
+
+              {attachments.map((att) => (
+                <div
+                  key={att.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    background: "#ffffff",
+                    border: "1px solid #bfdbfe",
+                    borderRadius: 7,
+                    padding: "6px 10px",
+                    fontSize: 12,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      minWidth: 0,
+                      flex: 1,
+                    }}
+                  >
+                    {att.pages?.[0] && (
+                      <img
+                        src={att.pages[0]}
+                        alt={att.name}
                         style={{
-                          padding: "3px 6px",
-                          fontSize: 11,
-                          color: "#dc2626",
+                          width: 30,
+                          height: 40,
+                          objectFit: "cover",
+                          borderRadius: 3,
+                          border: "1px solid #cbd5e1",
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          fontSize: 10.5,
+                          fontWeight: 800,
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          background: "#dbeafe",
+                          color: "#1d4ed8",
+                          marginRight: 6,
                         }}
                       >
-                        삭제
-                      </button>
-                    </td>
+                        {att.fileType === "pdf" ? "PDF" : "사진"}
+                      </span>
+                      <b style={{ color: "#0f172a", wordBreak: "break-all" }}>
+                        {att.name}
+                      </b>
+                      <span
+                        className="muted"
+                        style={{ marginLeft: 6, fontSize: 11 }}
+                      >
+                        ({att.pages?.length || 0}장)
+                      </span>
+                    </div>
+                  </div>
+                  {!disabled && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => removeAttachment(att.id)}
+                      style={{
+                        padding: "2px 7px",
+                        fontSize: 11,
+                        color: "#dc2626",
+                        flexShrink: 0,
+                      }}
+                    >
+                      삭제
+                    </button>
                   )}
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+                </div>
+              ))}
+
+              {legacyRows.map((row) => (
+                <div
+                  key={row.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    gap: 8,
+                    background: "#ffffff",
+                    border: "1px solid #cbd5e1",
+                    borderRadius: 7,
+                    padding: "6px 10px",
+                    fontSize: 12,
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1, color: "#0f172a" }}>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        fontSize: 10.5,
+                        fontWeight: 800,
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        background: "#f1f5f9",
+                        color: "#475569",
+                        marginRight: 6,
+                      }}
+                    >
+                      기존 수기
+                    </span>
+                    <b>{row.eduDate}</b> · {row.eduType} · {row.content}
+                  </div>
+                  {!disabled && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => removeRow(row.id)}
+                      style={{
+                        padding: "2px 7px",
+                        fontSize: 11,
+                        color: "#dc2626",
+                        flexShrink: 0,
+                      }}
+                    >
+                      삭제
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </details>
+        </div>
+      )}
     </div>
   );
-}
-
-// ---- 나-3 (7.2) 현장 안전점검 ----
+}// ---- 나-3 (7.2) 현장 안전점검 ----
 
 function SiteInspectionForm72({
   doc,

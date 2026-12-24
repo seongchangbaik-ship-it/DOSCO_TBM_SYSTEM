@@ -31,6 +31,7 @@ createDefaultPpeDoc,
 } from "@/lib/partnerEvalConfig";
 import { PatrolSummaryResponse } from "@/components/partner-eval/EvalLinkedModules";
 import EduPlanPrintSheets from "@/components/partner-eval/EduPlanPrintSheets";
+import EduResultPrintSheets from "@/components/partner-eval/EduResultPrintSheets";
 
 interface EvalPrintBundleProps {
   campaign: EvalCampaignRow;
@@ -297,7 +298,6 @@ const activityLogDoc = docPayloads["6.1"] || createDefaultActivityLogDoc();
 
 const effectivePpeBlankRows = Math.max(0, Math.min(20, ppeExtraBlankRows));
   const aptBlankCount = appointmentDoc.rows.length === 0 ? 5 : 0;
-  const eduResBlankCount = eduResultDoc.rows.length === 0 ? 6 : 0;
   const siteInspBlankCount = siteInspectionDoc.rows.length === 0 ? 6 : 0;
   const emEduBlankCount = emergencyEduDoc.rows.length === 0 ? 6 : 0;
 
@@ -1631,59 +1631,20 @@ style={{
           </section>
           )}
 
-          {/* 나-1 안전보건교육 실시 결과 */}
-          {showDoc("4.1") && (
-          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
-            <DocHeader
-              title="안전보건교육 실시 결과 (정기/특별/채용/관리감독자/MSDS)"
-              companyLabel={companyDisplay}
-            />
-
-            <table style={TABLE_STYLE}>
-              <thead>
-                <tr>
-                  <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
-                  <th style={{ ...TH_STYLE, width: "13%" }}>교육 일자</th>
-                  <th style={{ ...TH_STYLE, width: "16%" }}>교육 구분</th>
-                  <th style={{ ...TH_STYLE, width: "8%" }}>시간</th>
-                  <th style={{ ...TH_STYLE, width: "11%" }}>대상/인원</th>
-                  <th style={{ ...TH_STYLE, width: "27%" }}>주요 교육 내용</th>
-                  <th style={{ ...TH_STYLE, width: "10%" }}>강사</th>
-                  <th style={{ ...TH_STYLE, width: "10%" }}>비고</th>
-                </tr>
-              </thead>
-              <tbody>
-                {eduResultDoc.rows.map((row, idx) => (
-                  <tr key={`pr_edures_${row.id}`}>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{idx + 1}</td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.eduDate}</td>
-                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>
-                      {row.eduType}
-                    </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.hours}</td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.attendees}</td>
-                    <td style={TD_STYLE}>{row.content}</td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.instructor}</td>
-                    <td style={TD_STYLE}>{row.note}</td>
-                  </tr>
-                ))}
-                {Array.from({ length: eduResBlankCount }).map((_, idx) => (
-                  <tr key={`pr_edures_blank_${idx}`}>
-                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
-                      {idx + 1}
-                    </td>
-                    {Array.from({ length: 7 }).map((__, cIdx) => (
-                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div style={{ marginTop: 10, fontSize: 10.5, color: "#475569" }}>
-              ※ 교육 사진·참석자 서명부가 있는 경우 본 현황표 뒤에 함께 첨부해 주세요.
-            </div>
-          </section>
-          )}
+{/* 나-1 안전보건교육 실시 결과 (원본 교육일지 + 첨부 사진/PDF) */}
+          {showDoc("4.1") && (() => {
+            const priorPageExists = hasPriorPage;
+            hasPriorPage = true;
+            return (
+              <EduResultPrintSheets
+                doc={eduResultDoc}
+                companyName={companyDisplay}
+                hasPriorPage={priorPageExists}
+                isSinglePreview={onlyCode === "4.1"}
+                sheetBaseStyle={SHEET_BASE_STYLE}
+              />
+            );
+          })()}
 
           {/* 나-3 현장 안전점검 실시 기록 */}
           {showDoc("7.2") && (

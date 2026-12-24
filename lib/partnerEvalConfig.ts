@@ -466,8 +466,17 @@ export interface EduResultRow41 {
   sourceLogId?: string;
 }
 
+export interface EduResultAttachment41 {
+  id: string;
+  name: string;
+  fileType: "image" | "pdf";
+  pages: string[];
+  uploadedAt: string;
+}
+
 export interface EduResultDoc41 {
   rows: EduResultRow41[];
+  attachments?: EduResultAttachment41[];
 }
 
 export interface SiteInspectionRow72 {
@@ -982,7 +991,7 @@ export function createInitialCheckStatuses(): Record<string, EvalCheckEntry> {
 }
 
 export function createDefaultEduResultDoc(): EduResultDoc41 {
-  return { rows: [] };
+  return { rows: [], attachments: [] };
 }
 
 export function createDefaultSiteInspectionDoc(): SiteInspectionDoc72 {
