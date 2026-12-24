@@ -509,8 +509,32 @@ export interface SiteInspectionRow72 {
   note: string;
 }
 
+export interface SiteInspectionCheckRow72 {
+  id: string;
+  category: "안전위생" | "작업환경" | "작업안전";
+  itemText: string;
+  results: Record<string, "○" | "X" | "">; // key: locationId
+}
+
+export interface SiteInspectionLocation72 {
+  id: string;
+  name: string;
+}
+
+export interface SiteInspectionMonthlySheet72 {
+  id: string;
+  inspectionDate: string; // YYYY-MM-DD
+  partnerName: string;
+  inspectorName: string;
+  locations: SiteInspectionLocation72[];
+  checkRows: SiteInspectionCheckRow72[];
+  specialNote: string;
+  photos: string[]; // 최대 4장 (JPEG dataUrl 또는 URL)
+}
+
 export interface SiteInspectionDoc72 {
   rows: SiteInspectionRow72[];
+  monthlySheets?: SiteInspectionMonthlySheet72[];
 }
 
 export interface EmergencyEduRow112 {
