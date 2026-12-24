@@ -101,7 +101,7 @@ hint: "교육 필요성 파악 및 연간 안전보건교육계획 작성·출�
     title: "안전보건관리 선임",
     kind: "write",
     defaultStatus: "미작성",
-    hint: "직책·성명·소속·선임일·교육이수일 표 직접 작성·출력",
+hint: "직책·성명·소속·선임일·직무내용 표 직접 작성·출력",
   },
   {
     code: "2.2",
@@ -327,7 +327,8 @@ export interface AppointmentRow21 {
   name: string;
   department: string;
   appointedDate: string;
-  eduCompletedDate: string;
+  duty?: string;
+  eduCompletedDate?: string;
   note: string;
 }
 
@@ -824,7 +825,32 @@ export function createDefaultEduPlanDoc(
   };
 }
 
-export function createDefaultAppointmentDoc(): AppointmentDoc21 {
+export function getDefaultDutyForRole(role: string): string {
+  const r = (role || "").trim();
+  if (!r) return "";
+  if (
+    r.indexOf("안전보건관리책임자") !== -1 ||
+    r.indexOf("관리책임자") !== -1 ||
+    r.indexOf("대표") !== -1
+  ) {
+    return "현장 전반 안전관리책임";
+  }
+  if (r.indexOf("관리감독자") !== -1) {
+    return "현장 담당 라인 안전보건 관리";
+  }
+  if (r.indexOf("안전보건관리담당자") !== -1 || r.indexOf("담당자") !== -1) {
+    return "안전보건 점검·교육 및 위험요인 관리 지원";
+  }
+  if (r.indexOf("작업반장") !== -1 || r.indexOf("명예") !== -1) {
+    return "작업 전 안전점검 및 현장 안전수칙 전파";
+  }
+  return "";
+}
+
+export function createDefaultAppointmentDoc(
+  evalYear = new Date().getFullYear()
+): AppointmentDoc21 {
+  const defaultDate = `${evalYear}-01-01`;
   return {
     rows: [
       {
@@ -832,8 +858,8 @@ export function createDefaultAppointmentDoc(): AppointmentDoc21 {
         role: "안전보건관리책임자 (대표)",
         name: "",
         department: "경영",
-        appointedDate: "",
-        eduCompletedDate: "",
+        appointedDate: defaultDate,
+        duty: getDefaultDutyForRole("안전보건관리책임자 (대표)"),
         note: "",
       },
       {
@@ -841,8 +867,8 @@ export function createDefaultAppointmentDoc(): AppointmentDoc21 {
         role: "관리감독자",
         name: "",
         department: "현장",
-        appointedDate: "",
-        eduCompletedDate: "",
+        appointedDate: defaultDate,
+        duty: getDefaultDutyForRole("관리감독자"),
         note: "",
       },
     ],
@@ -974,7 +1000,7 @@ export function createInitialDocPayloads(
   return {
     "1.1": createDefaultPolicyDoc(partner, ceoName),
 "1.2": createDefaultEduPlanDoc(evalYear, partner, ceoName),
-    "2.1": createDefaultAppointmentDoc(),
+"2.1": createDefaultAppointmentDoc(evalYear),
     "2.2": createDefaultOrgChartDoc(partner, ceoName),
     "4.1": createDefaultEduResultDoc(),
     "6.1": createDefaultActivityLogDoc(),
@@ -1084,7 +1110,20 @@ writtenDate: isNewYear
       }
       return { ...cloned, planYear: nextYear };
     })(),
-    "2.1": prevPayloads["2.1"] ? deepClone(prevPayloads["2.1"]) : basePayloads["2.1"],
+"2.1": prevPayloads["2.1"]
+      ? {
+          rows: (deepClone(prevPayloads["2.1"]).rows || []).map((r) => ({
+            ...r,
+            appointedDate:
+              r.appointedDate &&
+              r.appointedDate.slice(0, 4) === String(nextYear)
+                ? r.appointedDate
+                : `${nextYear}-01-01`,
+            duty:
+              r.duty !== undefined ? r.duty : getDefaultDutyForRole(r.role),
+          })),
+        }
+      : basePayloads["2.1"],
     "2.2": prevPayloads["2.2"] ? deepClone(prevPayloads["2.2"]) : basePayloads["2.2"],
     "4.1": createDefaultEduResultDoc(),
     "6.1": createDefaultActivityLogDoc(),

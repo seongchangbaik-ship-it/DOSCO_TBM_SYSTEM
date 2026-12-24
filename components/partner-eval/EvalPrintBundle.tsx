@@ -25,8 +25,9 @@ DEFAULT_POLICY_MOTTO_LINE1,
   buildDefaultPolicyStatement,
   createDefaultOrgChartDoc,
   createDefaultPolicyDoc,
-  createDefaultPpeDoc,
+createDefaultPpeDoc,
   createDefaultSiteInspectionDoc,
+  getDefaultDutyForRole,
 } from "@/lib/partnerEvalConfig";
 import { PatrolSummaryResponse } from "@/components/partner-eval/EvalLinkedModules";
 import EduPlanPrintSheets from "@/components/partner-eval/EduPlanPrintSheets";
@@ -255,7 +256,8 @@ patrolSummary = null,
     docPayloads["1.1"] || createDefaultPolicyDoc(partner, ceoName);
   const eduPlanDoc =
     docPayloads["1.2"] || createDefaultEduPlanDoc(campaign.eval_year);
-  const appointmentDoc = docPayloads["2.1"] || createDefaultAppointmentDoc();
+const appointmentDoc =
+    docPayloads["2.1"] || createDefaultAppointmentDoc(campaign.eval_year);
   const orgChartDoc =
     docPayloads["2.2"] || createDefaultOrgChartDoc(partner, ceoName);
   const eduResultDoc = docPayloads["4.1"] || createDefaultEduResultDoc();
@@ -1216,16 +1218,16 @@ style={{
               campaignTitle={campaign.title}
             />
 
-            <table style={TABLE_STYLE}>
+<table style={TABLE_STYLE}>
               <thead>
                 <tr>
-                  <th style={{ ...TH_STYLE, width: "6%" }}>No</th>
-                  <th style={{ ...TH_STYLE, width: "22%" }}>직책 / 선임 구분</th>
-                  <th style={{ ...TH_STYLE, width: "12%" }}>성명</th>
-                  <th style={{ ...TH_STYLE, width: "16%" }}>소속 / 라인</th>
-                  <th style={{ ...TH_STYLE, width: "14%" }}>선임일</th>
-                  <th style={{ ...TH_STYLE, width: "14%" }}>교육 이수일</th>
-                  <th style={{ ...TH_STYLE, width: "16%" }}>비고</th>
+                  <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
+                  <th style={{ ...TH_STYLE, width: "20%" }}>직책 / 선임 구분</th>
+                  <th style={{ ...TH_STYLE, width: "10%" }}>성명</th>
+                  <th style={{ ...TH_STYLE, width: "13%" }}>소속 / 라인</th>
+                  <th style={{ ...TH_STYLE, width: "13%" }}>선임일</th>
+                  <th style={{ ...TH_STYLE, width: "27%" }}>직무내용</th>
+                  <th style={{ ...TH_STYLE, width: "12%" }}>비고</th>
                 </tr>
               </thead>
               <tbody>
@@ -1246,8 +1248,8 @@ style={{
                     <td style={{ ...TD_STYLE, textAlign: "center" }}>
                       {row.appointedDate}
                     </td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>
-                      {row.eduCompletedDate}
+                    <td style={TD_STYLE}>
+                      {row.duty ?? getDefaultDutyForRole(row.role)}
                     </td>
                     <td style={TD_STYLE}>{row.note}</td>
                   </tr>
@@ -1265,8 +1267,8 @@ style={{
               </tbody>
             </table>
 
-<div style={{ marginTop: 12, fontSize: 10.5, color: "#475569" }}>
-              ※ 선임장·교육수료증 사본이 있는 경우 본 현황표 뒤에 첨부해 주세요.
+            <div style={{ marginTop: 12, fontSize: 10.5, color: "#475569" }}>
+              ※ 선임장 사본이 있는 경우 본 현황표 뒤에 첨부해 주세요.
             </div>
           </section>
           )}

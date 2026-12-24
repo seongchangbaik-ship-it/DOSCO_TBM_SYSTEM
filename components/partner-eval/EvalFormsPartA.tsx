@@ -16,8 +16,9 @@ import {
   createDefaultAppointmentDoc,
   createDefaultEduPlanDoc,
   createDefaultOrgChartDoc,
-  createDefaultPolicyDoc,
+createDefaultPolicyDoc,
   createEvalRowId,
+  getDefaultDutyForRole,
 } from "@/lib/partnerEvalConfig";
 import EduPlanForm12 from "@/components/partner-eval/EduPlanForm12";
 
@@ -686,11 +687,13 @@ function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
 
 function AppointmentForm21({
   doc,
+  evalYear,
   disabled,
   onUpdate,
   onMarkComplete,
 }: {
   doc: AppointmentDoc21;
+  evalYear: number;
   disabled: boolean;
   onUpdate: (next: AppointmentDoc21) => void;
   onMarkComplete: () => void;
@@ -708,11 +711,33 @@ function AppointmentForm21({
       role: rolePreset,
       name: "",
       department: "",
-      appointedDate: "",
-      eduCompletedDate: "",
+      appointedDate: `${evalYear}-01-01`,
+      duty: getDefaultDutyForRole(rolePreset),
       note: "",
     };
     onUpdate({ ...doc, rows: [...doc.rows, row] });
+  }
+
+  function applyDefaultValues() {
+    if (disabled) return;
+    if (doc.rows.length === 0) {
+      onUpdate(createDefaultAppointmentDoc(evalYear));
+      return;
+    }
+    const defaultDate = `${evalYear}-01-01`;
+    onUpdate({
+      ...doc,
+      rows: doc.rows.map((r) => ({
+        ...r,
+        appointedDate: (r.appointedDate || "").trim()
+          ? r.appointedDate
+          : defaultDate,
+        duty:
+          r.duty !== undefined && r.duty.trim() !== ""
+            ? r.duty
+            : getDefaultDutyForRole(r.role),
+      })),
+    });
   }
 
   function removeRow(id: string) {
@@ -723,9 +748,20 @@ function AppointmentForm21({
     <div>
       <FormHeaderBar
         title="2.1 안전보건관리 선임 현황 (관리감독자 등)"
-        desc="대표·관리감독자·안전/보건담당자 등 선임 인원과 법정 교육이수일을 입력해 주세요."
+        desc="대표·관리감독자·안전/보건담당자 등 선임 인원과 선임일(기본 매년 1월 1일)·직무내용을 입력해 주세요."
         disabled={disabled}
         onMarkComplete={onMarkComplete}
+        extraActions={
+          <button
+            type="button"
+            className="btn secondary"
+            disabled={disabled}
+            onClick={applyDefaultValues}
+            style={{ padding: "5px 10px", fontSize: 12, fontWeight: 700 }}
+          >
+            📅 기본값 채우기
+          </button>
+        }
       />
 
       {!disabled && (
@@ -758,17 +794,17 @@ function AppointmentForm21({
           style={{
             width: "100%",
             borderCollapse: "collapse",
-            minWidth: 740,
+            minWidth: 820,
           }}
         >
           <thead>
             <tr>
-              <th style={{ ...TH_STYLE, width: 170 }}>직책 / 선임 구분</th>
-              <th style={{ ...TH_STYLE, width: 100 }}>성명</th>
-              <th style={{ ...TH_STYLE, width: 115 }}>소속 / 라인</th>
+              <th style={{ ...TH_STYLE, width: 165 }}>직책 / 선임 구분</th>
+              <th style={{ ...TH_STYLE, width: 92 }}>성명</th>
+              <th style={{ ...TH_STYLE, width: 105 }}>소속 / 라인</th>
               <th style={{ ...TH_STYLE, width: 132 }}>선임일</th>
-              <th style={{ ...TH_STYLE, width: 132 }}>교육 이수일</th>
-              <th style={TH_STYLE}>비고</th>
+              <th style={{ ...TH_STYLE, width: 220 }}>직무내용</th>
+              <th style={{ ...TH_STYLE, width: 110 }}>비고</th>
               {!disabled && <th style={{ ...TH_STYLE, width: 52 }}>삭제</th>}
             </tr>
           </thead>
@@ -837,13 +873,13 @@ function AppointmentForm21({
                   </td>
                   <td style={TD_STYLE}>
                     <input
-                      type="date"
                       style={CELL_INPUT_STYLE}
                       disabled={disabled}
-                      value={row.eduCompletedDate}
+                      value={row.duty ?? getDefaultDutyForRole(row.role)}
                       onChange={(e) =>
-                        updateRow(row.id, { eduCompletedDate: e.target.value })
+                        updateRow(row.id, { duty: e.target.value })
                       }
+                      placeholder="예: 현장 담당 라인 안전보건 관리"
                     />
                   </td>
                   <td style={TD_STYLE}>
@@ -1512,11 +1548,12 @@ if (code === "1.2") {
     );
   }
 
-  if (code === "2.1") {
-    const doc = docPayloads["2.1"] || createDefaultAppointmentDoc();
+if (code === "2.1") {
+    const doc = docPayloads["2.1"] || createDefaultAppointmentDoc(evalYear);
     return (
       <AppointmentForm21
         doc={doc}
+        evalYear={evalYear}
         disabled={disabled}
         onUpdate={(next) => onChangePayload("2.1", next)}
         onMarkComplete={() => onChangeStatus("2.1", "보유")}
