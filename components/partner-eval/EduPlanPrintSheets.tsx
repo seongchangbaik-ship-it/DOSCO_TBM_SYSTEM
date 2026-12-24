@@ -645,18 +645,7 @@ export default function EduPlanPrintSheets({
           </tbody>
         </table>
 
-        <div
-          style={{
-            marginTop: 10,
-            fontSize: 9.8,
-            color: "#475569",
-            lineHeight: 1.5,
-          }}
-        >
-          ※ 연초에 수립한 교육계획에 따라 교육을 실시하고, 실시할 때마다
-          실시일·완료 현황을 최신화하여 관리합니다.
-        </div>
-      </section>
+</section>
 
       {/* 2장(+): 월별 2단 압축형 (정기·신규·특별 등, 페이지당 최대 3종) */}
       {monthlyChunks.map((chunk, cIdx) => (
@@ -1000,18 +989,7 @@ export default function EduPlanPrintSheets({
             </tbody>
           </table>
 
-          <div
-            style={{
-              marginTop: 14,
-              fontSize: 9.8,
-              color: "#475569",
-              lineHeight: 1.5,
-            }}
-          >
-            ※ 교육 실시 후 교육일지·참석자 서명부 및 현장 사진은 별도 증빙으로
-            보관·첨부합니다.
-          </div>
-        </section>
+</section>
       ))}
     </>
   );

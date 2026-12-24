@@ -600,23 +600,7 @@ if (
             justifyContent: "space-between",
           }}
         >
-          <div>
-            <div
-              style={{
-                borderTop: "4px solid #0f172a",
-                borderBottom: "1.5px solid #0f172a",
-                padding: "10px 4px",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                fontSize: 12,
-                fontWeight: 800,
-                color: "#334155",
-              }}
-            >
-              <span>DOSCO SAFETY SYSTEM</span>
-              <span>동아스틸(주) 안전환경팀 제출용</span>
-            </div>
+<div>
 
             <div style={{ textAlign: "center", marginTop: 42, marginBottom: 34 }}>
               <div
@@ -793,11 +777,7 @@ if (
               </span>{" "}
               (서명 / 인)
             </div>
-            <div style={{ fontSize: 10.5, color: "#475569", marginTop: 14 }}>
-              ※ 본 서류 묶음 뒤에 기존 보유 자료(교육 결과지, 위탁 점검보고서,
-              협의체 공유본, 위험성평가 파일 등)를 함께 철하여 제출해 주세요.
-            </div>
-          </div>
+</div>
         </section>
       )}
 
@@ -807,7 +787,7 @@ if (
 <DocHeader
             codeLabel={`[제출 서류 목록 · ${EVAL_ITEMS.length}종]`}
             title="협력업체 반기평가 제출 서류 총괄 체크리스트"
-            companyLabel={`${companyDisplay} · ${plant === "전체" ? "통합 1세트" : plant}`}
+            companyLabel={companyDisplay}
             campaignTitle={campaign.title}
           />
 
@@ -959,95 +939,7 @@ if (
             </tbody>
           </table>
 
-          <div
-            className="avoid-break"
-            style={{
-              marginTop: 10,
-              width: "100%",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "flex-end",
-              gap: 14,
-              fontSize: 10,
-              boxSizing: "border-box",
-            }}
-          >
-            <div
-              style={{
-                flex: 1,
-                minWidth: 0,
-                color: "#475569",
-                lineHeight: 1.5,
-                wordBreak: "keep-all",
-                overflowWrap: "anywhere",
-              }}
-            >
-              ※ 별도 첨부 가능 항목은 기존 보유 출력물·사본을 본 묶음 뒤에 첨부해
-              주세요.
-              {attachedFileNotes.length > 0 && (
-                <>
-                  <br />※ 다운로드 후 별도 인쇄·첨부 대상:{" "}
-                  {attachedFileNotes.join(" / ")}
-                </>
-              )}
-            </div>
-            <div
-              style={{
-                width: 168,
-                flexShrink: 0,
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                border: "1px solid #0f172a",
-                fontSize: 10,
-                textAlign: "center",
-                background: "#ffffff",
-                boxSizing: "border-box",
-              }}
-            >
-              <div
-                style={{
-                  background: "#f1f5f9",
-                  fontWeight: 800,
-                  padding: "4px 6px",
-                  borderRight: "1px solid #0f172a",
-                  borderBottom: "1px solid #0f172a",
-                }}
-              >
-                제출자(대표)
-              </div>
-              <div
-                style={{
-                  background: "#f1f5f9",
-                  fontWeight: 800,
-                  padding: "4px 6px",
-                  borderBottom: "1px solid #0f172a",
-                }}
-              >
-                관리자 확인
-              </div>
-              <div
-                style={{
-                  height: 36,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRight: "1px solid #0f172a",
-                }}
-              >
-                (인)
-              </div>
-              <div
-                style={{
-                  height: 36,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                (인)
-              </div>
-            </div>
-          </div>
+<div style={{ height: 6 }} />
         </section>
       )}
 
