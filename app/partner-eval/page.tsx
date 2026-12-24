@@ -266,6 +266,7 @@ function PartnerEvalContent() {
   const [portalCampaignClosed, setPortalCampaignClosed] = useState<boolean>(false);
 const [selectedCard, setSelectedCard] = useState<EvalCompanyCardItem | null>(null);
   const [portalMode, setPortalMode] = useState<"eval" | "inspection">("eval");
+  const [hubSelected, setHubSelected] = useState<boolean>(false);
 
   // 초기 접속·인증 상태
   const [loadingMeta, setLoadingMeta] = useState<boolean>(true);
@@ -405,8 +406,9 @@ const [printIncludeActivityLog, setPrintIncludeActivityLog] =
     setCampaign(res.campaign || null);
     setDocMeta(res.doc || null);
     setPrevDoc(res.prev_doc || null);
-    setActivePin(pinUsed);
+setActivePin(pinUsed);
     setUnlocked(true);
+    setHubSelected(false);
     setPinError("");
     setIsDirty(false);
     setExpandedCode(null);
@@ -787,7 +789,8 @@ setSelectedCard(card);
     if (token) {
       writeStoredPin(token, "");
     }
-    setUnlocked(false);
+setUnlocked(false);
+    setHubSelected(false);
     setActivePin("");
     setPinInput("");
     setPinError("");
@@ -1275,70 +1278,7 @@ if (metaError || (urlToken && !metaInfo)) {
                   )}
                 </div>
 
-<div style={{ marginBottom: 12 }}>
-                  <div
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 800,
-                      color: "#334155",
-                      marginBottom: 6,
-                    }}
-                  >
-                    이동할 메뉴 선택
-                  </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    <button
-                      type="button"
-                      onClick={() => setPortalMode("eval")}
-                      style={{
-                        padding: "9px 10px",
-                        borderRadius: 9,
-                        border:
-                          portalMode === "eval"
-                            ? "1.5px solid #6d28d9"
-                            : "1px solid #cbd5e1",
-                        background: portalMode === "eval" ? "#f5f3ff" : "#ffffff",
-                        color: portalMode === "eval" ? "#5b21b6" : "#334155",
-                        fontSize: 12.5,
-                        fontWeight: 800,
-                        cursor: "pointer",
-                        textAlign: "left",
-                      }}
-                    >
-                      📋 평가 서류 준비
-                      <div style={{ fontSize: 10.5, fontWeight: 500, marginTop: 2 }}>
-                        체크리스트·작성·인쇄
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPortalMode("inspection")}
-                      style={{
-                        padding: "9px 10px",
-                        borderRadius: 9,
-                        border:
-                          portalMode === "inspection"
-                            ? "1.5px solid #0f766e"
-                            : "1px solid #cbd5e1",
-                        background:
-                          portalMode === "inspection" ? "#f0fdfa" : "#ffffff",
-                        color:
-                          portalMode === "inspection" ? "#0f766e" : "#334155",
-                        fontSize: 12.5,
-                        fontWeight: 800,
-                        cursor: "pointer",
-                        textAlign: "left",
-                      }}
-                    >
-                      🛡️ 현장 안전점검
-                      <div style={{ fontSize: 10.5, fontWeight: 500, marginTop: 2 }}>
-                        일지 작성·현황/출력
-                      </div>
-                    </button>
-                  </div>
-                </div>
-
-                {selectedCard.pin_required ? (
+{selectedCard.pin_required ? (
                   <>
                     <p
                       style={{
@@ -1847,8 +1787,111 @@ disabled={
         </div>
       )}
 
+{/* 입장 후 메뉴 선택 허브 (큰 카드 2개) */}
+      {!hubSelected && !showPrintPreview && (
+        <div style={{ background: "#f1f5f9", minHeight: "100vh", paddingBottom: 48 }}>
+          <header className="topbar">
+            <div className="brand">
+              DOSCO SAFETY SYSTEM
+              <small>{pinProfile?.partner || metaInfo?.partner || ""} 대표자 전용</small>
+            </div>
+            <nav className="nav">
+              <button
+                type="button"
+                onClick={handleLockOut}
+                style={{
+                  fontSize: 12.5,
+                  padding: "6px 12px",
+                  borderRadius: 8,
+                  background: "rgba(255, 255, 255, 0.12)",
+                  border: "1px solid rgba(255, 255, 255, 0.22)",
+                  color: "#f8fafc",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                ← 업체 다시 선택
+              </button>
+            </nav>
+          </header>
+
+          <main className="shell" style={{ maxWidth: 880, paddingTop: 34 }}>
+            <div className="pagehead">
+              <div>
+                <h1 style={{ margin: 0 }}>
+                  {pinProfile?.partner || metaInfo?.partner || ""} 업무 선택
+                </h1>
+                <div className="muted" style={{ marginTop: 6 }}>
+                  원하시는 메뉴를 선택해 주세요.
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+                gap: 20,
+                marginTop: 22,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalMode("eval");
+                  setHubSelected(true);
+                }}
+                style={{
+                  background: "#ffffff",
+                  border: "2px solid #cbd5e1",
+                  borderRadius: 16,
+                  padding: "28px 24px",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  boxShadow: "0 2px 8px rgba(15, 23, 42, 0.06)",
+                }}
+              >
+                <div style={{ fontSize: 28, marginBottom: 10 }}>📋</div>
+                <div style={{ fontSize: 21, fontWeight: 900, color: "#0f172a" }}>
+                  평가 서류 준비
+                </div>
+                <div className="muted" style={{ fontSize: 13.5, marginTop: 8, lineHeight: 1.55 }}>
+                  반기평가 체크리스트 점검, 서류 작성, 직전 반기 불러오기 및 A4 일괄 인쇄
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalMode("inspection");
+                  setHubSelected(true);
+                }}
+                style={{
+                  background: "#ffffff",
+                  border: "2px solid #99f6e4",
+                  borderRadius: 16,
+                  padding: "28px 24px",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  boxShadow: "0 2px 8px rgba(15, 23, 42, 0.06)",
+                }}
+              >
+                <div style={{ fontSize: 28, marginBottom: 10 }}>🛡️</div>
+                <div style={{ fontSize: 21, fontWeight: 900, color: "#0f766e" }}>
+                  현장 안전점검
+                </div>
+                <div className="muted" style={{ fontSize: 13.5, marginTop: 8, lineHeight: 1.55 }}>
+                  순회점검 일지 작성 및 점검 현황 조회·출력 (반기평가 7.2 연동 예정)
+                </div>
+              </button>
+            </div>
+          </main>
+        </div>
+      )}
+
       {/* 상단 고정 헤더 */}
       <header
+        style={{ display: !hubSelected && !showPrintPreview ? "none" : undefined }}
         className="no-print editor-screen"
         style={{
           background: "#0f172a",
@@ -1934,9 +1977,50 @@ disabled={
 
 <main
         className="shell no-print editor-screen"
-        style={{ maxWidth: 1060, paddingTop: 16 }}
+        style={{
+          maxWidth: 1060,
+          paddingTop: 16,
+          display: !hubSelected ? "none" : undefined,
+        }}
       >
-        {!campaign ? (
+        {portalMode === "inspection" ? (
+          <div className="card" style={{ padding: 24 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: 8,
+                marginBottom: 14,
+              }}
+            >
+              <div>
+                <h1 style={{ margin: 0, fontSize: 20 }}>
+                  🛡️ {pinProfile?.partner || metaInfo?.partner || ""} 현장 안전점검
+                </h1>
+                <div className="muted" style={{ fontSize: 13, marginTop: 4 }}>
+                  일지 작성과 점검 현황(출력) 탭을 다음 단계에서 바로 연결합니다.
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setHubSelected(false)}
+              >
+                ← 메뉴 선택으로
+              </button>
+            </div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <span className="pill" style={{ background: "#f0fdfa", color: "#0f766e" }}>
+                일지 작성 (준비중)
+              </span>
+              <span className="pill" style={{ background: "#f1f5f9", color: "#334155" }}>
+                점검 현황 · 출력 (준비중)
+              </span>
+            </div>
+          </div>
+        ) : !campaign ? (
           <div className="card" style={{ textAlign: "center", padding: 36 }}>
             <b style={{ fontSize: 16 }}>현재 오픈된 평가 회차가 없습니다.</b>
             <p className="muted" style={{ fontSize: 13.5, marginTop: 8 }}>
