@@ -308,7 +308,11 @@ const activityLogDoc = docPayloads["6.1"] || createDefaultActivityLogDoc();
 
 const effectivePpeBlankRows = Math.max(0, Math.min(20, ppeExtraBlankRows));
   const aptBlankCount = appointmentDoc.rows.length === 0 ? 5 : 0;
-  const siteInspBlankCount = siteInspectionDoc.rows.length === 0 ? 6 : 0;
+  const siteInspSheets = Array.isArray(siteInspectionDoc.monthlySheets)
+    ? siteInspectionDoc.monthlySheets
+    : [];
+  const siteInspBlankCount =
+    siteInspSheets.length === 0 && siteInspectionDoc.rows.length === 0 ? 6 : 0;
   const emEduBlankCount = emergencyEduDoc.rows.length === 0 ? 6 : 0;
 
   const today = new Date();
@@ -2367,53 +2371,218 @@ style={{
           })()}
           {renderItemPhotoSheets("4.1")}
 
-          {/* 나-3 현장 안전점검 실시 기록 */}
+{/* 나-3 현장 안전점검 실시 기록 (1p 점검표 + 2p 사진 대지 / 기존 행 요약) */}
           {showDoc("7.2") && (
-          <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
-            <DocHeader
-              title="현장 안전점검 실시 기록"
-              companyLabel={companyDisplay}
-            />
+            <>
+              {siteInspSheets.map((sh) => {
+                const locs = Array.isArray(sh.locations) ? sh.locations : [];
+                const checkRows = Array.isArray(sh.checkRows) ? sh.checkRows : [];
+                const photos = Array.isArray(sh.photos) ? sh.photos : [];
+                const dateParts = (sh.inspectionDate || "").split("-");
+                const dateLabel =
+                  dateParts.length === 3
+                    ? `${dateParts[0]}년 ${Number(dateParts[1])}월 ${Number(dateParts[2])}일`
+                    : sh.inspectionDate || "____년 __월 __일";
 
-            <table style={TABLE_STYLE}>
-              <thead>
-                <tr>
-                  <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
-                  <th style={{ ...TH_STYLE, width: "12%" }}>점검 일자</th>
-                  <th style={{ ...TH_STYLE, width: "10%" }}>구분</th>
-                  <th style={{ ...TH_STYLE, width: "13%" }}>장소/라인</th>
-                  <th style={{ ...TH_STYLE, width: "10%" }}>점검자</th>
-                  <th style={{ ...TH_STYLE, width: "24%" }}>점검·지적 사항</th>
-                  <th style={{ ...TH_STYLE, width: "18%" }}>조치 결과</th>
-                  <th style={{ ...TH_STYLE, width: "8%" }}>비고</th>
-                </tr>
-              </thead>
-              <tbody>
-                {siteInspectionDoc.rows.map((row, idx) => (
-                  <tr key={`pr_insp_${row.id}`}>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{idx + 1}</td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.inspectionDate}</td>
-                    <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>{row.kind}</td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.location}</td>
-                    <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.inspector}</td>
-                    <td style={TD_STYLE}>{row.findingText}</td>
-                    <td style={TD_STYLE}>{row.actionText}</td>
-                    <td style={TD_STYLE}>{row.note}</td>
-                  </tr>
-                ))}
-{Array.from({ length: siteInspBlankCount }).map((_, idx) => (
-                  <tr key={`pr_insp_blank_${idx}`}>
-                    <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
-                      {idx + 1}
-                    </td>
-                    {Array.from({ length: 7 }).map((__, cIdx) => (
-                      <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+                return (
+                  <React.Fragment key={`pr_insp_sheet_${sh.id}`}>
+                    <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+                      <DocHeader
+                        title="현장 순회 점검표"
+                        companyLabel={sh.partnerName || companyDisplay}
+                      />
+                      <table style={{ ...TABLE_STYLE, marginBottom: 10 }}>
+                        <tbody>
+                          <tr>
+                            <th style={{ ...TH_STYLE, width: "18%" }}>점검일자</th>
+                            <td style={{ ...TD_STYLE, width: "32%" }}>{dateLabel}</td>
+                            <th style={{ ...TH_STYLE, width: "18%" }}>업체명</th>
+                            <td style={{ ...TD_STYLE, width: "32%", fontWeight: 700 }}>
+                              {sh.partnerName || companyDisplay}
+                            </td>
+                          </tr>
+                          <tr>
+                            <th style={TH_STYLE}>순찰자</th>
+                            <td colSpan={3} style={TD_STYLE}>
+                              {sh.inspectorName || ""} &nbsp;&nbsp; (인)
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+
+                      <table style={{ ...TABLE_STYLE, fontSize: 9.8 }}>
+                        <thead>
+                          <tr>
+                            <th style={{ ...TH_STYLE, width: "12%" }} rowSpan={2}>
+                              점검항목
+                            </th>
+                            <th style={{ ...TH_STYLE, width: "38%" }} rowSpan={2}>
+                              점검사항
+                            </th>
+                            <th
+                              style={TH_STYLE}
+                              colSpan={Math.max(1, locs.length)}
+                            >
+                              점검장소
+                            </th>
+                          </tr>
+                          <tr>
+                            {locs.length > 0 ? (
+                              locs.map((loc) => (
+                                <th key={loc.id} style={TH_STYLE}>
+                                  {loc.name}
+                                  <div style={{ fontSize: 8.5, fontWeight: 600 }}>
+                                    양호/불량
+                                  </div>
+                                </th>
+                              ))
+                            ) : (
+                              <th style={TH_STYLE}>점검결과</th>
+                            )}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {checkRows.map((cr) => (
+                            <tr key={cr.id}>
+                              <td
+                                style={{
+                                  ...TD_STYLE,
+                                  textAlign: "center",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {cr.category}
+                              </td>
+                              <td style={TD_STYLE}>{cr.itemText}</td>
+                              {locs.length > 0 ? (
+                                locs.map((loc) => {
+                                  const mark = cr.results?.[loc.id] || "";
+                                  return (
+                                    <td
+                                      key={`${cr.id}_${loc.id}`}
+                                      style={{
+                                        ...TD_STYLE,
+                                        textAlign: "center",
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      {mark === "○"
+                                        ? "○ (양호)"
+                                        : mark === "X"
+                                        ? "X (불량)"
+                                        : ""}
+                                    </td>
+                                  );
+                                })
+                              ) : (
+                                <td style={TD_STYLE} />
+                              )}
+                            </tr>
+                          ))}
+                          <tr>
+                            <th style={TH_STYLE}>특이사항</th>
+                            <td
+                              colSpan={Math.max(1, locs.length) + 1}
+                              style={{ ...TD_STYLE, minHeight: 46 }}
+                            >
+                              {sh.specialNote || ""}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </section>
+
+                    {photos.length > 0 && (
+                      <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+                        <DocHeader
+                          title="현장 점검 사진 대지"
+                          companyLabel={sh.partnerName || companyDisplay}
+                        />
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "1fr 1fr",
+                            gap: 12,
+                          }}
+                        >
+                          {photos.slice(0, 4).map((src, pIdx) => (
+                            <div
+                              key={`${sh.id}_ph_${pIdx}`}
+                              className="avoid-break"
+                              style={{
+                                border: "1px solid #0f172a",
+                                padding: 8,
+                                textAlign: "center",
+                                background: "#ffffff",
+                              }}
+                            >
+                              <img
+                                src={src}
+                                alt={`현장 점검 사진 ${pIdx + 1}`}
+                                style={{
+                                  width: "100%",
+                                  height: 290,
+                                  objectFit: "contain",
+                                  display: "block",
+                                  margin: "0 auto",
+                                }}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+
+              {(siteInspectionDoc.rows.length > 0 || siteInspBlankCount > 0) && (
+                <section className={nextSheetClass()} style={SHEET_BASE_STYLE}>
+                  <DocHeader
+                    title="현장 안전점검 실시 기록"
+                    companyLabel={companyDisplay}
+                  />
+                  <table style={TABLE_STYLE}>
+                    <thead>
+                      <tr>
+                        <th style={{ ...TH_STYLE, width: "5%" }}>No</th>
+                        <th style={{ ...TH_STYLE, width: "12%" }}>점검 일자</th>
+                        <th style={{ ...TH_STYLE, width: "10%" }}>구분</th>
+                        <th style={{ ...TH_STYLE, width: "13%" }}>장소/라인</th>
+                        <th style={{ ...TH_STYLE, width: "10%" }}>점검자</th>
+                        <th style={{ ...TH_STYLE, width: "24%" }}>점검·지적 사항</th>
+                        <th style={{ ...TH_STYLE, width: "18%" }}>조치 결과</th>
+                        <th style={{ ...TH_STYLE, width: "8%" }}>비고</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {siteInspectionDoc.rows.map((row, idx) => (
+                        <tr key={`pr_insp_${row.id}`}>
+                          <td style={{ ...TD_STYLE, textAlign: "center" }}>{idx + 1}</td>
+                          <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.inspectionDate}</td>
+                          <td style={{ ...TD_STYLE, textAlign: "center", fontWeight: 700 }}>{row.kind}</td>
+                          <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.location}</td>
+                          <td style={{ ...TD_STYLE, textAlign: "center" }}>{row.inspector}</td>
+                          <td style={TD_STYLE}>{row.findingText}</td>
+                          <td style={TD_STYLE}>{row.actionText}</td>
+                          <td style={TD_STYLE}>{row.note}</td>
+                        </tr>
+                      ))}
+                      {Array.from({ length: siteInspBlankCount }).map((_, idx) => (
+                        <tr key={`pr_insp_blank_${idx}`}>
+                          <td style={{ ...TD_STYLE, textAlign: "center", height: 30 }}>
+                            {idx + 1}
+                          </td>
+                          {Array.from({ length: 7 }).map((__, cIdx) => (
+                            <td key={cIdx} style={{ ...TD_STYLE, height: 30 }} />
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              )}
+            </>
           )}
           {renderItemPhotoSheets("7.2")}
 

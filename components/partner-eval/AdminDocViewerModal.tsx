@@ -275,10 +275,20 @@ export default function AdminDocViewerModal({
 {VIEWER_SINGLE_OPTIONS.map((opt) => {
                   const pCount =
                     mergedPayloads.itemAttachments?.[opt.code]?.length || 0;
+                  const sheetCount =
+                    opt.code === "7.2"
+                      ? mergedPayloads["7.2"]?.monthlySheets?.length || 0
+                      : 0;
+                  const extraLabel =
+                    sheetCount > 0
+                      ? ` (일지 ${sheetCount}${pCount > 0 ? `, 사진 ${pCount}` : ""})`
+                      : pCount > 0
+                      ? ` (사진 ${pCount})`
+                      : "";
                   return (
                     <option key={opt.code} value={opt.code}>
                       {opt.label}
-                      {pCount > 0 ? ` (사진 ${pCount})` : ""}
+                      {extraLabel}
                     </option>
                   );
                 })}

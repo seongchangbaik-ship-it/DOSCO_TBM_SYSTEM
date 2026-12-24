@@ -1280,16 +1280,75 @@ export default function EvalFormsExtra({
     );
   }
 
-  if (code === "7.2") {
+if (code === "7.2") {
     const doc = docPayloads["7.2"] || createDefaultSiteInspectionDoc();
+    const sheets = Array.isArray(doc.monthlySheets) ? doc.monthlySheets : [];
     return (
-      <SiteInspectionForm72
-        doc={doc}
-        partner={partner || docPayloads["1.1"]?.companyName || ""}
-        disabled={disabled}
-        onUpdate={(next) => onChangePayload("7.2", next)}
-        onMarkComplete={() => onChangeStatus("7.2", "보유")}
-      />
+      <div>
+        <SiteInspectionForm72
+          doc={doc}
+          partner={partner || docPayloads["1.1"]?.companyName || ""}
+          disabled={disabled}
+          onUpdate={(next) => onChangePayload("7.2", next)}
+          onMarkComplete={() => onChangeStatus("7.2", "보유")}
+        />
+        <div
+          style={{
+            marginTop: 12,
+            padding: 12,
+            borderRadius: 8,
+            background: "#ffffff",
+            border: "1px solid #cbd5e1",
+          }}
+        >
+          <div style={{ fontWeight: 800, fontSize: 12.5, marginBottom: 6 }}>
+            연동된 현장 순회 점검일지 (1p 점검표 + 2p 사진 대지): {sheets.length}건
+          </div>
+          {sheets.length === 0 ? (
+            <div className="muted" style={{ fontSize: 12 }}>
+              현장 안전점검 메뉴에서 일지를 작성·저장한 뒤 이 화면으로 불러와 등록해 주세요.
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {sheets.map((sh) => (
+                <div
+                  key={sh.id}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "6px 10px",
+                    borderRadius: 6,
+                    background: "#f8fafc",
+                    border: "1px solid #e2e8f0",
+                    fontSize: 12,
+                  }}
+                >
+                  <span>
+                    <b>{sh.inspectionDate}</b> · {sh.partnerName} · 순찰자:{" "}
+                    {sh.inspectorName || "-"} · 사진 {(sh.photos || []).length}장
+                  </span>
+                  {!disabled && (
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      style={{ padding: "2px 8px", fontSize: 11, color: "#dc2626" }}
+                      onClick={() =>
+                        onUpdate({
+                          ...doc,
+                          monthlySheets: sheets.filter((x) => x.id !== sh.id),
+                        })
+                      }
+                    >
+                      제외
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     );
   }
 

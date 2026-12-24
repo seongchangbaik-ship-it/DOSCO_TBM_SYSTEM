@@ -1045,8 +1045,68 @@ export function createDefaultEduResultDoc(): EduResultDoc41 {
   return { rows: [], attachments: [] };
 }
 
+export const SITE_INSPECTION_LOCATIONS_BY_PARTNER: Record<string, string[]> = {
+  다인스틸: ["P5", "P9", "P10"],
+  나로스틸: ["C1", "P1", "P7", "P8"],
+  세현스틸: ["SL2", "SL5", "SCP1", "SCP2", "1공무", "2공무", "1품질", "2품질"],
+  에스로지스: ["1공장 출하", "2공장 출하", "지게차"],
+};
+
+export function getSiteInspectionLocations(partner?: string): string[] {
+  const p = (partner || "").trim();
+  const keys = Object.keys(SITE_INSPECTION_LOCATIONS_BY_PARTNER);
+  for (let i = 0; i < keys.length; i++) {
+    if (p.indexOf(keys[i]) !== -1) {
+      return SITE_INSPECTION_LOCATIONS_BY_PARTNER[keys[i]];
+    }
+  }
+  return ["현장 1구역", "현장 2구역"];
+}
+
+export function createDefaultSiteInspectionCheckRows(): SiteInspectionCheckRow72[] {
+  const defs: { category: SiteInspectionCheckRow72["category"]; itemText: string }[] = [
+    { category: "안전위생", itemText: "근로자 건강상태 유무" },
+    { category: "안전위생", itemText: "혹한기(방한), 혹서기(물, 소금섭취 등) 대비 유무" },
+    { category: "작업환경", itemText: "현장 정리정돈 상태 (Panel청결유무, Cable 정리, 치공구 정리)" },
+    { category: "작업환경", itemText: "통로 확보 상태" },
+    { category: "작업환경", itemText: "조명 확보 상태" },
+    { category: "작업환경", itemText: "소화기 비치 상태" },
+    { category: "작업안전", itemText: "안전모, 안전화, 장갑 등 보호구 착용" },
+    { category: "작업안전", itemText: "작업 전 이상 유무 점검 실시" },
+    { category: "작업안전", itemText: "경보장치 정상 작동" },
+    { category: "작업안전", itemText: "작업반경 내 출입통제 실시" },
+    { category: "작업안전", itemText: "정격하중 초과 작업 여부" },
+    { category: "작업안전", itemText: "제품 적재 높이 적정 여부" },
+    { category: "작업안전", itemText: "기타 재해 발생 위험 요소" },
+  ];
+  return defs.map((d) => ({
+    id: createEvalRowId("chk"),
+    category: d.category,
+    itemText: d.itemText,
+    results: {},
+  }));
+}
+
+export function createDefaultSiteInspectionSheet(
+  partner: string,
+  inspectorName = "",
+  inspectionDate = getTodayYmd()
+): SiteInspectionMonthlySheet72 {
+  const locNames = getSiteInspectionLocations(partner);
+  return {
+    id: createEvalRowId("insp_sheet"),
+    inspectionDate,
+    partnerName: partner,
+    inspectorName,
+    locations: locNames.map((name, idx) => ({ id: `loc_${idx + 1}`, name })),
+    checkRows: createDefaultSiteInspectionCheckRows(),
+    specialNote: "",
+    photos: [],
+  };
+}
+
 export function createDefaultSiteInspectionDoc(): SiteInspectionDoc72 {
-  return { rows: [] };
+  return { rows: [], monthlySheets: [] };
 }
 
 export function createDefaultEmergencyEduDoc(): EmergencyEduDoc112 {
