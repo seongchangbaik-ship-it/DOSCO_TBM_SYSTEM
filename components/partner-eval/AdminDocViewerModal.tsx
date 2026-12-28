@@ -24,6 +24,7 @@ interface AdminDocViewerModalProps {
   ceoName: string;
   docRow: EvalCompanyDocRow | null;
   linkedRiskFiles?: EvalSharedFileEntry[];
+  initialOnlyCode?: string;
   onClose: () => void;
 }
 
@@ -39,10 +40,11 @@ export default function AdminDocViewerModal({
   ceoName,
   docRow,
   linkedRiskFiles = [],
+  initialOnlyCode = "",
   onClose,
 }: AdminDocViewerModalProps) {
   const [mounted, setMounted] = useState(false);
-  const [onlyCode, setOnlyCode] = useState<string>("");
+  const [onlyCode, setOnlyCode] = useState<string>(initialOnlyCode);
   const [includeCover, setIncludeCover] = useState(true);
   const [includeChecklist, setIncludeChecklist] = useState(true);
   const [includeDocs, setIncludeDocs] = useState(true);

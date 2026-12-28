@@ -32,6 +32,10 @@ import {
   formatFileSizeShort,
 } from "@/components/partner-eval/EvalLinkedModules";
 import AdminDocViewerModal from "@/components/partner-eval/AdminDocViewerModal";
+import {
+  EvalSafetyScoreRow,
+  summarizeSafetyScoreRow,
+} from "@/lib/partnerEvalScoring";
 
 const EVAL_FILES_BUCKET = "eval-files";
 
@@ -174,8 +178,9 @@ function statusBadgeColors(status: EvalCheckStatus): {
 export default function PartnerEvalAdminTab() {
 const [campaigns, setCampaigns] = useState<EvalCampaignRow[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>("");
-  const [pins, setPins] = useState<EvalCompanyPinRow[]>([]);
+const [pins, setPins] = useState<EvalCompanyPinRow[]>([]);
   const [docs, setDocs] = useState<EvalCompanyDocRow[]>([]);
+  const [safetyScores, setSafetyScores] = useState<EvalSafetyScoreRow[]>([]);
   const [riskCampaigns, setRiskCampaigns] = useState<EvalRiskCampaignLite[]>(
     []
   );
@@ -298,24 +303,92 @@ const [campaigns, setCampaigns] = useState<EvalCampaignRow[]>([]);
     return toInsert.length;
   }
 
-  async function loadDocsForCampaign(campaignId: string) {
+async function loadSafetyScoresForCampaign(
+    campaignId: string,
+    mode?: EvalSubmissionMode
+  ) {
+    if (!campaignId) {
+      setSafetyScores([]);
+      return;
+    }
+    const { data, error } = await supabase
+      .from("eval_safety_scores")
+      .select("*")
+      .eq("campaign_id", campaignId);
+
+    if (error) {
+      // 1단계 SQL 실행 전이어도 기존 서류 관리 기능은 정상 작동하도록 유지
+      setSafetyScores([]);
+      return;
+    }
+
+    const existingRows = (data || []) as EvalSafetyScoreRow[];
+    const resolvedMode =
+      mode ||
+      campaigns.find((c) => c.id === campaignId)?.submission_mode ||
+      "company";
+    const slots = getTargetsForMode(resolvedMode);
+    const existingKeys: Record<string, boolean> = {};
+    for (const r of existingRows) {
+      existingKeys[makeSlotKey(r.partner, r.plant)] = true;
+    }
+
+    const missingInserts = slots
+      .filter((s) => !existingKeys[makeSlotKey(s.partner, s.plant)])
+      .map((s) => ({
+        campaign_id: campaignId,
+        partner: s.partner,
+        plant: s.plant,
+        eval1_token: generateAccessToken(),
+        eval2_token: generateAccessToken(),
+        eval3_token: generateAccessToken(),
+      }));
+
+    if (missingInserts.length > 0) {
+      const { error: insErr } = await supabase
+        .from("eval_safety_scores")
+        .upsert(missingInserts, {
+          onConflict: "campaign_id,partner,plant",
+          ignoreDuplicates: true,
+        });
+      if (!insErr) {
+        const { data: reloaded } = await supabase
+          .from("eval_safety_scores")
+          .select("*")
+          .eq("campaign_id", campaignId);
+        setSafetyScores((reloaded || []) as EvalSafetyScoreRow[]);
+        return;
+      }
+    }
+
+    setSafetyScores(existingRows);
+  }
+
+  async function loadDocsForCampaign(
+    campaignId: string,
+    mode?: EvalSubmissionMode
+  ) {
     if (!campaignId) {
       setDocs([]);
+      setSafetyScores([]);
       setAdminNoteDrafts({});
       return;
     }
     setDocsLoading(true);
-    const { data, error } = await supabase
-      .from("eval_company_docs")
-      .select("*")
-      .eq("campaign_id", campaignId);
+    const [docsRes] = await Promise.all([
+      supabase
+        .from("eval_company_docs")
+        .select("*")
+        .eq("campaign_id", campaignId),
+      loadSafetyScoresForCampaign(campaignId, mode),
+    ]);
 
     setDocsLoading(false);
-    if (error) {
-      showError(`업체 제출 현황 조회 오류: ${error.message}`);
+    if (docsRes.error) {
+      showError(`업체 제출 현황 조회 오류: ${docsRes.error.message}`);
       return;
     }
-    const rows = (data || []) as EvalCompanyDocRow[];
+    const rows = (docsRes.data || []) as EvalCompanyDocRow[];
     setDocs(rows);
 
     const drafts: Record<string, string> = {};
@@ -370,12 +443,13 @@ const [campRes, pinRows, riskRes] = await Promise.all([
 
     setSelectedCampaignId(targetId);
 
-    const chosenCamp = campRows.find((c) => c.id === targetId) || null;
+const chosenCamp = campRows.find((c) => c.id === targetId) || null;
     if (chosenCamp) {
       await ensureMissingPinsForMode(chosenCamp.submission_mode, pinRows, true);
-      await loadDocsForCampaign(chosenCamp.id);
+      await loadDocsForCampaign(chosenCamp.id, chosenCamp.submission_mode);
     } else {
       setDocs([]);
+      setSafetyScores([]);
       setAdminNoteDrafts({});
     }
   }
@@ -385,15 +459,106 @@ const [campRes, pinRows, riskRes] = await Promise.all([
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!selectedCampaignId) return;
+    const onFocus = () => {
+      loadSafetyScoresForCampaign(selectedCampaignId);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCampaignId]);
+
   async function handleSelectCampaign(nextId: string) {
     setSelectedCampaignId(nextId);
     const chosen = campaigns.find((c) => c.id === nextId) || null;
     if (chosen) {
       await ensureMissingPinsForMode(chosen.submission_mode, pins, true);
-      await loadDocsForCampaign(chosen.id);
+      await loadDocsForCampaign(chosen.id, chosen.submission_mode);
     } else {
       setDocs([]);
+      setSafetyScores([]);
       setAdminNoteDrafts({});
+    }
+  }
+
+  async function handleOpenScorePage(
+    slot: EvalTargetSlot,
+    scoreRow: EvalSafetyScoreRow | null,
+    isSubmittedDoc: boolean,
+    printOnly = false
+  ) {
+    if (!selectedCampaign) return;
+    if (!isSubmittedDoc && !printOnly) {
+      const ok = window.confirm(
+        `[${slot.partner}] 업체는 아직 최종 제출 전(작성중/미시작) 상태입니다.\n현재 저장된 서류 기준으로 안전수준평가를 진행하시겠습니까?`
+      );
+      if (!ok) return;
+    }
+
+    let targetRow = scoreRow;
+    if (!targetRow) {
+      const { data, error } = await supabase
+        .from("eval_safety_scores")
+        .upsert(
+          {
+            campaign_id: selectedCampaign.id,
+            partner: slot.partner,
+            plant: slot.plant,
+            eval1_token: generateAccessToken(),
+            eval2_token: generateAccessToken(),
+            eval3_token: generateAccessToken(),
+          },
+          { onConflict: "campaign_id,partner,plant" }
+        )
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        showError(
+          `평가 링크 생성 실패: ${
+            error?.message || "1단계 안전수준평가 SQL을 먼저 실행해 주세요."
+          }`
+        );
+        return;
+      }
+      targetRow = data as EvalSafetyScoreRow;
+      setSafetyScores((prev) => [...prev, targetRow!]);
+    }
+
+    const url = `/partner-eval/score?token=${targetRow.eval1_token}${
+      printOnly ? "&print=1" : ""
+    }`;
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+
+  async function handleCopyEvaluatorLink(
+    slot: EvalTargetSlot,
+    scoreRow: EvalSafetyScoreRow | null,
+    step: 2 | 3
+  ) {
+    if (!selectedCampaign) return;
+    if (!scoreRow) {
+      showError("1단계 SQL 실행 후 [새로고침]을 눌러 평가 링크를 생성해 주세요.");
+      return;
+    }
+    const token = step === 2 ? scoreRow.eval2_token : scoreRow.eval3_token;
+    const roleLabel = step === 2 ? "2차 평가자" : "3차 최종 평가자(공장장)";
+    const url = `${FIXED_SITE_URL}/partner-eval/score?token=${token}`;
+    const msg = [
+      `[${selectedCampaign.title} — 안전수준평가 요청]`,
+      `대상 협력사: ${slot.partner}`,
+      `평가 단계: ${roleLabel}`,
+      `평가 링크: ${url}`,
+      "",
+      "※ 위 링크에서 [제출된 평가서류 전체 보기]로 서류를 확인하신 뒤 평점 입력 및 서명 제출을 부탁드립니다.",
+    ].join("\n");
+
+    const ok = await copyToClipboard(msg);
+    if (ok) {
+      showSuccess(`[${slot.partner}] ${roleLabel} 평가 링크·안내문구가 복사되었습니다.`);
+    } else {
+      window.prompt("아래 평가 안내문구를 복사해 전달해 주세요.", msg);
     }
   }
 
@@ -1126,10 +1291,38 @@ const mergedCount =
     pinByKey[makeSlotKey(p.partner, p.plant)] = p;
   }
 
-  const docByKey: Record<string, EvalCompanyDocRow> = {};
+const docByKey: Record<string, EvalCompanyDocRow> = {};
   for (const d of docs) {
     docByKey[makeSlotKey(d.partner, d.plant)] = d;
   }
+
+  const scoreByKey: Record<string, EvalSafetyScoreRow> = {};
+  for (const s of safetyScores) {
+    scoreByKey[makeSlotKey(s.partner, s.plant)] = s;
+  }
+
+  const fullyScoredCount = activeSlots.filter((slot) => {
+    const sc = scoreByKey[makeSlotKey(slot.partner, slot.plant)];
+    return summarizeSafetyScoreRow(sc).completedSteps === 3;
+  }).length;
+
+  const activeScoreAverages = activeSlots
+    .map((slot) =>
+      summarizeSafetyScoreRow(scoreByKey[makeSlotKey(slot.partner, slot.plant)])
+        .averageScore
+    )
+    .filter((v): v is number => v !== null);
+
+  const overallEvalAverageText =
+    activeScoreAverages.length > 0
+      ? `${(
+          Math.round(
+            (activeScoreAverages.reduce((a, b) => a + b, 0) /
+              activeScoreAverages.length) *
+              10
+          ) / 10
+        ).toFixed(1)}점`
+      : "-";
 
   const activeSlots = targetSlots.filter((slot) => {
     const pin = pinByKey[makeSlotKey(slot.partner, slot.plant)];
@@ -1583,12 +1776,23 @@ const avgProgress =
                 {avgProgress}%
               </div>
             </div>
-            <div className="card" style={{ textAlign: "center", padding: 14 }}>
+<div className="card" style={{ textAlign: "center", padding: 14 }}>
               <div className="muted" style={{ fontSize: 12.5 }}>
                 관리자 확인 완료
               </div>
               <div style={{ fontSize: 22, fontWeight: 900, color: "#15803d" }}>
                 {adminCheckedCount} / {activeSlots.length}
+              </div>
+            </div>
+            <div className="card" style={{ textAlign: "center", padding: 14 }}>
+              <div className="muted" style={{ fontSize: 12.5 }}>
+                안전수준평가 완료 (전체 평균)
+              </div>
+              <div style={{ fontSize: 20, fontWeight: 900, color: "#0369a1" }}>
+                {fullyScoredCount} / {activeSlots.length}곳{" "}
+                <span style={{ fontSize: 14, color: "#0f172a" }}>
+                  ({overallEvalAverageText})
+                </span>
               </div>
             </div>
           </div>
@@ -1633,12 +1837,12 @@ const avgProgress =
               <div className="empty">진행 현황을 불러오는 중...</div>
             ) : (
               <div style={{ overflowX: "auto" }}>
-                <table
+<table
                   style={{
                     width: "100%",
                     borderCollapse: "collapse",
                     fontSize: 12.5,
-                    minWidth: 920,
+                    minWidth: 1130,
                   }}
                 >
                   <thead>
@@ -1648,7 +1852,7 @@ const avgProgress =
                           border: "1px solid #cbd5e1",
                           padding: "8px 8px",
                           textAlign: "left",
-                          width: 155,
+                          width: 145,
                         }}
                       >
                         협력사 / 구분
@@ -1658,7 +1862,7 @@ const avgProgress =
                           border: "1px solid #cbd5e1",
                           padding: "8px 8px",
                           textAlign: "left",
-                          width: 160,
+                          width: 150,
                         }}
                       >
                         대표자 · PIN
@@ -1668,7 +1872,7 @@ const avgProgress =
                           border: "1px solid #cbd5e1",
                           padding: "8px 8px",
                           textAlign: "left",
-                          width: 210,
+                          width: 195,
                         }}
                       >
                         전용 링크 전달
@@ -1681,17 +1885,27 @@ const avgProgress =
                           width: 195,
                         }}
                       >
-서류 진행률 ({EVAL_ITEMS.length}종)
+                        서류 진행률 ({EVAL_ITEMS.length}종)
                       </th>
                       <th
                         style={{
                           border: "1px solid #cbd5e1",
                           padding: "8px 8px",
                           textAlign: "center",
-                          width: 115,
+                          width: 105,
                         }}
                       >
                         제출 상태
+                      </th>
+                      <th
+                        style={{
+                          border: "1px solid #cbd5e1",
+                          padding: "8px 8px",
+                          textAlign: "center",
+                          width: 220,
+                        }}
+                      >
+                        안전수준평가 (3인 · 평균)
                       </th>
                       <th
                         style={{
@@ -2071,7 +2285,7 @@ const progress = calculateEvalProgress(
                             </div>
                           </td>
 
-                          {/* 제출 상태 */}
+{/* 제출 상태 */}
                           <td
                             style={{
                               border: "1px solid #cbd5e1",
@@ -2132,6 +2346,219 @@ const progress = calculateEvalProgress(
                                 미시작
                               </span>
                             )}
+                          </td>
+
+                          {/* 안전수준평가 (3인 순차 평가 · 평균 점수 · 링크 전달 · 평가표 출력) */}
+                          <td
+                            style={{
+                              border: "1px solid #cbd5e1",
+                              padding: "8px 8px",
+                              verticalAlign: "top",
+                            }}
+                          >
+                            {(() => {
+                              const scRow = scoreByKey[key] || null;
+                              const scSum = summarizeSafetyScoreRow(scRow);
+                              const isSubmittedDoc = Boolean(doc?.submitted_at);
+                              return (
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: 5,
+                                    alignItems: "stretch",
+                                  }}
+                                >
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      justifyContent: "space-between",
+                                      alignItems: "center",
+                                      gap: 4,
+                                      flexWrap: "wrap",
+                                    }}
+                                  >
+                                    <span
+                                      className="pill"
+                                      style={{
+                                        background: scSum.statusBg,
+                                        color: scSum.statusColor,
+                                        fontWeight: 800,
+                                        fontSize: 10.8,
+                                      }}
+                                    >
+                                      {scSum.statusLabel}
+                                    </span>
+                                    {scSum.averageScore !== null && (
+                                      <span
+                                        style={{
+                                          fontSize: 12,
+                                          fontWeight: 900,
+                                          color: "#0f172a",
+                                          background: "#fef9c3",
+                                          border: "1px solid #fde047",
+                                          borderRadius: 6,
+                                          padding: "1px 6px",
+                                        }}
+                                      >
+                                        평균 {scSum.averageText}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      fontSize: 11,
+                                      color: "#334155",
+                                      background: "#f8fafc",
+                                      border: "1px solid #e2e8f0",
+                                      borderRadius: 6,
+                                      padding: "3px 6px",
+                                      textAlign: "center",
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    1차:{" "}
+                                    <b>
+                                      {scSum.total1 !== null
+                                        ? `${scSum.total1}`
+                                        : "-"}
+                                    </b>{" "}
+                                    · 2차:{" "}
+                                    <b>
+                                      {scSum.total2 !== null
+                                        ? `${scSum.total2}`
+                                        : "-"}
+                                    </b>{" "}
+                                    · 3차:{" "}
+                                    <b>
+                                      {scSum.total3 !== null
+                                        ? `${scSum.total3}`
+                                        : "-"}
+                                    </b>
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      gap: 4,
+                                      flexWrap: "wrap",
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="btn"
+                                      onClick={() =>
+                                        handleOpenScorePage(
+                                          slot,
+                                          scRow,
+                                          isSubmittedDoc,
+                                          false
+                                        )
+                                      }
+                                      style={{
+                                        flex: 1,
+                                        padding: "4px 8px",
+                                        fontSize: 11.5,
+                                        fontWeight: 800,
+                                        background: isSubmittedDoc
+                                          ? "#1d4ed8"
+                                          : "#64748b",
+                                        borderColor: isSubmittedDoc
+                                          ? "#1d4ed8"
+                                          : "#64748b",
+                                      }}
+                                    >
+                                      {scSum.done1
+                                        ? "📝 1차 확인·수정"
+                                        : "📝 평가하기"}
+                                    </button>
+                                    {scSum.completedSteps > 0 && (
+                                      <button
+                                        type="button"
+                                        className="btn secondary"
+                                        onClick={() =>
+                                          handleOpenScorePage(
+                                            slot,
+                                            scRow,
+                                            true,
+                                            true
+                                          )
+                                        }
+                                        style={{
+                                          padding: "4px 7px",
+                                          fontSize: 11,
+                                          fontWeight: 800,
+                                          color: "#0f172a",
+                                        }}
+                                        title="협력업체 안전수준평가표 A4 출력"
+                                      >
+                                        🖨️ 평가표
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      gap: 4,
+                                      flexWrap: "wrap",
+                                    }}
+                                  >
+                                    <button
+                                      type="button"
+                                      className="btn secondary"
+                                      onClick={() =>
+                                        handleCopyEvaluatorLink(slot, scRow, 2)
+                                      }
+                                      style={{
+                                        flex: 1,
+                                        padding: "3px 6px",
+                                        fontSize: 10.8,
+                                        fontWeight: 700,
+                                        color: scSum.done2
+                                          ? "#15803d"
+                                          : "#1d4ed8",
+                                        background: scSum.done2
+                                          ? "#f0fdf4"
+                                          : "#eff6ff",
+                                        borderColor: scSum.done2
+                                          ? "#86efac"
+                                          : "#bfdbfe",
+                                      }}
+                                    >
+                                      {scSum.done2 ? "✓ 2차 링크" : "🔗 2차 링크"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn secondary"
+                                      onClick={() =>
+                                        handleCopyEvaluatorLink(slot, scRow, 3)
+                                      }
+                                      style={{
+                                        flex: 1,
+                                        padding: "3px 6px",
+                                        fontSize: 10.8,
+                                        fontWeight: 700,
+                                        color: scSum.done3
+                                          ? "#15803d"
+                                          : "#b45309",
+                                        background: scSum.done3
+                                          ? "#f0fdf4"
+                                          : "#fffbeb",
+                                        borderColor: scSum.done3
+                                          ? "#86efac"
+                                          : "#fcd34d",
+                                      }}
+                                    >
+                                      {scSum.done3
+                                        ? "✓ 3차(공장장)"
+                                        : "🔗 3차(공장장)"}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* 관리자 확인 · 비고 */}
