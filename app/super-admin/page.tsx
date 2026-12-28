@@ -17,7 +17,8 @@ type TabKey =
   | "monthly"
   | "risk"
   | "work_env"
-  | "partner_eval";
+  | "partner_eval"
+  | "machinery";
 
 const RESULT_SYMBOL_MAP: Record<InspectionResultKey, "X" | "△" | "○"> = {
   불량: "X",
@@ -454,6 +455,459 @@ async function downloadPatrolPhoto(url: string, filename: string) {
       "자동 다운로드가 제한되어 새 창으로 원본 사진을 열었습니다.\nPC: 마우스 우클릭 → '다른 이름으로 이미지 저장'\n휴대폰: 사진을 길게 눌러 저장해 주세요."
     );
   }
+}
+
+function MachineryAdminSection() {
+  const [rows, setRows] = useState<EvalMachineryItem[]>([]);
+  const [plantFilter, setPlantFilter] = useState<"전체" | "1공장" | "2공장">("전체");
+  const [keyword, setKeyword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
+
+  const [newRow, setNewRow] = useState<EvalMachineryItem>({
+    plant: "1공장",
+    item_name: "천장주행크레인",
+    model_no: "",
+    capacity: "",
+    cert_no: "",
+    valid_until: "",
+    location: "",
+    note: "",
+    sort_order: 999,
+  });
+
+  async function loadRows() {
+    setLoading(true);
+    const { data, error } = await supabase
+      .from("eval_machinery_items")
+      .select("*")
+      .order("plant", { ascending: true })
+      .order("sort_order", { ascending: true })
+      .order("item_name", { ascending: true });
+    setLoading(false);
+    if (error) {
+      setStatusMsg("조회 오류: " + error.message);
+      return;
+    }
+    setRows((data || []) as EvalMachineryItem[]);
+  }
+
+  useEffect(() => {
+    loadRows();
+  }, []);
+
+  async function handleSeedInitial() {
+    if (
+      !window.confirm(
+        `초기 PDF 기준 기계기구 ${INITIAL_MACHINERY_SEED.length}건을 DB에 적재하시겠습니까?`
+      )
+    ) {
+      return;
+    }
+    setLoading(true);
+    const payload = INITIAL_MACHINERY_SEED.map((r) => ({
+      plant: r.plant,
+      item_name: r.item_name,
+      model_no: r.model_no,
+      capacity: r.capacity,
+      cert_no: r.cert_no,
+      valid_until: r.valid_until,
+      location: r.location,
+      note: r.note,
+      sort_order: r.sort_order,
+    }));
+    const { error } = await supabase.from("eval_machinery_items").insert(payload);
+    setLoading(false);
+    if (error) {
+      setStatusMsg("적재 실패: " + error.message);
+      return;
+    }
+    setStatusMsg(`초기 데이터 ${payload.length}건이 적재되었습니다.`);
+    await loadRows();
+  }
+
+  function handleFieldChange(
+    idx: number,
+    field: keyof EvalMachineryItem,
+    value: string
+  ) {
+    setRows((prev) =>
+      prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r))
+    );
+  }
+
+  async function handleSaveRow(row: EvalMachineryItem) {
+    if (!row.id) return;
+    setSavingId(row.id);
+    const { error } = await supabase
+      .from("eval_machinery_items")
+      .update({
+        item_name: row.item_name.trim(),
+        model_no: row.model_no.trim(),
+        capacity: row.capacity.trim(),
+        cert_no: row.cert_no.trim(),
+        valid_until: row.valid_until.trim(),
+        location: row.location.trim(),
+        note: row.note.trim(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", row.id);
+    setSavingId(null);
+    if (error) {
+      alert("저장 실패: " + error.message);
+      return;
+    }
+    setStatusMsg(
+      `[${row.plant} · ${row.cert_no || row.model_no}] 검사일(${row.valid_until || "-"}) 저장 완료`
+    );
+  }
+
+  async function handleAddRow(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newRow.item_name.trim()) {
+      alert("대상품명을 입력해 주세요.");
+      return;
+    }
+    const maxSort = rows
+      .filter((r) => r.plant === newRow.plant)
+      .reduce((m, r) => Math.max(m, r.sort_order || 0), 0);
+    const { error } = await supabase.from("eval_machinery_items").insert({
+      plant: newRow.plant,
+      item_name: newRow.item_name.trim(),
+      model_no: newRow.model_no.trim(),
+      capacity: newRow.capacity.trim(),
+      cert_no: newRow.cert_no.trim(),
+      valid_until: newRow.valid_until.trim(),
+      location: newRow.location.trim(),
+      note: newRow.note.trim(),
+      sort_order: maxSort + 1,
+    });
+    if (error) {
+      alert("추가 실패: " + error.message);
+      return;
+    }
+    setNewRow({
+      plant: newRow.plant,
+      item_name: "천장주행크레인",
+      model_no: "",
+      capacity: "",
+      cert_no: "",
+      valid_until: "",
+      location: "",
+      note: "",
+      sort_order: maxSort + 2,
+    });
+    setStatusMsg("새 기계기구가 추가되었습니다.");
+    await loadRows();
+  }
+
+  async function handleDeleteRow(row: EvalMachineryItem) {
+    if (!row.id) return;
+    if (!window.confirm(`[${row.plant} · ${row.item_name} ${row.model_no}] 삭제할까요?`)) {
+      return;
+    }
+    const { error } = await supabase
+      .from("eval_machinery_items")
+      .delete()
+      .eq("id", row.id);
+    if (error) {
+      alert("삭제 실패: " + error.message);
+      return;
+    }
+    setRows((prev) => prev.filter((r) => r.id !== row.id));
+    setStatusMsg("삭제되었습니다.");
+  }
+
+  const filtered = rows.filter((r) => {
+    if (plantFilter !== "전체" && r.plant !== plantFilter) return false;
+    const q = keyword.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.item_name.toLowerCase().includes(q) ||
+      r.model_no.toLowerCase().includes(q) ||
+      r.cert_no.toLowerCase().includes(q) ||
+      r.location.toLowerCase().includes(q) ||
+      r.valid_until.toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div className="card">
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 8,
+            marginBottom: 10,
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: 17 }}>
+              🏗️ 유해·위험 기계기구 보유 현황 관리 (1·2공장)
+            </h2>
+            <div className="muted" style={{ fontSize: 12.5 }}>
+              검사일(유효기간)을 수정하고 저장하면 협력업체 화면 및 안전수준평가 13번 미리보기에 자동 반영됩니다.
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {rows.length === 0 && (
+              <button
+                type="button"
+                className="btn"
+                style={{ background: "#15803d", borderColor: "#15803d" }}
+                onClick={handleSeedInitial}
+              >
+                📥 초기 PDF 데이터 일괄 적재 ({INITIAL_MACHINERY_SEED.length}건)
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() => setShowPreview((v) => !v)}
+            >
+              {showPreview ? "목록 보기" : "🖨️ 인쇄 미리보기"}
+            </button>
+            <button type="button" className="btn secondary" onClick={loadRows}>
+              새로고침
+            </button>
+          </div>
+        </div>
+
+        {statusMsg && (
+          <div
+            style={{
+              background: "#f0fdf4",
+              border: "1px solid #86efac",
+              color: "#15803d",
+              borderRadius: 8,
+              padding: "8px 12px",
+              fontSize: 12.5,
+              fontWeight: 700,
+              marginBottom: 10,
+            }}
+          >
+            {statusMsg}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleAddRow}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+            gap: 6,
+            background: "#f8fafc",
+            border: "1px solid #cbd5e1",
+            borderRadius: 8,
+            padding: 10,
+            marginBottom: 12,
+          }}
+        >
+          <select
+            className="input"
+            value={newRow.plant}
+            onChange={(e) =>
+              setNewRow((p) => ({ ...p, plant: e.target.value as "1공장" | "2공장" }))
+            }
+          >
+            <option value="1공장">1공장</option>
+            <option value="2공장">2공장</option>
+          </select>
+          <input
+            className="input"
+            placeholder="대상품 (예: 천장주행크레인)"
+            value={newRow.item_name}
+            onChange={(e) => setNewRow((p) => ({ ...p, item_name: e.target.value }))}
+          />
+          <input
+            className="input"
+            placeholder="형식번호"
+            value={newRow.model_no}
+            onChange={(e) => setNewRow((p) => ({ ...p, model_no: e.target.value }))}
+          />
+          <input
+            className="input"
+            placeholder="용량"
+            value={newRow.capacity}
+            onChange={(e) => setNewRow((p) => ({ ...p, capacity: e.target.value }))}
+          />
+          <input
+            className="input"
+            placeholder="최근합격번호"
+            value={newRow.cert_no}
+            onChange={(e) => setNewRow((p) => ({ ...p, cert_no: e.target.value }))}
+          />
+          <input
+            className="input"
+            placeholder="유효기간 (YYYY/MM/DD)"
+            value={newRow.valid_until}
+            onChange={(e) => setNewRow((p) => ({ ...p, valid_until: e.target.value }))}
+          />
+          <input
+            className="input"
+            placeholder="위치"
+            value={newRow.location}
+            onChange={(e) => setNewRow((p) => ({ ...p, location: e.target.value }))}
+          />
+          <button type="submit" className="btn" style={{ fontWeight: 800 }}>
+            + 설비 추가
+          </button>
+        </form>
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          {(["전체", "1공장", "2공장"] as const).map((pk) => (
+            <button
+              key={pk}
+              type="button"
+              className={plantFilter === pk ? "btn" : "btn secondary"}
+              style={{ padding: "5px 12px", fontSize: 12.5 }}
+              onClick={() => setPlantFilter(pk)}
+            >
+              {pk}
+            </button>
+          ))}
+          <input
+            className="input"
+            style={{ maxWidth: 260, padding: "5px 10px", fontSize: 12.5 }}
+            placeholder="품명·형식·합격번호·위치·검사일 검색"
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+          />
+          <span className="muted" style={{ alignSelf: "center", fontSize: 12.5 }}>
+            총 {filtered.length}건
+          </span>
+        </div>
+
+        {showPreview ? (
+          <MachineryLedgerPrintSheets
+            items={rows}
+            partner={plantFilter === "2공장" ? "나로스틸 (2공장)" : "전체 (1·2공장)"}
+            plant={
+              plantFilter === "1공장"
+                ? "광양 공장"
+                : plantFilter === "2공장"
+                ? "광양 제2공장"
+                : "전체"
+            }
+            sheetBaseStyle={{
+              background: "#ffffff",
+              color: "#0f172a",
+              width: "210mm",
+              maxWidth: "100%",
+              margin: "0 auto 16px auto",
+              border: "1px solid #cbd5e1",
+              borderRadius: 6,
+            }}
+          />
+        ) : loading ? (
+          <div className="empty">불러오는 중...</div>
+        ) : (
+          <div style={{ overflowX: "auto", maxHeight: 540, overflowY: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, minWidth: 880 }}>
+              <thead>
+                <tr style={{ background: "#f1f5f9", position: "sticky", top: 0 }}>
+                  <th style={{ border: "1px solid #cbd5e1", padding: 6, width: 64 }}>공장</th>
+                  <th style={{ border: "1px solid #cbd5e1", padding: 6, width: 135 }}>대상품</th>
+                  <th style={{ border: "1px solid #cbd5e1", padding: 6, width: 135 }}>형식번호</th>
+                  <th style={{ border: "1px solid #cbd5e1", padding: 6, width: 65 }}>용량</th>
+                  <th style={{ border: "1px solid #cbd5e1", padding: 6, width: 135 }}>최근합격번호</th>
+                  <th style={{ border: "1px solid #cbd5e1", padding: 6, width: 115 }}>유효기간(검사일)</th>
+                  <th style={{ border: "1px solid #cbd5e1", padding: 6 }}>위치</th>
+                  <th style={{ border: "1px solid #cbd5e1", padding: 6, width: 110 }}>관리</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((row) => {
+                  const realIdx = rows.findIndex((x) => x === row);
+                  return (
+                    <tr key={row.id || `${row.plant}_${row.cert_no}_${realIdx}`}>
+                      <td style={{ border: "1px solid #cbd5e1", padding: 4, textAlign: "center", fontWeight: 700 }}>
+                        {row.plant}
+                      </td>
+                      <td style={{ border: "1px solid #cbd5e1", padding: 4 }}>
+                        <input
+                          className="input"
+                          style={{ padding: "3px 6px", fontSize: 12 }}
+                          value={row.item_name}
+                          onChange={(e) => handleFieldChange(realIdx, "item_name", e.target.value)}
+                        />
+                      </td>
+                      <td style={{ border: "1px solid #cbd5e1", padding: 4 }}>
+                        <input
+                          className="input"
+                          style={{ padding: "3px 6px", fontSize: 12 }}
+                          value={row.model_no}
+                          onChange={(e) => handleFieldChange(realIdx, "model_no", e.target.value)}
+                        />
+                      </td>
+                      <td style={{ border: "1px solid #cbd5e1", padding: 4 }}>
+                        <input
+                          className="input"
+                          style={{ padding: "3px 6px", fontSize: 12 }}
+                          value={row.capacity}
+                          onChange={(e) => handleFieldChange(realIdx, "capacity", e.target.value)}
+                        />
+                      </td>
+                      <td style={{ border: "1px solid #cbd5e1", padding: 4 }}>
+                        <input
+                          className="input"
+                          style={{ padding: "3px 6px", fontSize: 12 }}
+                          value={row.cert_no}
+                          onChange={(e) => handleFieldChange(realIdx, "cert_no", e.target.value)}
+                        />
+                      </td>
+                      <td style={{ border: "1px solid #cbd5e1", padding: 4 }}>
+                        <input
+                          className="input"
+                          style={{ padding: "3px 6px", fontSize: 12, fontWeight: 700, borderColor: "#0f766e" }}
+                          value={row.valid_until}
+                          onChange={(e) => handleFieldChange(realIdx, "valid_until", e.target.value)}
+                        />
+                      </td>
+                      <td style={{ border: "1px solid #cbd5e1", padding: 4 }}>
+                        <input
+                          className="input"
+                          style={{ padding: "3px 6px", fontSize: 12 }}
+                          value={row.location}
+                          onChange={(e) => handleFieldChange(realIdx, "location", e.target.value)}
+                        />
+                      </td>
+                      <td style={{ border: "1px solid #cbd5e1", padding: 4, textAlign: "center" }}>
+                        <div style={{ display: "flex", gap: 4, justifyContent: "center" }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={savingId === row.id}
+                            style={{ padding: "3px 8px", fontSize: 11 }}
+                            onClick={() => handleSaveRow(row)}
+                          >
+                            {savingId === row.id ? "..." : "저장"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{ padding: "3px 6px", fontSize: 11, color: "#dc2626" }}
+                            onClick={() => handleDeleteRow(row)}
+                          >
+                            삭제
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default function SuperAdminWorkspacePage() {
@@ -2101,7 +2555,7 @@ for (const p of PLANTS) {
             🧪 작업환경측정 공유·서명
           </button>
 
-          <button
+<button
             type="button"
             onClick={() => setActiveTab("partner_eval")}
             style={{
@@ -2119,6 +2573,26 @@ for (const p of PLANTS) {
             }}
           >
             📁 협력업체 반기평가
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("machinery")}
+            style={{
+              padding: "12px 10px",
+              borderRadius: 10,
+              border:
+                activeTab === "machinery"
+                  ? "2px solid #0f766e"
+                  : "1px solid #cbd5e1",
+              background: activeTab === "machinery" ? "#0f766e" : "#ffffff",
+              color: activeTab === "machinery" ? "#ffffff" : "#1e293b",
+              fontWeight: 800,
+              fontSize: 13.5,
+              cursor: "pointer",
+            }}
+          >
+            🏗️ 유해·위험기계기구
           </button>
         </div>
 
@@ -5359,6 +5833,9 @@ const plantMonthItems = monthlyItems.filter(
 
 {/* ==================== 탭 6: 협력업체 반기 평가 서류 관리 ==================== */}
         {activeTab === "partner_eval" && <PartnerEvalAdminTab />}
+
+        {/* ==================== 탭 7: 유해·위험기계기구 관리 ==================== */}
+        {activeTab === "machinery" && <MachineryAdminSection />}
 
         {/* ==================== 일일 점검표 수정·내용 덧붙이기 모달 ==================== */}
         {showDailyNoteModal && (() => {
