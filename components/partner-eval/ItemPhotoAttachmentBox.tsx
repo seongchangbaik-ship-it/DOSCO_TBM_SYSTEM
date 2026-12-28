@@ -87,7 +87,7 @@ function compressImageToJpeg(
 
 async function convertPdfToJpegPages(
   file: File,
-  maxPages = 10
+  maxPages = 50
 ): Promise<string[]> {
   const w = window as unknown as { pdfjsLib?: PdfJsLib };
   if (!w.pdfjsLib) {
@@ -124,19 +124,25 @@ async function convertPdfToJpegPages(
     data: new Uint8Array(arrayBuffer),
   }).promise;
 
-  const limit = Math.min(pdfDoc.numPages, maxPages);
+const limit = Math.min(pdfDoc.numPages, maxPages);
+  const isMediumPdf = pdfDoc.numPages > 10 && pdfDoc.numPages <= 25;
+  const isHeavyPdf = pdfDoc.numPages > 25;
   if (pdfDoc.numPages > maxPages) {
     alert(
       `'${file.name}' 파일은 ${pdfDoc.numPages}페이지입니다. 용량 제한으로 앞쪽 ${maxPages}페이지만 변환합니다.`
     );
   }
 
+  const targetMaxSide = isHeavyPdf ? 720 : isMediumPdf ? 880 : 1150;
+  const maxScale = isHeavyPdf ? 0.95 : isMediumPdf ? 1.1 : 1.45;
+  const jpegQuality = isHeavyPdf ? 0.42 : isMediumPdf ? 0.52 : 0.68;
+
   const pages: string[] = [];
   for (let pageNo = 1; pageNo <= limit; pageNo++) {
     const page = await pdfDoc.getPage(pageNo);
     const baseVp = page.getViewport({ scale: 1 });
     const longest = Math.max(baseVp.width, baseVp.height);
-    const scale = Math.min(1.5, Math.max(1.0, 1200 / longest));
+    const scale = Math.min(maxScale, Math.max(0.75, targetMaxSide / longest));
     const viewport = page.getViewport({ scale });
     const canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(viewport.width));
@@ -146,7 +152,7 @@ async function convertPdfToJpegPages(
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
-    pages.push(canvas.toDataURL("image/jpeg", 0.7));
+    pages.push(canvas.toDataURL("image/jpeg", jpegQuality));
   }
   return pages;
 }
@@ -253,7 +259,7 @@ export default function ItemPhotoAttachmentBox({
             uploadedAt: new Date().toISOString(),
           });
         } else if (isPdf && allowPdf) {
-          const pages = await convertPdfToJpegPages(file, 10);
+          const pages = await convertPdfToJpegPages(file, 50);
           if (pages.length > 0) {
             added.push({
               id: createEvalRowId("att"),
