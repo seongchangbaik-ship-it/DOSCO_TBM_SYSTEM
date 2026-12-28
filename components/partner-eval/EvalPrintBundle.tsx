@@ -37,6 +37,10 @@ import { resolveEmergencyOrgTree } from "@/components/partner-eval/EmergencyOrgF
 import EduResultPrintSheets from "@/components/partner-eval/EduResultPrintSheets";
 import TbmPrintSheets from "@/components/partner-eval/TbmPrintSheets";
 import PpeLedgerPrintSheets from "@/components/partner-eval/PpeLedgerPrintSheets";
+import {
+  MachineryLedgerPrintSheets,
+  type EvalMachineryItem,
+} from "@/lib/partnerEvalMachinery";
 
 interface EvalPrintBundleProps {
   campaign: EvalCampaignRow;
@@ -53,8 +57,9 @@ interface EvalPrintBundleProps {
   includeActivityLog?: boolean;
   includePatrolSummary?: boolean;
 patrolSummary?: PatrolSummaryResponse | null;
-  sharedFilesByCode?: Record<string, EvalSharedFileEntry[]>;
+sharedFilesByCode?: Record<string, EvalSharedFileEntry[]>;
   onlyCode?: string;
+  machineryItems?: EvalMachineryItem[];
 }
 
 const SHEET_BASE_STYLE: React.CSSProperties = {
@@ -228,8 +233,9 @@ export default function EvalPrintBundle({
   includeActivityLog = true,
   includePatrolSummary = true,
 patrolSummary = null,
-  sharedFilesByCode = {},
+sharedFilesByCode = {},
   onlyCode,
+  machineryItems = [],
 }: EvalPrintBundleProps) {
   const progress = calculateEvalProgress(checkStatuses);
   const plantLabel =
@@ -542,6 +548,18 @@ const hasAnyItemPhotos =
     RISK_SUB_CODE_KEYS.some(
       (k) => showItemPhotos(k) && getItemPhotos(k).length > 0
     );
+
+if (onlyCode === "13.1_machinery") {
+  return (
+    <MachineryLedgerPrintSheets
+      items={machineryItems}
+      partner={partner}
+      plant={plant}
+      sheetBaseStyle={SHEET_BASE_STYLE}
+      pageBreakClass="page-break-before"
+    />
+  );
+}
 
 if (
     onlyCode === "6.1" &&

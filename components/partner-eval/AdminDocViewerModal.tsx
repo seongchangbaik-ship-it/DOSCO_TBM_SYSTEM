@@ -2,7 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { supabase } from "@/lib/supabase";
 import EvalPrintBundle from "@/components/partner-eval/EvalPrintBundle";
+import {
+  MachineryLedgerPrintSheets,
+  type EvalMachineryItem,
+} from "@/lib/partnerEvalMachinery";
 import {
   EVAL_ITEMS,
   EvalCampaignRow,
@@ -37,6 +42,12 @@ const RISK_SUB_VIEWER_OPTIONS = [
 const VIEWER_SINGLE_OPTIONS = EVAL_ITEMS.flatMap((it) => {
   const base = [{ code: it.code, label: `${it.displayNo} ${it.title}` }];
   if (it.code === "8.1") return [...base, ...RISK_SUB_VIEWER_OPTIONS];
+  if (it.code === "13.1") {
+    return [
+      ...base,
+      { code: "13.1_machinery", label: "다-4 · 13번 기계기구 현황" },
+    ];
+  }
   return base;
 });
 
@@ -50,13 +61,29 @@ export default function AdminDocViewerModal({
   initialOnlyCode = "",
   onClose,
 }: AdminDocViewerModalProps) {
-  const [mounted, setMounted] = useState(false);
+const [mounted, setMounted] = useState(false);
   const [onlyCode, setOnlyCode] = useState<string>(initialOnlyCode);
+  const [machineryItems, setMachineryItems] = useState<EvalMachineryItem[]>([]);
   const [includeCover, setIncludeCover] = useState(true);
   const [includeChecklist, setIncludeChecklist] = useState(true);
   const [includeDocs, setIncludeDocs] = useState(true);
   const [includeActivityLog, setIncludeActivityLog] = useState(true);
   const [ppeExtraBlankRows, setPpeExtraBlankRows] = useState(5);
+
+  useEffect(() => {
+    setOnlyCode(initialOnlyCode || "");
+  }, [initialOnlyCode, partner, plant]);
+
+  useEffect(() => {
+    let cancelled = false;
+    supabase.rpc("eval_machinery_list_public").then(({ data, error }) => {
+      if (cancelled || error || !Array.isArray(data)) return;
+      setMachineryItems(data as EvalMachineryItem[]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [partner, plant]);
 
   useEffect(() => {
     setMounted(true);
@@ -367,25 +394,46 @@ export default function AdminDocViewerModal({
         </div>
       </div>
 
-      {/* 본문 A4 출력물 */}
-      <EvalPrintBundle
-        campaign={campaign}
-        partner={partner}
-        plant={plant}
-        ceoName={ceoName}
-        submittedAt={docRow?.submitted_at || null}
-        checkStatuses={mergedChecks}
-        docPayloads={mergedPayloads}
-        includeCover={onlyCode ? false : includeCover}
-        includeChecklist={onlyCode ? false : includeChecklist}
-        includeDocs={onlyCode ? onlyCode !== "6.1" : includeDocs}
-        ppeExtraBlankRows={ppeExtraBlankRows}
-        includeActivityLog={onlyCode ? onlyCode === "6.1" : includeActivityLog}
-        includePatrolSummary={false}
-        patrolSummary={null}
-        sharedFilesByCode={sharedFilesByCode}
-        onlyCode={onlyCode || undefined}
-      />
+{/* 본문 A4 출력물 */}
+      {onlyCode === "13.1_machinery" ? (
+        <MachineryLedgerPrintSheets
+          items={machineryItems}
+          partner={partner}
+          plant={plant}
+          sheetBaseStyle={{
+            background: "#ffffff",
+            color: "#0f172a",
+            width: "210mm",
+            maxWidth: "100%",
+            margin: "0 auto 18px auto",
+            boxSizing: "border-box",
+            borderRadius: 6,
+            border: "1px solid #cbd5e1",
+            boxShadow: "0 4px 16px rgba(15, 23, 42, 0.14)",
+          }}
+          pageBreakClass="page-break-before"
+        />
+      ) : (
+        <EvalPrintBundle
+          campaign={campaign}
+          partner={partner}
+          plant={plant}
+          ceoName={ceoName}
+          submittedAt={docRow?.submitted_at || null}
+          checkStatuses={mergedChecks}
+          docPayloads={mergedPayloads}
+          includeCover={onlyCode ? false : includeCover}
+          includeChecklist={onlyCode ? false : includeChecklist}
+          includeDocs={onlyCode ? onlyCode !== "6.1" : includeDocs}
+          ppeExtraBlankRows={ppeExtraBlankRows}
+          includeActivityLog={onlyCode ? onlyCode === "6.1" : includeActivityLog}
+          includePatrolSummary={false}
+          patrolSummary={null}
+          sharedFilesByCode={sharedFilesByCode}
+          onlyCode={onlyCode || undefined}
+          machineryItems={machineryItems}
+        />
+      )}
     </div>
   );
 
