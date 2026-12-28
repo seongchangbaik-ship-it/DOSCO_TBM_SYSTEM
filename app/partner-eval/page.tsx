@@ -882,7 +882,7 @@ function markItemDirty(code: string) {
         [key]: nextValue,
       };
     });
-    if (changedCodes.length > 0) {
+if (changedCodes.length > 0) {
       setDirtyItems((prev) => {
         const next = { ...prev };
         changedCodes.forEach((c) => {
