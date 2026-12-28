@@ -561,6 +561,8 @@ export interface EvalItemAttachment {
   uploadedAt: string;
 }
 
+export type EvalDocSubmitMode = "form" | "attachment";
+
 export interface EvalDocPayloads {
   "1.1"?: PolicyDoc11;
   "1.2"?: EduPlanDoc12;
@@ -576,6 +578,157 @@ export interface EvalDocPayloads {
   "17.2"?: PreventionDoc172;
   "18.1"?: AccidentHistoryDoc181;
   itemAttachments?: Record<string, EvalItemAttachment[]>;
+  docSubmitModes?: Record<string, EvalDocSubmitMode>;
+}
+
+function hasMeaningfulPpeContent(rawPpe: PpeDoc151 | undefined): boolean {
+  if (!rawPpe || typeof rawPpe !== "object") return false;
+
+  if (Array.isArray(rawPpe.rows)) {
+    const hasFilledRow = rawPpe.rows.some(
+      (r) =>
+        Boolean((r.issuedDate || "").trim()) ||
+        Boolean((r.quantity || "").trim())
+    );
+    if (hasFilledRow) return true;
+  }
+
+  const rec = rawPpe as unknown as Record<string, unknown>;
+  const ignoreTopKeys = new Set([
+    "rows",
+    "month",
+    "evalYear",
+    "year",
+    "partner",
+    "companyName",
+    "managerName",
+    "issuerName",
+    "defaultManager",
+    "items",
+    "itemNames",
+    "ppeItems",
+  ]);
+
+  function scanEntry(node: unknown, depth: number): boolean {
+    if (depth > 5 || !node || typeof node !== "object") return false;
+    if (Array.isArray(node)) {
+      return node.some((child) => scanEntry(child, depth + 1));
+    }
+    const obj = node as Record<string, unknown>;
+    const valueKeys = [
+      "issuedDate",
+      "date",
+      "ymd",
+      "headcount",
+      "workerCount",
+      "personCount",
+      "receiverName",
+      "receiver",
+      "signatureDataUrl",
+      "signature",
+      "note",
+      "remark",
+      "etc",
+    ];
+    for (let i = 0; i < valueKeys.length; i++) {
+      const val = obj[valueKeys[i]];
+      if (typeof val === "string" && val.trim() !== "") return true;
+      if (typeof val === "number" && val > 0) return true;
+    }
+
+    const qtyContainers = ["quantities", "qtyMap", "itemQuantities", "counts"];
+    for (let i = 0; i < qtyContainers.length; i++) {
+      const qMap = obj[qtyContainers[i]];
+      if (qMap && typeof qMap === "object" && !Array.isArray(qMap)) {
+        const qVals = Object.values(qMap as Record<string, unknown>);
+        const hasQty = qVals.some(
+          (v) =>
+            (typeof v === "string" && v.trim() !== "" && v.trim() !== "0") ||
+            (typeof v === "number" && v > 0)
+        );
+        if (hasQty) return true;
+      }
+    }
+
+    const childArrays = [
+      "sheets",
+      "months",
+      "monthlySheets",
+      "monthlyLedgers",
+      "ledgers",
+      "groups",
+      "entries",
+      "records",
+      "lines",
+    ];
+    for (let i = 0; i < childArrays.length; i++) {
+      const arr = obj[childArrays[i]];
+      if (Array.isArray(arr) && scanEntry(arr, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const topKeys = Object.keys(rec);
+  for (let i = 0; i < topKeys.length; i++) {
+    const k = topKeys[i];
+    if (ignoreTopKeys.has(k)) continue;
+    if (scanEntry(rec[k], 0)) return true;
+  }
+
+  return false;
+}
+
+export function isWriteDocFormEmpty(
+  code: string,
+  payloads: EvalDocPayloads
+): boolean {
+  if (code === "2.1") {
+    const rows = payloads["2.1"]?.rows || [];
+    return rows.length === 0 || rows.every((r) => !(r.name || "").trim());
+  }
+  if (code === "4.1") {
+    const d = payloads["4.1"];
+    return (
+      (d?.rows || []).length === 0 && (d?.attachments || []).length === 0
+    );
+  }
+  if (code === "7.2") {
+    const d = payloads["7.2"];
+    return (
+      (d?.monthlySheets || []).length === 0 && (d?.rows || []).length === 0
+    );
+  }
+  if (code === "11.2") {
+    const rows = payloads["11.2"]?.rows || [];
+    return (
+      rows.length === 0 ||
+      rows.every(
+        (r) => !(r.eduDate || "").trim() && !(r.content || "").trim()
+      )
+    );
+  }
+  if (code === "15.1") {
+    return !hasMeaningfulPpeContent(payloads["15.1"]);
+  }
+  return false;
+}
+
+export function shouldSkipWriteFormOnPrint(
+  code: string,
+  payloads: EvalDocPayloads
+): boolean {
+  const explicitMode = payloads.docSubmitModes?.[code];
+  if (explicitMode === "attachment") {
+    return true;
+  }
+  const hasAttachedPhotos =
+    (payloads.itemAttachments?.[code]?.length || 0) > 0;
+  if (hasAttachedPhotos && isWriteDocFormEmpty(code, payloads)) {
+    return true;
+  }
+  return false;
 }
 
 // ---- Supabase DB Row 타입 ----

@@ -29,6 +29,7 @@ DEFAULT_POLICY_MOTTO_LINE1,
 createDefaultPpeDoc,
   createDefaultSiteInspectionDoc,
   getDefaultDutyForRole,
+  shouldSkipWriteFormOnPrint,
 } from "@/lib/partnerEvalConfig";
 import { PatrolSummaryResponse } from "@/components/partner-eval/EvalLinkedModules";
 import EduPlanPrintSheets from "@/components/partner-eval/EduPlanPrintSheets";
@@ -282,11 +283,13 @@ const activityLogDoc = docPayloads["6.1"] || createDefaultActivityLogDoc();
     includeActivityLog && (!onlyCode || onlyCode === "6.1")
       ? activityLogDoc.entries || []
       : [];
-  const shouldPrintPatrol = Boolean(
+const shouldPrintPatrol = Boolean(
     includePatrolSummary && !onlyCode && patrolSummary?.ok
   );
   const showDoc = (code: string) =>
-    includeDocs && (!onlyCode || onlyCode === code);
+    includeDocs &&
+    (!onlyCode || onlyCode === code) &&
+    !shouldSkipWriteFormOnPrint(code, docPayloads);
   const patrolItems = patrolSummary?.items || [];
   const patrolTotal = patrolSummary?.total_count ?? patrolItems.length;
   const patrolCompleted = patrolSummary?.completed_count ?? 0;
@@ -444,7 +447,13 @@ const imgsPerPage = code === "6.1" ? 1 : 2;
         );
       }
 
-      const isSingle = group.items.length === 1;
+const isSingle = group.items.length === 1;
+      const isMainEvidenceSheet =
+        CHECK_ONLY_CODES.indexOf(code) !== -1 ||
+        shouldSkipWriteFormOnPrint(code, docPayloads) ||
+        (code === "6.1" &&
+          tbmRefs.length === 0 &&
+          activityEntries.length === 0);
       return (
         <section
           key={`ip_img_${code}_${gIdx}`}
@@ -455,7 +464,9 @@ const imgsPerPage = code === "6.1" ? 1 : 2;
           }}
         >
           <DocHeader
-            title={`${labelText} — 첨부 사진`}
+            title={
+              isMainEvidenceSheet ? labelText : `${labelText} — 첨부 사진`
+            }
             companyLabel={companyDisplay}
           />
           <div
@@ -544,9 +555,10 @@ if (
     );
   }
 
-  if (
+if (
     onlyCode &&
-    CHECK_ONLY_CODES.indexOf(onlyCode) !== -1 &&
+    (CHECK_ONLY_CODES.indexOf(onlyCode) !== -1 ||
+      docPayloads.docSubmitModes?.[onlyCode] === "attachment") &&
     getItemPhotos(onlyCode).length === 0
   ) {
     return (

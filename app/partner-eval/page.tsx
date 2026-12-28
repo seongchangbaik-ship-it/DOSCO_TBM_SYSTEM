@@ -12,13 +12,14 @@ import {
   EvalCampaignRow,
   EvalCheckEntry,
   EvalCheckStatus,
-  EvalCompanyDocRow,
+EvalCompanyDocRow,
   EvalDocKind,
   EvalDocPayloads,
+  EvalDocSubmitMode,
   EvalItemDef,
-EvalPlantKey,
+  EvalPlantKey,
   EvalSectionKey,
-EvalSharedFileEntry,
+  EvalSharedFileEntry,
   PpeRow151,
   calculateEvalProgress,
   carryOverPrevHalfData,
@@ -26,6 +27,7 @@ EvalSharedFileEntry,
   createInitialCheckStatuses,
   createInitialDocPayloads,
   getMergedRiskFiles,
+  isWriteDocFormEmpty,
   makeSharedFileKey,
 } from "@/lib/partnerEvalConfig";
 import EvalFormsPartA, {
@@ -331,12 +333,14 @@ const [printIncludeActivityLog, setPrintIncludeActivityLog] =
 
 // 항목별 단독 저장(Patch) 추적 및 피드백 상태
   const dirtyCheckCodesRef = useRef<Set<string>>(new Set());
+  const dirtyModeCodesRef = useRef<Set<string>>(new Set());
   const dirtyPayloadKeysRef = useRef<Set<string>>(new Set());
   const dirtyAttachmentCodesRef = useRef<Set<string>>(new Set());
   const forceFullSaveRef = useRef<boolean>(false);
   const savedCheckStatusesRef = useRef<Record<string, EvalCheckEntry>>(
     createInitialCheckStatuses()
   );
+  const savedSubmitModesRef = useRef<Record<string, EvalDocSubmitMode>>({});
   const [dirtyItems, setDirtyItems] = useState<Record<string, boolean>>({});
   const [savingItemCode, setSavingItemCode] = useState<string | null>(null);
   const [itemSavedTimes, setItemSavedTimes] = useState<Record<string, string>>(
@@ -425,7 +429,10 @@ const incomingLinkedRiskFiles = res.linked_risk_files || [];
         };
       }
 savedCheckStatusesRef.current = mergedChecks;
+      savedSubmitModesRef.current =
+        res.doc?.doc_payloads?.docSubmitModes || {};
       dirtyCheckCodesRef.current.clear();
+      dirtyModeCodesRef.current.clear();
       dirtyPayloadKeysRef.current.clear();
       dirtyAttachmentCodesRef.current.clear();
       forceFullSaveRef.current = false;
@@ -818,6 +825,31 @@ function markItemDirty(code: string) {
     setIsDirty(true);
   }
 
+  function updateDocSubmitMode(code: string, nextMode: EvalDocSubmitMode) {
+    if (isClosed) return;
+    dirtyModeCodesRef.current.add(code);
+    dirtyPayloadKeysRef.current.add("docSubmitModes");
+    setDocPayloads((prev) => ({
+      ...prev,
+      docSubmitModes: {
+        ...(prev.docSubmitModes || {}),
+        [code]: nextMode,
+      },
+    }));
+    if (
+      nextMode === "attachment" &&
+      (docPayloads.itemAttachments?.[code]?.length || 0) > 0
+    ) {
+      const defItem = EVAL_ITEMS.find((it) => it.code === code);
+      const curSt =
+        checkStatuses[code]?.status || defItem?.defaultStatus || "미작성";
+      if (curSt === "미작성") {
+        updateCheckStatus(code, "보유");
+      }
+    }
+    markItemDirty(code);
+  }
+
   function updateCheckStatus(code: string, nextStatus: EvalCheckStatus) {
     if (isClosed) return;
     dirtyCheckCodesRef.current.add(code);
@@ -1001,8 +1033,10 @@ async function handleSave(submitFinal: boolean) {
       return;
     }
 
-    savedCheckStatusesRef.current = checkStatuses;
+savedCheckStatusesRef.current = checkStatuses;
+    savedSubmitModesRef.current = docPayloads.docSubmitModes || {};
     dirtyCheckCodesRef.current.clear();
+    dirtyModeCodesRef.current.clear();
     dirtyPayloadKeysRef.current.clear();
     dirtyAttachmentCodesRef.current.clear();
     forceFullSaveRef.current = false;
@@ -1061,7 +1095,7 @@ async function handleSaveItem(code: string, label: string) {
       };
       const savedProgress = calculateEvalProgress(checksForDb);
 
-      const rawPayloads = docPayloads as unknown as Record<string, unknown>;
+const rawPayloads = docPayloads as unknown as Record<string, unknown>;
       const itemPatch: Record<string, unknown> = {};
       if (Object.prototype.hasOwnProperty.call(rawPayloads, code)) {
         itemPatch[code] = rawPayloads[code];
@@ -1071,6 +1105,21 @@ async function handleSaveItem(code: string, label: string) {
         if (currentAtt !== undefined) {
           itemPatch.itemAttachments = { [code]: currentAtt };
         }
+      }
+      if (
+        dirtyModeCodesRef.current.has(code) ||
+        docPayloads.docSubmitModes?.[code] !== undefined
+      ) {
+        const modesForDb: Record<string, EvalDocSubmitMode> = {
+          ...savedSubmitModesRef.current,
+        };
+        const curMode = docPayloads.docSubmitModes?.[code];
+        if (curMode) {
+          modesForDb[code] = curMode;
+        } else {
+          delete modesForDb[code];
+        }
+        itemPatch.docSubmitModes = modesForDb;
       }
 
       const { data, error } = await supabase.rpc("eval_partner_save_doc", {
@@ -1108,8 +1157,16 @@ async function handleSaveItem(code: string, label: string) {
         return;
       }
 
-      savedCheckStatusesRef.current = checksForDb;
+savedCheckStatusesRef.current = checksForDb;
+      if (itemPatch.docSubmitModes) {
+        savedSubmitModesRef.current =
+          itemPatch.docSubmitModes as Record<string, EvalDocSubmitMode>;
+      }
       dirtyCheckCodesRef.current.delete(code);
+      dirtyModeCodesRef.current.delete(code);
+      if (dirtyModeCodesRef.current.size === 0) {
+        dirtyPayloadKeysRef.current.delete("docSubmitModes");
+      }
       dirtyPayloadKeysRef.current.delete(code);
       dirtyAttachmentCodesRef.current.delete(code);
       setDirtyItems((prev) => {
@@ -1122,6 +1179,7 @@ async function handleSaveItem(code: string, label: string) {
       const stillDirty =
         forceFullSaveRef.current ||
         dirtyCheckCodesRef.current.size > 0 ||
+        dirtyModeCodesRef.current.size > 0 ||
         dirtyPayloadKeysRef.current.size > 0 ||
         dirtyAttachmentCodesRef.current.size > 0;
       setIsDirty(stillDirty);
@@ -2536,6 +2594,13 @@ const riskFiles =
 const itemPhotoCount = (
                           docPayloads.itemAttachments?.[item.code] || []
                         ).length;
+                        const itemSubmitMode: EvalDocSubmitMode =
+                          docPayloads.docSubmitModes?.[item.code] || "form";
+                        const isAutoPhotoOnlyPrint =
+                          item.kind === "write" &&
+                          itemSubmitMode === "form" &&
+                          itemPhotoCount > 0 &&
+                          isWriteDocFormEmpty(item.code, docPayloads);
 
                         return (
                           <div
@@ -2760,14 +2825,17 @@ flexShrink: 0,
                                       : "#f5f3ff",
                                   }}
                                 >
-                                  {isExpanded
+{isExpanded
                                     ? "▲ 닫기"
                                     : item.kind === "write"
-                                    ? `✏️ 작성 양식 열기${
-                                        itemPhotoCount > 0
-                                          ? ` (사진 ${itemPhotoCount})`
-                                          : ""
-                                      }`
+                                    ? itemSubmitMode === "attachment" ||
+                                      isAutoPhotoOnlyPrint
+                                      ? `📷 사진·PDF 증빙 열기 (${itemPhotoCount})`
+                                      : `✏️ 작성 양식 열기${
+                                          itemPhotoCount > 0
+                                            ? ` (사진 ${itemPhotoCount})`
+                                            : ""
+                                        }`
                                     : item.kind === "photo_log_check"
                                     ? `📷 활동 일지 열기${
                                         itemPhotoCount > 0
@@ -2824,11 +2892,145 @@ flexShrink: 0,
                                   color: "#0f172a",
                                 }}
                               >
-                                {EVAL_FORM_PART_A_CODES.indexOf(item.code) !==
-                                -1 ? (
+                                {item.kind === "write" && (
+                                  <div
+                                    style={{
+                                      display: "flex",
+                                      justifyContent: "space-between",
+                                      alignItems: "center",
+                                      flexWrap: "wrap",
+                                      gap: 8,
+                                      padding: "8px 10px",
+                                      marginBottom: 12,
+                                      borderRadius: 8,
+                                      background: "#ffffff",
+                                      border: "1px solid #cbd5e1",
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 6,
+                                        flexWrap: "wrap",
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          fontSize: 12,
+                                          fontWeight: 800,
+                                          color: "#334155",
+                                          marginRight: 4,
+                                        }}
+                                      >
+                                        제출 방식:
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={isClosed}
+                                        onClick={() =>
+                                          updateDocSubmitMode(item.code, "form")
+                                        }
+                                        style={{
+                                          padding: "5px 11px",
+                                          borderRadius: 7,
+                                          border:
+                                            itemSubmitMode === "form"
+                                              ? "1.5px solid #5b21b6"
+                                              : "1px solid #cbd5e1",
+                                          background:
+                                            itemSubmitMode === "form"
+                                              ? "#ede9fe"
+                                              : "#f8fafc",
+                                          color:
+                                            itemSubmitMode === "form"
+                                              ? "#5b21b6"
+                                              : "#475569",
+                                          fontSize: 12,
+                                          fontWeight: 800,
+                                          cursor: isClosed
+                                            ? "not-allowed"
+                                            : "pointer",
+                                        }}
+                                      >
+                                        ✏️ 양식 직접 작성
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isClosed}
+                                        onClick={() =>
+                                          updateDocSubmitMode(
+                                            item.code,
+                                            "attachment"
+                                          )
+                                        }
+                                        style={{
+                                          padding: "5px 11px",
+                                          borderRadius: 7,
+                                          border:
+                                            itemSubmitMode === "attachment"
+                                              ? "1.5px solid #0284c7"
+                                              : "1px solid #cbd5e1",
+                                          background:
+                                            itemSubmitMode === "attachment"
+                                              ? "#e0f2fe"
+                                              : "#f8fafc",
+                                          color:
+                                            itemSubmitMode === "attachment"
+                                              ? "#0369a1"
+                                              : "#475569",
+                                          fontSize: 12,
+                                          fontWeight: 800,
+                                          cursor: isClosed
+                                            ? "not-allowed"
+                                            : "pointer",
+                                        }}
+                                      >
+                                        📷 기존 서류 사진·PDF만 제출 (양식지 제외)
+                                      </button>
+                                    </div>
+
+                                    {isAutoPhotoOnlyPrint && (
+                                      <span
+                                        style={{
+                                          fontSize: 11.5,
+                                          fontWeight: 700,
+                                          color: "#0f766e",
+                                          background: "#f0fdfa",
+                                          border: "1px solid #99f6e4",
+                                          borderRadius: 999,
+                                          padding: "3px 9px",
+                                        }}
+                                      >
+                                        💡 작성 내용이 없어 인쇄 시 첨부 사진만 출력됩니다
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                {item.kind === "write" &&
+                                itemSubmitMode === "attachment" ? (
+                                  <div
+                                    style={{
+                                      padding: "9px 12px",
+                                      borderRadius: 8,
+                                      background: "#f0f9ff",
+                                      border: "1px solid #bae6fd",
+                                      color: "#0369a1",
+                                      fontSize: 12,
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    📷 기존 서류 사진·PDF 제출 모드입니다. 미리보기 및
+                                    전체 인쇄 시 시스템 기본 양식지는 제외되며, 아래에
+                                    첨부한 사진·PDF만 출력됩니다.
+                                  </div>
+                                ) : EVAL_FORM_PART_A_CODES.indexOf(
+                                    item.code
+                                  ) !== -1 ? (
                                   <EvalFormsPartA
                                     code={item.code}
-partner={
+                                    partner={
                                       pinProfile?.partner ||
                                       metaInfo?.partner ||
                                       ""
@@ -2840,7 +3042,7 @@ partner={
                                     onChangePayload={updateDocPayload}
                                     onChangeStatus={updateCheckStatus}
                                   />
-) : item.code === "11.1" ? (
+                                ) : item.code === "11.1" ? (
                                   <EmergencyOrgForm111
                                     partner={
                                       pinProfile?.partner ||
@@ -2898,9 +3100,9 @@ partner={
                                       ) : undefined
                                     }
                                   />
-) : EVAL_FORM_EXTRA_CODES.indexOf(item.code) !==
+                                ) : EVAL_FORM_EXTRA_CODES.indexOf(item.code) !==
                                   -1 ? (
-<EvalFormsExtra
+                                  <EvalFormsExtra
                                     code={item.code}
                                     partner={
                                       pinProfile?.partner ||
@@ -2914,7 +3116,7 @@ partner={
                                     onChangePayload={updateDocPayload}
                                     onChangeStatus={updateCheckStatus}
                                   />
-) : item.kind === "photo_log_check" ? (
+                                ) : item.kind === "photo_log_check" ? (
                                   <ActivityLogForm61
                                     doc={docPayloads["6.1"]}
                                     partner={
@@ -2955,25 +3157,43 @@ partner={
                                   />
                                 ) : null}
 
-{item.code !== "6.1" && (
+                                {item.code !== "6.1" && (
                                   <ItemPhotoAttachmentBox
-                                    itemLabel={`${item.displayNo || item.code} ${item.title}`}
+                                    itemLabel={`${
+                                      item.displayNo || item.code
+                                    } ${item.title}`}
                                     title={
-                                      item.code === "4.1"
+                                      item.kind === "write" &&
+                                      itemSubmitMode === "attachment"
+                                        ? "📷 제출할 서류 사진 · PDF 첨부"
+                                        : item.code === "4.1"
                                         ? "📷 추가 현장 사진 · 증빙 첨부"
                                         : "📷 사진 · 증빙 자료 첨부"
                                     }
                                     attachments={
-                                      docPayloads.itemAttachments?.[item.code] ||
-                                      []
+                                      docPayloads.itemAttachments?.[
+                                        item.code
+                                      ] || []
                                     }
                                     disabled={isClosed}
-                                    onChange={(nextList) =>
+                                    onChange={(nextList) => {
                                       updateDocPayload("itemAttachments", {
                                         ...(docPayloads.itemAttachments || {}),
                                         [item.code]: nextList,
-                                      })
-                                    }
+                                      });
+                                      if (
+                                        nextList.length > 0 &&
+                                        effectiveStatus === "미작성" &&
+                                        (item.kind === "check" ||
+                                          itemSubmitMode === "attachment" ||
+                                          isWriteDocFormEmpty(
+                                            item.code,
+                                            docPayloads
+                                          ))
+                                      ) {
+                                        updateCheckStatus(item.code, "보유");
+                                      }
+                                    }}
                                   />
                                 )}
 
