@@ -6,6 +6,11 @@ import { supabase, configured } from "@/lib/supabase";
 import RiskAssessmentAdminTab from "@/components/RiskAssessmentAdminTab";
 import WorkEnvAdminTab from "@/components/WorkEnvAdminTab";
 import PartnerEvalAdminTab from "@/components/PartnerEvalAdminTab";
+import {
+  INITIAL_MACHINERY_SEED,
+  MachineryLedgerPrintSheets,
+  type EvalMachineryItem,
+} from "@/lib/partnerEvalMachinery";
 
 type PlantKey = "광양 공장" | "광양 제2공장";
 type PartnerKey = "다인스틸" | "나로스틸" | "세현스틸" | "에스로지스";
