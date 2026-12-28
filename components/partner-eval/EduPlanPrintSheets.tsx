@@ -4,12 +4,16 @@ import React from "react";
 import {
   ALL_MONTHS,
   EduPlanApprovalMode,
+  EduPlanMonthSession,
   EduPlanV2Item,
+  formatEduAttendeesLabel,
   formatEduDayLabel,
   formatEduDayShort,
+  formatEduRateLabel,
   formatPlannedMonthsLabel,
   getDefaultEduAuthor,
   getMonthSessions,
+  isEduRateIncomplete,
 } from "@/lib/eduPlanV2";
 import type { EduPlanDoc12 } from "@/lib/partnerEvalConfig";
 
@@ -215,6 +219,15 @@ function renderSummaryActualLines(item: EduPlanV2Item): React.ReactNode {
   return (item.actualDate || "").trim();
 }
 
+function formatSessionMetricText(s: EduPlanMonthSession): string {
+  const att = formatEduAttendeesLabel(s.attendees);
+  const rt = formatEduRateLabel(s.rate);
+  if (att && rt) return `${att}(${rt})`;
+  if (att) return att;
+  if (rt) return rt;
+  return "-";
+}
+
 function renderSummaryContent(item: EduPlanV2Item): React.ReactNode {
   const done = [...(item.completedMonths || [])].sort((a, b) => a - b);
   const defaultTxt = (item.content || "").trim();
@@ -248,6 +261,84 @@ function renderSummaryContent(item: EduPlanV2Item): React.ReactNode {
   }
 
   return defaultTxt || "-";
+}
+
+function renderSummaryMetrics(item: EduPlanV2Item): React.ReactNode {
+  const done = [...(item.completedMonths || [])].sort((a, b) => a - b);
+  if (done.length === 0) return "";
+
+  const entries: { text: string; incomplete: boolean }[] = [];
+  for (let i = 0; i < done.length; i++) {
+    const m = done[i];
+    const sessions = getMonthSessions(item, m);
+    for (let j = 0; j < sessions.length; j++) {
+      const s = sessions[j];
+      entries.push({
+        text: formatSessionMetricText(s),
+        incomplete: isEduRateIncomplete(s.rate),
+      });
+    }
+  }
+
+  if (entries.every((e) => e.text === "-")) return "-";
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      {entries.map((entry, idx) => (
+        <div
+          key={`sm_${idx}`}
+          style={{
+            color: entry.incomplete ? "#b45309" : "#15803d",
+            fontWeight: 800,
+          }}
+        >
+          {entry.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function renderSummaryNotes(item: EduPlanV2Item): React.ReactNode {
+  const done = [...(item.completedMonths || [])].sort((a, b) => a - b);
+  if (done.length === 0) return "";
+
+  const allSessions: { label: string; note: string; incomplete: boolean }[] =
+    [];
+  for (let i = 0; i < done.length; i++) {
+    const m = done[i];
+    const sessions = getMonthSessions(item, m);
+    for (let j = 0; j < sessions.length; j++) {
+      const s = sessions[j];
+      const note = (s.note || "").trim();
+      const label = s.day.trim() ? formatEduDayLabel(m, s.day) : `${m}월`;
+      allSessions.push({
+        label,
+        note,
+        incomplete: isEduRateIncomplete(s.rate),
+      });
+    }
+  }
+
+  const withNotes = allSessions.filter((x) => Boolean(x.note));
+  if (withNotes.length === 0) return "";
+
+  const showPrefix = allSessions.length > 1;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      {withNotes.map((entry, idx) => (
+        <div
+          key={`sn_${idx}`}
+          style={{
+            color: entry.incomplete ? "#b45309" : "#334155",
+            fontWeight: entry.incomplete ? 700 : 500,
+          }}
+        >
+          {showPrefix ? `${entry.label}: ${entry.note}` : entry.note}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function EduPlanPrintSheets({
@@ -705,17 +796,21 @@ export default function EduPlanPrintSheets({
                     <b>목표치:</b> {item.goalTarget || "전원(100%)"}
                   </div>
 
-                  <table style={{ ...TBL, fontSize: 9.2 }}>
+<table style={{ ...TBL, fontSize: 9.1 }}>
                     <thead>
                       <tr>
-                        <th style={{ ...TH, width: "6%" }}>월</th>
-                        <th style={{ ...TH, width: "26%" }}>교육내용</th>
-                        <th style={{ ...TH, width: "9%" }}>목표치</th>
+                        <th style={{ ...TH, width: "5.5%" }}>월</th>
+                        <th style={{ ...TH, width: "24.5%" }}>
+                          교육내용 / 비고
+                        </th>
                         <th style={{ ...TH, width: "9%" }}>실시일</th>
-                        <th style={{ ...TH, width: "6%" }}>월</th>
-                        <th style={{ ...TH, width: "26%" }}>교육내용</th>
-                        <th style={{ ...TH, width: "9%" }}>목표치</th>
+                        <th style={{ ...TH, width: "11%" }}>인원/이수율</th>
+                        <th style={{ ...TH, width: "5.5%" }}>월</th>
+                        <th style={{ ...TH, width: "24.5%" }}>
+                          교육내용 / 비고
+                        </th>
                         <th style={{ ...TH, width: "9%" }}>실시일</th>
+                        <th style={{ ...TH, width: "11%" }}>인원/이수율</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -738,28 +833,55 @@ export default function EduPlanPrintSheets({
                             .map((s) => (s.content || "").trim())
                             .filter(Boolean);
                           const uniqueTexts = Array.from(new Set(sessionTexts));
+                          const noteLines = sessions
+                            .map((s) => ({
+                              day: formatEduDayShort(s.day),
+                              note: (s.note || "").trim(),
+                              incomplete: isEduRateIncomplete(s.rate),
+                            }))
+                            .filter((x) => Boolean(x.note));
 
                           const bodyNode: React.ReactNode = isDone ? (
-                            uniqueTexts.length > 1 ? (
-                              <div
-                                style={{
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  gap: 1.5,
-                                }}
-                              >
-                                {sessionTexts.map((txt, tIdx) => (
+                            <div
+                              style={{
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 1.5,
+                              }}
+                            >
+                              {uniqueTexts.length > 1 ? (
+                                sessionTexts.map((txt, tIdx) => (
                                   <div key={`mt_${item.id}_${m}_${tIdx}`}>
                                     {txt}
                                   </div>
-                                ))}
-                              </div>
-                            ) : (
-                              uniqueTexts[0] ||
-                              fallbackContent ||
-                              item.content ||
-                              ""
-                            )
+                                ))
+                              ) : (
+                                <div>
+                                  {uniqueTexts[0] ||
+                                    fallbackContent ||
+                                    item.content ||
+                                    ""}
+                                </div>
+                              )}
+                              {noteLines.map((nl, nIdx) => (
+                                <div
+                                  key={`mn_${item.id}_${m}_${nIdx}`}
+                                  style={{
+                                    fontSize: 8.2,
+                                    color: nl.incomplete
+                                      ? "#b45309"
+                                      : "#475569",
+                                    fontWeight: nl.incomplete ? 700 : 500,
+                                  }}
+                                >
+                                  ※{" "}
+                                  {sessions.length > 1 && nl.day
+                                    ? `(${nl.day}) `
+                                    : ""}
+                                  {nl.note}
+                                </div>
+                              ))}
+                            </div>
                           ) : isPlanned ? (
                             fallbackContent ||
                             item.content ||
@@ -789,6 +911,46 @@ export default function EduPlanPrintSheets({
                             </div>
                           ) : isPlanned ? (
                             "예정"
+                          ) : (
+                            ""
+                          );
+
+                          const hasAnyMetric = sessions.some(
+                            (s) =>
+                              Boolean((s.attendees || "").trim()) ||
+                              Boolean((s.rate || "").trim())
+                          );
+                          const hasIncompleteSession = sessions.some((s) =>
+                            isEduRateIncomplete(s.rate)
+                          );
+
+                          const metricNode: React.ReactNode = isDone ? (
+                            hasAnyMetric ? (
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: 1.5,
+                                }}
+                              >
+                                {sessions.map((s, mIdx) => {
+                                  const inc = isEduRateIncomplete(s.rate);
+                                  return (
+                                    <div
+                                      key={`mm_${item.id}_${m}_${mIdx}`}
+                                      style={{
+                                        color: inc ? "#b45309" : "#15803d",
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      {formatSessionMetricText(s)}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              "-"
+                            )
                           ) : (
                             ""
                           );
@@ -823,25 +985,29 @@ export default function EduPlanPrintSheets({
                                   ...TD,
                                   textAlign: "center",
                                   padding: "3.5px 2px",
-                                  fontSize: 8.6,
-                                }}
-                              >
-                                {isPlanned || isDone
-                                  ? item.goalTarget || "100%"
-                                  : ""}
-                              </td>
-                              <td
-                                style={{
-                                  ...TD,
-                                  textAlign: "center",
-                                  padding: "3.5px 2px",
-                                  fontSize: 8.6,
+                                  fontSize: 8.5,
                                   fontWeight: isDone ? 800 : 400,
                                   color: isDone ? "#15803d" : "#64748b",
                                   background: isDone ? "#f0fdf4" : "#ffffff",
                                 }}
                               >
                                 {statusNode}
+                              </td>
+                              <td
+                                style={{
+                                  ...TD,
+                                  textAlign: "center",
+                                  padding: "3.5px 2px",
+                                  fontSize: 8.4,
+                                  background: isDone
+                                    ? hasIncompleteSession
+                                      ? "#fffbeb"
+                                      : "#f0fdf4"
+                                    : "#ffffff",
+                                  color: "#475569",
+                                }}
+                              >
+                                {metricNode}
                               </td>
                             </React.Fragment>
                           );
@@ -879,15 +1045,17 @@ export default function EduPlanPrintSheets({
             showApproval={false}
           />
 
-          <table style={{ ...TBL, fontSize: 10 }}>
+<table style={{ ...TBL, fontSize: 9.5 }}>
             <thead>
               <tr>
-                <th style={{ ...TH, width: "15%" }}>교육대상</th>
-                <th style={{ ...TH, width: "14%" }}>교육장소/방법</th>
-                <th style={{ ...TH, width: "31%" }}>교육내용</th>
-                <th style={{ ...TH, width: "11%" }}>목표치</th>
-                <th style={{ ...TH, width: "13%" }}>교육 예정일</th>
-                <th style={{ ...TH, width: "16%" }}>교육 실시일</th>
+                <th style={{ ...TH, width: "12%" }}>교육대상</th>
+                <th style={{ ...TH, width: "10%" }}>장소/방법</th>
+                <th style={{ ...TH, width: "24%" }}>교육내용</th>
+                <th style={{ ...TH, width: "9%" }}>목표치</th>
+                <th style={{ ...TH, width: "9%" }}>예정일</th>
+                <th style={{ ...TH, width: "11%" }}>실시일</th>
+                <th style={{ ...TH, width: "11%" }}>인원/이수율</th>
+                <th style={{ ...TH, width: "14%" }}>비고(미이수 사유)</th>
               </tr>
             </thead>
             <tbody>
@@ -903,13 +1071,13 @@ export default function EduPlanPrintSheets({
                   <React.Fragment key={`pr_srow_${item.id}`}>
                     <tr>
                       <td
-                        colSpan={6}
+                        colSpan={8}
                         style={{
                           ...TD,
                           background: "#eff6ff",
                           color: "#1e3a5f",
                           fontWeight: 900,
-                          fontSize: 10.6,
+                          fontSize: 10.4,
                           textAlign: "center",
                           padding: "5px 8px",
                         }}
@@ -918,7 +1086,7 @@ export default function EduPlanPrintSheets({
                         <span
                           style={{
                             fontWeight: 600,
-                            fontSize: 9.2,
+                            fontSize: 9.1,
                             color: "#475569",
                             marginLeft: 8,
                           }}
@@ -932,7 +1100,7 @@ export default function EduPlanPrintSheets({
                         style={{
                           ...TD,
                           textAlign: "center",
-                          padding: "9px 6px",
+                          padding: "8px 5px",
                           fontWeight: 700,
                         }}
                       >
@@ -942,20 +1110,20 @@ export default function EduPlanPrintSheets({
                         style={{
                           ...TD,
                           textAlign: "center",
-                          padding: "9px 6px",
+                          padding: "8px 5px",
                         }}
                       >
                         {item.location || "-"}
                       </td>
-                      <td style={{ ...TD, padding: "9px 8px" }}>
+                      <td style={{ ...TD, padding: "8px 6px" }}>
                         {renderSummaryContent(item)}
                       </td>
                       <td
                         style={{
                           ...TD,
                           textAlign: "center",
-                          padding: "9px 5px",
-                          fontSize: 9.4,
+                          padding: "8px 4px",
+                          fontSize: 9.1,
                         }}
                       >
                         {item.goalTarget || "전원(100%)"}
@@ -964,7 +1132,7 @@ export default function EduPlanPrintSheets({
                         style={{
                           ...TD,
                           textAlign: "center",
-                          padding: "9px 5px",
+                          padding: "8px 4px",
                           fontWeight: 700,
                           color: "#1d4ed8",
                         }}
@@ -975,12 +1143,31 @@ export default function EduPlanPrintSheets({
                         style={{
                           ...TD,
                           textAlign: "center",
-                          padding: "9px 5px",
+                          padding: "8px 4px",
                           fontWeight: hasActual ? 800 : 400,
                           color: hasActual ? "#15803d" : "#64748b",
                         }}
                       >
                         {renderSummaryActualLines(item)}
+                      </td>
+                      <td
+                        style={{
+                          ...TD,
+                          textAlign: "center",
+                          padding: "8px 4px",
+                          fontSize: 9.1,
+                        }}
+                      >
+                        {renderSummaryMetrics(item)}
+                      </td>
+                      <td
+                        style={{
+                          ...TD,
+                          padding: "8px 5px",
+                          fontSize: 8.9,
+                        }}
+                      >
+                        {renderSummaryNotes(item)}
                       </td>
                     </tr>
                   </React.Fragment>
