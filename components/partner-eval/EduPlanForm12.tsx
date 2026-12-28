@@ -12,9 +12,9 @@ import {
   EduSyncSourceRow,
   cloneEduPlanV2,
   createDefaultEduPlanV2,
-createEduPlanV2ItemId,
-  formatEduAttendeesLabel,
-  formatEduRateLabel,
+buildEduAttendeesText,
+  calcEduCompletionRate,
+  createEduPlanV2ItemId,
   getMonthSessions,
   isEduRateIncomplete,
   summarizeMonthDates,
@@ -182,6 +182,32 @@ export default function EduPlanForm12({
       };
     });
     commitV2(next);
+  }
+
+function handleSessionCountChange(
+    itemId: string,
+    month: number,
+    sessionIdx: number,
+    field: "totalCount" | "doneCount",
+    rawValue: string
+  ) {
+    const digits = rawValue.replace(/[^\d]/g, "");
+    updateMonthSessions(itemId, month, (prev) =>
+      prev.map((row, idx2) => {
+        if (idx2 !== sessionIdx) return row;
+        const nextTotal =
+          field === "totalCount" ? digits : (row.totalCount || "");
+        const nextDone =
+          field === "doneCount" ? digits : (row.doneCount || "");
+        return {
+          ...row,
+          totalCount: nextTotal,
+          doneCount: nextDone,
+          attendees: buildEduAttendeesText(nextTotal, nextDone),
+          rate: calcEduCompletionRate(nextTotal, nextDone),
+        };
+      })
+    );
   }
 
   function addCustomItem() {
@@ -1033,7 +1059,7 @@ export default function EduPlanForm12({
                           gap: 6,
                         }}
                       >
-                        <div
+<div
                           style={{
                             display: "flex",
                             alignItems: "center",
@@ -1045,25 +1071,30 @@ export default function EduPlanForm12({
                             flexWrap: "wrap",
                           }}
                         >
-                          <span style={{ minWidth: 42, textAlign: "center" }}>
+                          <span style={{ width: 44, flex: "0 0 44px", textAlign: "center" }}>
                             월
                           </span>
-                          <span style={{ width: 104, flex: "0 0 104px" }}>
+                          <span style={{ width: 96, flex: "0 0 96px" }}>
                             실시일
                           </span>
-                          <span style={{ flex: "1.8 1 170px" }}>
+                          <span style={{ flex: "1.7 1 160px" }}>
                             세부 교육내용
                           </span>
-                          <span style={{ width: 98, flex: "0 0 98px" }}>
-                            완료 인원
+                          <span style={{ width: 72, flex: "0 0 72px", textAlign: "center" }}>
+                            전체인원
                           </span>
-                          <span style={{ width: 84, flex: "0 0 84px" }}>
-                            이수율(%)
+                          <span style={{ width: 72, flex: "0 0 72px", textAlign: "center" }}>
+                            실시인원
                           </span>
-                          <span style={{ flex: "1.4 1 160px" }}>
+                          <span style={{ width: 68, flex: "0 0 68px", textAlign: "center" }}>
+                            완료율
+                          </span>
+                          <span style={{ flex: "1.3 1 150px" }}>
                             비고 (100% 미만 시 사유)
                           </span>
-                          {!disabled && <span style={{ width: 26 }} />}
+                          {!disabled && (
+                            <span style={{ width: 56, flex: "0 0 56px" }} />
+                          )}
                         </div>
 
                         {completedList.map((m) => {
@@ -1072,6 +1103,14 @@ export default function EduPlanForm12({
                             const needReason = isEduRateIncomplete(
                               session.rate
                             );
+                            const totalNum = Number(session.totalCount || "");
+                            const doneNum = Number(session.doneCount || "");
+                            const isOverCount =
+                              Boolean(session.totalCount) &&
+                              Boolean(session.doneCount) &&
+                              totalNum > 0 &&
+                              doneNum > totalNum;
+
                             return (
                               <div
                                 key={`ms_${it.id}_${m}_${sIdx}`}
@@ -1085,16 +1124,17 @@ export default function EduPlanForm12({
                                 <span
                                   style={{
                                     display: "inline-block",
-                                    minWidth: 42,
+                                    width: 44,
+                                    flex: "0 0 44px",
+                                    boxSizing: "border-box",
                                     textAlign: "center",
-                                    padding: "3px 6px",
+                                    padding: "3px 4px",
                                     borderRadius: 6,
                                     background:
                                       sIdx === 0 ? "#dcfce7" : "#ecfdf5",
                                     color: "#15803d",
                                     fontSize: 11.5,
                                     fontWeight: 800,
-                                    flexShrink: 0,
                                   }}
                                 >
                                   {sIdx === 0 ? `${m}월` : `↳${m}월`}
@@ -1102,8 +1142,8 @@ export default function EduPlanForm12({
                                 <input
                                   style={{
                                     ...INPUT_STYLE,
-                                    width: 104,
-                                    flex: "0 0 104px",
+                                    width: 96,
+                                    flex: "0 0 96px",
                                     background: "#ffffff",
                                   }}
                                   disabled={disabled}
@@ -1117,12 +1157,12 @@ export default function EduPlanForm12({
                                       )
                                     )
                                   }
-                                  placeholder="예: 15일"
+                                  placeholder="예: 15일, 1주차"
                                 />
                                 <input
                                   style={{
                                     ...INPUT_STYLE,
-                                    flex: "1.8 1 170px",
+                                    flex: "1.7 1 160px",
                                     background: "#ffffff",
                                   }}
                                   disabled={disabled}
@@ -1141,107 +1181,97 @@ export default function EduPlanForm12({
                                   }
                                 />
                                 <input
+                                  type="text"
+                                  inputMode="numeric"
                                   style={{
                                     ...INPUT_STYLE,
-                                    width: 98,
-                                    flex: "0 0 98px",
+                                    width: 72,
+                                    flex: "0 0 72px",
                                     background: "#ffffff",
                                     textAlign: "center",
+                                    fontWeight: 700,
                                   }}
                                   disabled={disabled}
-                                  value={session.attendees || ""}
+                                  value={session.totalCount || ""}
                                   onChange={(e) =>
-                                    updateMonthSessions(it.id, m, (prev) =>
-                                      prev.map((row, idx2) =>
-                                        idx2 === sIdx
-                                          ? {
-                                              ...row,
-                                              attendees: e.target.value,
-                                            }
-                                          : row
-                                      )
-                                    )
-                                  }
-                                  onBlur={(e) => {
-                                    const raw = e.target.value.trim();
-                                    if (!raw) return;
-                                    const frac = raw.match(
-                                      /^(\d+)\s*\/\s*(\d+)\s*명?$/
-                                    );
-                                    const nextAtt =
-                                      formatEduAttendeesLabel(raw);
-                                    let autoRate = "";
-                                    if (frac) {
-                                      const doneCnt = Number(frac[1]);
-                                      const totalCnt = Number(frac[2]);
-                                      if (totalCnt > 0) {
-                                        autoRate = `${Math.round(
-                                          (doneCnt / totalCnt) * 100
-                                        )}%`;
-                                      }
-                                    }
-                                    updateMonthSessions(it.id, m, (prev) =>
-                                      prev.map((row, idx2) =>
-                                        idx2 === sIdx
-                                          ? {
-                                              ...row,
-                                              attendees: nextAtt,
-                                              rate:
-                                                (row.rate || "").trim() ||
-                                                autoRate,
-                                            }
-                                          : row
-                                      )
-                                    );
-                                  }}
-                                  placeholder="예: 8명, 8/9"
-                                />
-                                <input
-                                  style={{
-                                    ...INPUT_STYLE,
-                                    width: 84,
-                                    flex: "0 0 84px",
-                                    background: needReason
-                                      ? "#fffbeb"
-                                      : "#ffffff",
-                                    borderColor: needReason
-                                      ? "#f59e0b"
-                                      : "#e2e8f0",
-                                    color: needReason ? "#b45309" : "#0f172a",
-                                    fontWeight: needReason ? 800 : 600,
-                                    textAlign: "center",
-                                  }}
-                                  disabled={disabled}
-                                  value={session.rate || ""}
-                                  onChange={(e) =>
-                                    updateMonthSessions(it.id, m, (prev) =>
-                                      prev.map((row, idx2) =>
-                                        idx2 === sIdx
-                                          ? { ...row, rate: e.target.value }
-                                          : row
-                                      )
-                                    )
-                                  }
-                                  onBlur={(e) => {
-                                    const formatted = formatEduRateLabel(
+                                    handleSessionCountChange(
+                                      it.id,
+                                      m,
+                                      sIdx,
+                                      "totalCount",
                                       e.target.value
-                                    );
-                                    if (formatted !== (session.rate || "")) {
-                                      updateMonthSessions(it.id, m, (prev) =>
-                                        prev.map((row, idx2) =>
-                                          idx2 === sIdx
-                                            ? { ...row, rate: formatted }
-                                            : row
-                                        )
-                                      );
-                                    }
+                                    )
+                                  }
+                                  placeholder="전체(명)"
+                                />
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  style={{
+                                    ...INPUT_STYLE,
+                                    width: 72,
+                                    flex: "0 0 72px",
+                                    background: isOverCount
+                                      ? "#fef2f2"
+                                      : "#ffffff",
+                                    borderColor: isOverCount
+                                      ? "#ef4444"
+                                      : "#e2e8f0",
+                                    textAlign: "center",
+                                    fontWeight: 700,
                                   }}
-                                  placeholder="예: 100%"
+                                  disabled={disabled}
+                                  value={session.doneCount || ""}
+                                  onChange={(e) =>
+                                    handleSessionCountChange(
+                                      it.id,
+                                      m,
+                                      sIdx,
+                                      "doneCount",
+                                      e.target.value
+                                    )
+                                  }
+                                  placeholder="실시(명)"
+                                />
+                                <input
+                                  readOnly
+                                  tabIndex={-1}
+                                  style={{
+                                    ...INPUT_STYLE,
+                                    width: 68,
+                                    flex: "0 0 68px",
+                                    background: isOverCount
+                                      ? "#fef2f2"
+                                      : needReason
+                                      ? "#fffbeb"
+                                      : (session.rate || "")
+                                      ? "#dcfce7"
+                                      : "#f8fafc",
+                                    borderColor: isOverCount
+                                      ? "#ef4444"
+                                      : needReason
+                                      ? "#f59e0b"
+                                      : (session.rate || "")
+                                      ? "#86efac"
+                                      : "#e2e8f0",
+                                    color: isOverCount
+                                      ? "#dc2626"
+                                      : needReason
+                                      ? "#b45309"
+                                      : (session.rate || "")
+                                      ? "#15803d"
+                                      : "#94a3b8",
+                                    fontWeight: 800,
+                                    textAlign: "center",
+                                    cursor: "default",
+                                  }}
+                                  value={session.rate || "-"}
+                                  title="전체인원·실시인원 입력 시 자동 계산됩니다"
                                 />
                                 <input
                                   style={{
                                     ...INPUT_STYLE,
-                                    flex: "1.4 1 160px",
+                                    flex: "1.3 1 150px",
                                     background:
                                       needReason && !(session.note || "").trim()
                                         ? "#fffbeb"
@@ -1264,74 +1294,95 @@ export default function EduPlanForm12({
                                   }
                                   placeholder={
                                     needReason
-                                      ? "미이수 사유 입력 (예: 휴가 1명 별도 교육)"
+                                      ? "미이수 사유 입력 (예: 산재·휴가 등)"
                                       : "비고 (미이수 사유 등)"
                                   }
                                 />
                                 {!disabled && (
-                                  <button
-                                    type="button"
-                                    title={`${m}월 실시 일정 추가`}
-                                    onClick={() =>
-                                      updateMonthSessions(
-                                        it.id,
-                                        m,
-                                        (prev, targetItem) => [
-                                          ...prev,
-                                          {
-                                            day: "",
-                                            content: targetItem.content || "",
-                                            attendees: "",
-                                            rate: "",
-                                            note: "",
-                                          },
-                                        ]
-                                      )
-                                    }
+                                  <div
                                     style={{
-                                      width: 26,
-                                      height: 26,
-                                      padding: 0,
-                                      borderRadius: 6,
-                                      border: "1px solid #86efac",
-                                      background: "#ffffff",
-                                      color: "#15803d",
-                                      fontSize: 15,
-                                      fontWeight: 900,
-                                      lineHeight: 1,
-                                      cursor: "pointer",
-                                      flexShrink: 0,
+                                      display: "flex",
+                                      alignItems: "center",
+                                      gap: 4,
+                                      width: 56,
+                                      flex: "0 0 56px",
                                     }}
                                   >
-                                    +
-                                  </button>
-                                )}
-                                {!disabled && sessions.length > 1 && (
-                                  <button
-                                    type="button"
-                                    title="이 줄 삭제"
-                                    onClick={() =>
-                                      updateMonthSessions(it.id, m, (prev) =>
-                                        prev.filter((_, idx2) => idx2 !== sIdx)
-                                      )
-                                    }
-                                    style={{
-                                      width: 26,
-                                      height: 26,
-                                      padding: 0,
-                                      borderRadius: 6,
-                                      border: "1px solid #fecaca",
-                                      background: "#ffffff",
-                                      color: "#dc2626",
-                                      fontSize: 13,
-                                      fontWeight: 800,
-                                      lineHeight: 1,
-                                      cursor: "pointer",
-                                      flexShrink: 0,
-                                    }}
-                                  >
-                                    ×
-                                  </button>
+                                    <button
+                                      type="button"
+                                      title={`${m}월 실시 일정 추가`}
+                                      onClick={() =>
+                                        updateMonthSessions(
+                                          it.id,
+                                          m,
+                                          (prev, targetItem) => [
+                                            ...prev,
+                                            {
+                                              day: "",
+                                              content:
+                                                session.content ||
+                                                targetItem.content ||
+                                                "",
+                                              totalCount:
+                                                session.totalCount || "",
+                                              doneCount: "",
+                                              attendees: "",
+                                              rate: "",
+                                              note: "",
+                                            },
+                                          ]
+                                        )
+                                      }
+                                      style={{
+                                        width: 26,
+                                        height: 26,
+                                        padding: 0,
+                                        borderRadius: 6,
+                                        border: "1px solid #86efac",
+                                        background: "#ffffff",
+                                        color: "#15803d",
+                                        fontSize: 15,
+                                        fontWeight: 900,
+                                        lineHeight: 1,
+                                        cursor: "pointer",
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      +
+                                    </button>
+                                    {sessions.length > 1 && (
+                                      <button
+                                        type="button"
+                                        title="이 줄 삭제"
+                                        onClick={() =>
+                                          updateMonthSessions(
+                                            it.id,
+                                            m,
+                                            (prev) =>
+                                              prev.filter(
+                                                (_, idx2) => idx2 !== sIdx
+                                              )
+                                          )
+                                        }
+                                        style={{
+                                          width: 26,
+                                          height: 26,
+                                          padding: 0,
+                                          borderRadius: 6,
+                                          border: "1px solid #fecaca",
+                                          background: "#ffffff",
+                                          color: "#dc2626",
+                                          fontSize: 13,
+                                          fontWeight: 800,
+                                          lineHeight: 1,
+                                          cursor: "pointer",
+                                          flexShrink: 0,
+                                        }}
+                                      >
+                                        ×
+                                      </button>
+                                    )}
+                                  </div>
                                 )}
                               </div>
                             );

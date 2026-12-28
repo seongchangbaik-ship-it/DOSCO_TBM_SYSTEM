@@ -798,19 +798,19 @@ export default function EduPlanPrintSheets({
 
 <table style={{ ...TBL, fontSize: 9.1 }}>
                     <thead>
-                      <tr>
+<tr>
                         <th style={{ ...TH, width: "5.5%" }}>월</th>
                         <th style={{ ...TH, width: "24.5%" }}>
                           교육내용 / 비고
                         </th>
                         <th style={{ ...TH, width: "9%" }}>실시일</th>
-                        <th style={{ ...TH, width: "11%" }}>인원/이수율</th>
+                        <th style={{ ...TH, width: "11%" }}>인원/완료율</th>
                         <th style={{ ...TH, width: "5.5%" }}>월</th>
                         <th style={{ ...TH, width: "24.5%" }}>
                           교육내용 / 비고
                         </th>
                         <th style={{ ...TH, width: "9%" }}>실시일</th>
-                        <th style={{ ...TH, width: "11%" }}>인원/이수율</th>
+                        <th style={{ ...TH, width: "11%" }}>인원/완료율</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1047,14 +1047,14 @@ export default function EduPlanPrintSheets({
 
 <table style={{ ...TBL, fontSize: 9.5 }}>
             <thead>
-              <tr>
+<tr>
                 <th style={{ ...TH, width: "12%" }}>교육대상</th>
                 <th style={{ ...TH, width: "10%" }}>장소/방법</th>
                 <th style={{ ...TH, width: "24%" }}>교육내용</th>
                 <th style={{ ...TH, width: "9%" }}>목표치</th>
                 <th style={{ ...TH, width: "9%" }}>예정일</th>
                 <th style={{ ...TH, width: "11%" }}>실시일</th>
-                <th style={{ ...TH, width: "11%" }}>인원/이수율</th>
+                <th style={{ ...TH, width: "11%" }}>인원/완료율</th>
                 <th style={{ ...TH, width: "14%" }}>비고(미이수 사유)</th>
               </tr>
             </thead>

@@ -5,6 +5,8 @@ export type EduPlanApprovalMode = "2" | "4";
 export interface EduPlanMonthSession {
   day: string;
   content: string;
+  totalCount?: string;
+  doneCount?: string;
   attendees?: string;
   rate?: string;
   note?: string;
@@ -104,6 +106,56 @@ export function formatEduRateLabel(raw?: string): string {
   return s;
 }
 
+export function calcEduCompletionRate(
+  totalRaw?: string,
+  doneRaw?: string
+): string {
+  const tStr = (totalRaw || "").replace(/[^\d]/g, "");
+  const dStr = (doneRaw || "").replace(/[^\d]/g, "");
+  if (!tStr || !dStr) return "";
+  const total = Number(tStr);
+  const done = Number(dStr);
+  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(done)) {
+    return "";
+  }
+  const pct = Math.round((done / total) * 100);
+  const adjusted = done < total && pct === 100 ? 99 : pct;
+  return `${adjusted}%`;
+}
+
+export function buildEduAttendeesText(
+  totalRaw?: string,
+  doneRaw?: string,
+  fallback?: string
+): string {
+  const tStr = (totalRaw || "").replace(/[^\d]/g, "");
+  const dStr = (doneRaw || "").replace(/[^\d]/g, "");
+  if (dStr && tStr) return `${dStr}/${tStr}명`;
+  if (dStr) return `${dStr}명`;
+  if (tStr) return "";
+  return formatEduAttendeesLabel(fallback);
+}
+
+export function parseEduAttendeesCounts(
+  rawAttendees?: string,
+  rawRate?: string
+): { totalCount: string; doneCount: string } {
+  const att = (rawAttendees || "").trim();
+  const frac = att.match(/^(\d+)\s*\/\s*(\d+)\s*명?$/);
+  if (frac) {
+    return { doneCount: frac[1], totalCount: frac[2] };
+  }
+  const single = att.match(/^(\d+)\s*명?$/);
+  if (single) {
+    const cleanRate = (rawRate || "").replace(/%/g, "").trim();
+    return {
+      doneCount: single[1],
+      totalCount: cleanRate === "100" ? single[1] : "",
+    };
+  }
+  return { totalCount: "", doneCount: "" };
+}
+
 export function isEduRateIncomplete(raw?: string): boolean {
   const s = (raw || "").trim().replace(/%/g, "").trim();
   if (!s) return false;
@@ -118,13 +170,40 @@ export function getMonthSessions(
   const mKey = String(month);
   const existing = item.monthSessions?.[mKey];
   if (Array.isArray(existing) && existing.length > 0) {
-    return existing.map((s) => ({
-      day: s.day || "",
-      content: s.content || "",
-      attendees: s.attendees || "",
-      rate: s.rate || "",
-      note: s.note || "",
-    }));
+    return existing.map((s) => {
+      const hasSplitFields =
+        s.totalCount !== undefined || s.doneCount !== undefined;
+      const parsed = hasSplitFields
+        ? {
+            totalCount: (s.totalCount || "").replace(/[^\d]/g, ""),
+            doneCount: (s.doneCount || "").replace(/[^\d]/g, ""),
+          }
+        : parseEduAttendeesCounts(s.attendees, s.rate);
+      const autoRate = calcEduCompletionRate(
+        parsed.totalCount,
+        parsed.doneCount
+      );
+      const resolvedRate = hasSplitFields
+        ? autoRate
+        : autoRate || formatEduRateLabel(s.rate);
+      const resolvedAttendees = hasSplitFields
+        ? buildEduAttendeesText(parsed.totalCount, parsed.doneCount)
+        : buildEduAttendeesText(
+            parsed.totalCount,
+            parsed.doneCount,
+            s.attendees
+          );
+
+      return {
+        day: s.day || "",
+        content: s.content || "",
+        totalCount: parsed.totalCount,
+        doneCount: parsed.doneCount,
+        attendees: resolvedAttendees,
+        rate: resolvedRate,
+        note: s.note || "",
+      };
+    });
   }
   const legacyDateRaw = (item.monthActualDates?.[mKey] || "").trim();
   const legacyContent = item.monthContents?.[mKey] || "";
@@ -137,6 +216,8 @@ export function getMonthSessions(
       return parts.map((p, idx) => ({
         day: formatEduDayShort(p),
         content: idx === 0 ? legacyContent : "",
+        totalCount: "",
+        doneCount: "",
         attendees: "",
         rate: "",
         note: "",
@@ -144,7 +225,15 @@ export function getMonthSessions(
     }
   }
   return [
-    { day: "", content: legacyContent, attendees: "", rate: "", note: "" },
+    {
+      day: "",
+      content: legacyContent,
+      totalCount: "",
+      doneCount: "",
+      attendees: "",
+      rate: "",
+      note: "",
+    },
   ];
 }
 
@@ -342,6 +431,8 @@ export function cloneEduPlanV2(data: EduPlanV2Data): EduPlanV2Data {
 clonedSessions[k] = (it.monthSessions[k] || []).map((s) => ({
             day: s.day || "",
             content: s.content || "",
+            totalCount: s.totalCount,
+            doneCount: s.doneCount,
             attendees: s.attendees || "",
             rate: s.rate || "",
             note: s.note || "",
