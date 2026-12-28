@@ -329,10 +329,13 @@ const [showPrintPreview, setShowPrintPreview] = useState<boolean>(false);
 const [printIncludeActivityLog, setPrintIncludeActivityLog] =
     useState<boolean>(true);
 
-  // 항목별 저장 완료 피드백 상태
+// 항목별 저장 완료 피드백 및 변경 항목 부분 저장(Patch) 추적 상태
   const pendingSaveItemRef = useRef<{ code: string; label: string } | null>(
     null
   );
+  const dirtyPayloadKeysRef = useRef<Set<string>>(new Set());
+  const dirtyAttachmentCodesRef = useRef<Set<string>>(new Set());
+  const forceFullSaveRef = useRef<boolean>(false);
   const [savingItemCode, setSavingItemCode] = useState<string | null>(null);
   const [itemSavedTimes, setItemSavedTimes] = useState<Record<string, string>>(
     {}
@@ -413,6 +416,9 @@ setActivePin(pinUsed);
     setPinError("");
     setIsDirty(false);
     setExpandedCode(null);
+    dirtyPayloadKeysRef.current.clear();
+    dirtyAttachmentCodesRef.current.clear();
+    forceFullSaveRef.current = false;
 
 const incomingLinkedRiskFiles = res.linked_risk_files || [];
     setLinkedRiskFiles(incomingLinkedRiskFiles);
@@ -852,15 +858,33 @@ function updateCheckMemo(code: string, nextMemo: string) {
     setIsDirty(true);
   }
 
-  function updateDocPayload<K extends keyof EvalDocPayloads>(
+function updateDocPayload<K extends keyof EvalDocPayloads>(
     key: K,
     nextValue: EvalDocPayloads[K]
   ) {
     if (isClosed) return;
-    setDocPayloads((prev) => ({
-      ...prev,
-      [key]: nextValue,
-    }));
+    setDocPayloads((prev) => {
+      if (key === "itemAttachments") {
+        const prevMap = prev.itemAttachments || {};
+        const nextMap =
+          (nextValue as EvalDocPayloads["itemAttachments"]) || {};
+        const allCodes = new Set([
+          ...Object.keys(prevMap),
+          ...Object.keys(nextMap),
+        ]);
+        allCodes.forEach((code) => {
+          if (prevMap[code] !== nextMap[code]) {
+            dirtyAttachmentCodesRef.current.add(code);
+          }
+        });
+      } else {
+        dirtyPayloadKeysRef.current.add(String(key));
+      }
+      return {
+        ...prev,
+        [key]: nextValue,
+      };
+    });
     setIsDirty(true);
   }
 
@@ -892,6 +916,9 @@ const nextSlotKey = makeSharedFileKey(pinProfile.partner, pinProfile.plant);
       };
     }
 
+forceFullSaveRef.current = true;
+    dirtyPayloadKeysRef.current.clear();
+    dirtyAttachmentCodesRef.current.clear();
     setDocPayloads(carried.docPayloads);
     setCheckStatuses(nextChecks);
     setIsDirty(true);
@@ -913,6 +940,25 @@ const nextSlotKey = makeSharedFileKey(pinProfile.partner, pinProfile.plant);
       if (!window.confirm(msg)) return;
     }
 
+    const usePatchMode = Boolean(docMeta) && !forceFullSaveRef.current;
+    let payloadToSend: Partial<EvalDocPayloads> = docPayloads;
+
+    if (usePatchMode) {
+      const patchObj: Record<string, unknown> = {};
+      dirtyPayloadKeysRef.current.forEach((k) => {
+        patchObj[k] = (docPayloads as Record<string, unknown>)[k];
+      });
+      if (dirtyAttachmentCodesRef.current.size > 0) {
+        const attPatch: Record<string, unknown> = {};
+        const currentAttMap = docPayloads.itemAttachments || {};
+        dirtyAttachmentCodesRef.current.forEach((code) => {
+          attPatch[code] = currentAttMap[code] || [];
+        });
+        patchObj.itemAttachments = attPatch;
+      }
+      payloadToSend = patchObj as Partial<EvalDocPayloads>;
+    }
+
     setSaving(true);
     setNotice(null);
 
@@ -921,9 +967,10 @@ const nextSlotKey = makeSharedFileKey(pinProfile.partner, pinProfile.plant);
       p_pin: activePin,
       p_campaign_id: campaign.id,
       p_check_statuses: checkStatuses,
-      p_doc_payloads: docPayloads,
+      p_doc_payloads: payloadToSend,
       p_progress_pct: progress.pct,
       p_submit: submitFinal,
+      p_patch_mode: usePatchMode,
     });
 
     setSaving(false);
@@ -946,7 +993,10 @@ const nextSlotKey = makeSharedFileKey(pinProfile.partner, pinProfile.plant);
       return;
     }
 
-setDocMeta(res.doc);
+    dirtyPayloadKeysRef.current.clear();
+    dirtyAttachmentCodesRef.current.clear();
+    forceFullSaveRef.current = false;
+    setDocMeta(res.doc);
     setIsDirty(false);
     if (submitFinal) {
       setIsEditingSubmitted(false);
