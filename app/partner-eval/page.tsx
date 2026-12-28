@@ -851,37 +851,38 @@ function markItemDirty(code: string) {
     markItemDirty(code);
   }
 
-  function updateDocPayload<K extends keyof EvalDocPayloads>(
+function updateDocPayload<K extends keyof EvalDocPayloads>(
     key: K,
     nextValue: EvalDocPayloads[K]
   ) {
     if (isClosed) return;
+
     const changedCodes: string[] = [];
-    setDocPayloads((prev) => {
-      if (key === "itemAttachments") {
-        const prevMap = prev.itemAttachments || {};
-        const nextMap =
-          (nextValue as EvalDocPayloads["itemAttachments"]) || {};
-        const allCodes = new Set([
-          ...Object.keys(prevMap),
-          ...Object.keys(nextMap),
-        ]);
-        allCodes.forEach((code) => {
-          if (prevMap[code] !== nextMap[code]) {
-            dirtyAttachmentCodesRef.current.add(code);
-            changedCodes.push(code);
-          }
-        });
-      } else {
-        const codeKey = String(key);
-        dirtyPayloadKeysRef.current.add(codeKey);
-        changedCodes.push(codeKey);
-      }
-      return {
-        ...prev,
-        [key]: nextValue,
-      };
-    });
+    if (key === "itemAttachments") {
+      const prevMap = docPayloads.itemAttachments || {};
+      const nextMap =
+        (nextValue as EvalDocPayloads["itemAttachments"]) || {};
+      const allCodes = new Set([
+        ...Object.keys(prevMap),
+        ...Object.keys(nextMap),
+      ]);
+      allCodes.forEach((code) => {
+        if (prevMap[code] !== nextMap[code]) {
+          dirtyAttachmentCodesRef.current.add(code);
+          changedCodes.push(code);
+        }
+      });
+    } else {
+      const codeKey = String(key);
+      dirtyPayloadKeysRef.current.add(codeKey);
+      changedCodes.push(codeKey);
+    }
+
+    setDocPayloads((prev) => ({
+      ...prev,
+      [key]: nextValue,
+    }));
+
 if (changedCodes.length > 0) {
       setDirtyItems((prev) => {
         const next = { ...prev };
@@ -891,36 +892,6 @@ if (changedCodes.length > 0) {
         return next;
       });
     }
-    setIsDirty(true);
-  }
-
-function updateDocPayload<K extends keyof EvalDocPayloads>(
-    key: K,
-    nextValue: EvalDocPayloads[K]
-  ) {
-    if (isClosed) return;
-    setDocPayloads((prev) => {
-      if (key === "itemAttachments") {
-        const prevMap = prev.itemAttachments || {};
-        const nextMap =
-          (nextValue as EvalDocPayloads["itemAttachments"]) || {};
-        const allCodes = new Set([
-          ...Object.keys(prevMap),
-          ...Object.keys(nextMap),
-        ]);
-        allCodes.forEach((code) => {
-          if (prevMap[code] !== nextMap[code]) {
-            dirtyAttachmentCodesRef.current.add(code);
-          }
-        });
-      } else {
-        dirtyPayloadKeysRef.current.add(String(key));
-      }
-      return {
-        ...prev,
-        [key]: nextValue,
-      };
-    });
     setIsDirty(true);
   }
 
