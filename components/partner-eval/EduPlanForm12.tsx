@@ -12,8 +12,11 @@ import {
   EduSyncSourceRow,
   cloneEduPlanV2,
   createDefaultEduPlanV2,
-  createEduPlanV2ItemId,
+createEduPlanV2ItemId,
+  formatEduAttendeesLabel,
+  formatEduRateLabel,
   getMonthSessions,
+  isEduRateIncomplete,
   summarizeMonthDates,
   syncActualDatesFromRecords,
 } from "@/lib/eduPlanV2";
@@ -1018,7 +1021,7 @@ export default function EduPlanForm12({
                         )}
                       </div>
                     ) : (
-                      <div
+<div
                         style={{
                           marginTop: 8,
                           padding: "8px 10px",
@@ -1030,144 +1033,309 @@ export default function EduPlanForm12({
                           gap: 6,
                         }}
                       >
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            fontSize: 11,
+                            fontWeight: 800,
+                            color: "#166534",
+                            padding: "0 2px",
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <span style={{ minWidth: 42, textAlign: "center" }}>
+                            월
+                          </span>
+                          <span style={{ width: 104, flex: "0 0 104px" }}>
+                            실시일
+                          </span>
+                          <span style={{ flex: "1.8 1 170px" }}>
+                            세부 교육내용
+                          </span>
+                          <span style={{ width: 98, flex: "0 0 98px" }}>
+                            완료 인원
+                          </span>
+                          <span style={{ width: 84, flex: "0 0 84px" }}>
+                            이수율(%)
+                          </span>
+                          <span style={{ flex: "1.4 1 160px" }}>
+                            비고 (100% 미만 시 사유)
+                          </span>
+                          {!disabled && <span style={{ width: 26 }} />}
+                        </div>
+
                         {completedList.map((m) => {
                           const sessions = getMonthSessions(it, m);
-                          return sessions.map((session, sIdx) => (
-                            <div
-                              key={`ms_${it.id}_${m}_${sIdx}`}
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: 6,
-                                flexWrap: "wrap",
-                              }}
-                            >
-                              <span
+                          return sessions.map((session, sIdx) => {
+                            const needReason = isEduRateIncomplete(
+                              session.rate
+                            );
+                            return (
+                              <div
+                                key={`ms_${it.id}_${m}_${sIdx}`}
                                 style={{
-                                  display: "inline-block",
-                                  minWidth: 42,
-                                  textAlign: "center",
-                                  padding: "3px 6px",
-                                  borderRadius: 6,
-                                  background:
-                                    sIdx === 0 ? "#dcfce7" : "#ecfdf5",
-                                  color: "#15803d",
-                                  fontSize: 11.5,
-                                  fontWeight: 800,
-                                  flexShrink: 0,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  flexWrap: "wrap",
                                 }}
                               >
-                                {sIdx === 0 ? `${m}월` : `↳${m}월`}
-                              </span>
-                              <input
-                                style={{
-                                  ...INPUT_STYLE,
-                                  width: 122,
-                                  flex: "0 0 122px",
-                                  background: "#ffffff",
-                                }}
-                                disabled={disabled}
-                                value={session.day}
-                                onChange={(e) =>
-                                  updateMonthSessions(
-                                    it.id,
-                                    m,
-                                    (prev) =>
+                                <span
+                                  style={{
+                                    display: "inline-block",
+                                    minWidth: 42,
+                                    textAlign: "center",
+                                    padding: "3px 6px",
+                                    borderRadius: 6,
+                                    background:
+                                      sIdx === 0 ? "#dcfce7" : "#ecfdf5",
+                                    color: "#15803d",
+                                    fontSize: 11.5,
+                                    fontWeight: 800,
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {sIdx === 0 ? `${m}월` : `↳${m}월`}
+                                </span>
+                                <input
+                                  style={{
+                                    ...INPUT_STYLE,
+                                    width: 104,
+                                    flex: "0 0 104px",
+                                    background: "#ffffff",
+                                  }}
+                                  disabled={disabled}
+                                  value={session.day}
+                                  onChange={(e) =>
+                                    updateMonthSessions(it.id, m, (prev) =>
                                       prev.map((row, idx2) =>
                                         idx2 === sIdx
                                           ? { ...row, day: e.target.value }
                                           : row
                                       )
-                                  )
-                                }
-                                placeholder="실시일(예:15일)"
-                              />
-                              <input
-                                style={{
-                                  ...INPUT_STYLE,
-                                  flex: "1 1 180px",
-                                  background: "#ffffff",
-                                }}
-                                disabled={disabled}
-                                value={session.content}
-                                onChange={(e) =>
-                                  updateMonthSessions(
-                                    it.id,
-                                    m,
-                                    (prev) =>
+                                    )
+                                  }
+                                  placeholder="예: 15일"
+                                />
+                                <input
+                                  style={{
+                                    ...INPUT_STYLE,
+                                    flex: "1.8 1 170px",
+                                    background: "#ffffff",
+                                  }}
+                                  disabled={disabled}
+                                  value={session.content}
+                                  onChange={(e) =>
+                                    updateMonthSessions(it.id, m, (prev) =>
                                       prev.map((row, idx2) =>
                                         idx2 === sIdx
                                           ? { ...row, content: e.target.value }
                                           : row
                                       )
-                                  )
-                                }
-                                placeholder={it.content || "세부 교육내용 입력"}
-                              />
-                              {!disabled && (
-                                <button
-                                  type="button"
-                                  title={`${m}월 실시 일정 추가`}
-                                  onClick={() =>
-                                    updateMonthSessions(
-                                      it.id,
-                                      m,
-                                      (prev, targetItem) => [
-                                        ...prev,
-                                        {
-                                          day: "",
-                                          content: targetItem.content || "",
-                                        },
-                                      ]
                                     )
                                   }
+                                  placeholder={
+                                    it.content || "세부 교육내용 입력"
+                                  }
+                                />
+                                <input
                                   style={{
-                                    width: 26,
-                                    height: 26,
-                                    padding: 0,
-                                    borderRadius: 6,
-                                    border: "1px solid #86efac",
+                                    ...INPUT_STYLE,
+                                    width: 98,
+                                    flex: "0 0 98px",
                                     background: "#ffffff",
-                                    color: "#15803d",
-                                    fontSize: 15,
-                                    fontWeight: 900,
-                                    lineHeight: 1,
-                                    cursor: "pointer",
-                                    flexShrink: 0,
+                                    textAlign: "center",
                                   }}
-                                >
-                                  +
-                                </button>
-                              )}
-                              {!disabled && sessions.length > 1 && (
-                                <button
-                                  type="button"
-                                  title="이 줄 삭제"
-                                  onClick={() =>
+                                  disabled={disabled}
+                                  value={session.attendees || ""}
+                                  onChange={(e) =>
                                     updateMonthSessions(it.id, m, (prev) =>
-                                      prev.filter((_, idx2) => idx2 !== sIdx)
+                                      prev.map((row, idx2) =>
+                                        idx2 === sIdx
+                                          ? {
+                                              ...row,
+                                              attendees: e.target.value,
+                                            }
+                                          : row
+                                      )
                                     )
                                   }
-                                  style={{
-                                    width: 26,
-                                    height: 26,
-                                    padding: 0,
-                                    borderRadius: 6,
-                                    border: "1px solid #fecaca",
-                                    background: "#ffffff",
-                                    color: "#dc2626",
-                                    fontSize: 13,
-                                    fontWeight: 800,
-                                    lineHeight: 1,
-                                    cursor: "pointer",
-                                    flexShrink: 0,
+                                  onBlur={(e) => {
+                                    const raw = e.target.value.trim();
+                                    if (!raw) return;
+                                    const frac = raw.match(
+                                      /^(\d+)\s*\/\s*(\d+)\s*명?$/
+                                    );
+                                    const nextAtt =
+                                      formatEduAttendeesLabel(raw);
+                                    let autoRate = "";
+                                    if (frac) {
+                                      const doneCnt = Number(frac[1]);
+                                      const totalCnt = Number(frac[2]);
+                                      if (totalCnt > 0) {
+                                        autoRate = `${Math.round(
+                                          (doneCnt / totalCnt) * 100
+                                        )}%`;
+                                      }
+                                    }
+                                    updateMonthSessions(it.id, m, (prev) =>
+                                      prev.map((row, idx2) =>
+                                        idx2 === sIdx
+                                          ? {
+                                              ...row,
+                                              attendees: nextAtt,
+                                              rate:
+                                                (row.rate || "").trim() ||
+                                                autoRate,
+                                            }
+                                          : row
+                                      )
+                                    );
                                   }}
-                                >
-                                  ×
-                                </button>
-                              )}
-                            </div>
-                          ));
+                                  placeholder="예: 8명, 8/9"
+                                />
+                                <input
+                                  style={{
+                                    ...INPUT_STYLE,
+                                    width: 84,
+                                    flex: "0 0 84px",
+                                    background: needReason
+                                      ? "#fffbeb"
+                                      : "#ffffff",
+                                    borderColor: needReason
+                                      ? "#f59e0b"
+                                      : "#e2e8f0",
+                                    color: needReason ? "#b45309" : "#0f172a",
+                                    fontWeight: needReason ? 800 : 600,
+                                    textAlign: "center",
+                                  }}
+                                  disabled={disabled}
+                                  value={session.rate || ""}
+                                  onChange={(e) =>
+                                    updateMonthSessions(it.id, m, (prev) =>
+                                      prev.map((row, idx2) =>
+                                        idx2 === sIdx
+                                          ? { ...row, rate: e.target.value }
+                                          : row
+                                      )
+                                    )
+                                  }
+                                  onBlur={(e) => {
+                                    const formatted = formatEduRateLabel(
+                                      e.target.value
+                                    );
+                                    if (formatted !== (session.rate || "")) {
+                                      updateMonthSessions(it.id, m, (prev) =>
+                                        prev.map((row, idx2) =>
+                                          idx2 === sIdx
+                                            ? { ...row, rate: formatted }
+                                            : row
+                                        )
+                                      );
+                                    }
+                                  }}
+                                  placeholder="예: 100%"
+                                />
+                                <input
+                                  style={{
+                                    ...INPUT_STYLE,
+                                    flex: "1.4 1 160px",
+                                    background:
+                                      needReason && !(session.note || "").trim()
+                                        ? "#fffbeb"
+                                        : "#ffffff",
+                                    borderColor:
+                                      needReason && !(session.note || "").trim()
+                                        ? "#f59e0b"
+                                        : "#e2e8f0",
+                                  }}
+                                  disabled={disabled}
+                                  value={session.note || ""}
+                                  onChange={(e) =>
+                                    updateMonthSessions(it.id, m, (prev) =>
+                                      prev.map((row, idx2) =>
+                                        idx2 === sIdx
+                                          ? { ...row, note: e.target.value }
+                                          : row
+                                      )
+                                    )
+                                  }
+                                  placeholder={
+                                    needReason
+                                      ? "미이수 사유 입력 (예: 휴가 1명 별도 교육)"
+                                      : "비고 (미이수 사유 등)"
+                                  }
+                                />
+                                {!disabled && (
+                                  <button
+                                    type="button"
+                                    title={`${m}월 실시 일정 추가`}
+                                    onClick={() =>
+                                      updateMonthSessions(
+                                        it.id,
+                                        m,
+                                        (prev, targetItem) => [
+                                          ...prev,
+                                          {
+                                            day: "",
+                                            content: targetItem.content || "",
+                                            attendees: "",
+                                            rate: "",
+                                            note: "",
+                                          },
+                                        ]
+                                      )
+                                    }
+                                    style={{
+                                      width: 26,
+                                      height: 26,
+                                      padding: 0,
+                                      borderRadius: 6,
+                                      border: "1px solid #86efac",
+                                      background: "#ffffff",
+                                      color: "#15803d",
+                                      fontSize: 15,
+                                      fontWeight: 900,
+                                      lineHeight: 1,
+                                      cursor: "pointer",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    +
+                                  </button>
+                                )}
+                                {!disabled && sessions.length > 1 && (
+                                  <button
+                                    type="button"
+                                    title="이 줄 삭제"
+                                    onClick={() =>
+                                      updateMonthSessions(it.id, m, (prev) =>
+                                        prev.filter((_, idx2) => idx2 !== sIdx)
+                                      )
+                                    }
+                                    style={{
+                                      width: 26,
+                                      height: 26,
+                                      padding: 0,
+                                      borderRadius: 6,
+                                      border: "1px solid #fecaca",
+                                      background: "#ffffff",
+                                      color: "#dc2626",
+                                      fontSize: 13,
+                                      fontWeight: 800,
+                                      lineHeight: 1,
+                                      cursor: "pointer",
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    ×
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          });
                         })}
                       </div>
                     )}

@@ -5,6 +5,9 @@ export type EduPlanApprovalMode = "2" | "4";
 export interface EduPlanMonthSession {
   day: string;
   content: string;
+  attendees?: string;
+  rate?: string;
+  note?: string;
 }
 
 export interface EduPlanV2Item {
@@ -44,6 +47,7 @@ export interface EduPlanV2Data {
 export interface EduSyncSourceRow {
   eduDate: string;
   eduType: string;
+  attendees?: string;
 }
 
 export const DEFAULT_EDU_AUTHORS_BY_PARTNER: Record<string, string> = {
@@ -85,6 +89,28 @@ export function formatEduDayLabel(month: number, rawDay: string): string {
   return `${month}월 ${short}`;
 }
 
+export function formatEduAttendeesLabel(raw?: string): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  if (/^\d+$/.test(s)) return `${s}명`;
+  if (/^\d+\s*\/\s*\d+$/.test(s)) return `${s.replace(/\s+/g, "")}명`;
+  return s;
+}
+
+export function formatEduRateLabel(raw?: string): string {
+  const s = (raw || "").trim();
+  if (!s) return "";
+  if (/^\d+(\.\d+)?$/.test(s)) return `${s}%`;
+  return s;
+}
+
+export function isEduRateIncomplete(raw?: string): boolean {
+  const s = (raw || "").trim().replace(/%/g, "").trim();
+  if (!s) return false;
+  const num = Number(s);
+  return Number.isFinite(num) && num < 100;
+}
+
 export function getMonthSessions(
   item: EduPlanV2Item,
   month: number
@@ -95,6 +121,9 @@ export function getMonthSessions(
     return existing.map((s) => ({
       day: s.day || "",
       content: s.content || "",
+      attendees: s.attendees || "",
+      rate: s.rate || "",
+      note: s.note || "",
     }));
   }
   const legacyDateRaw = (item.monthActualDates?.[mKey] || "").trim();
@@ -108,10 +137,15 @@ export function getMonthSessions(
       return parts.map((p, idx) => ({
         day: formatEduDayShort(p),
         content: idx === 0 ? legacyContent : "",
+        attendees: "",
+        rate: "",
+        note: "",
       }));
     }
   }
-  return [{ day: "", content: legacyContent }];
+  return [
+    { day: "", content: legacyContent, attendees: "", rate: "", note: "" },
+  ];
 }
 
 export function summarizeMonthDates(sessions: EduPlanMonthSession[]): string {
@@ -305,9 +339,12 @@ export function cloneEduPlanV2(data: EduPlanV2Data): EduPlanV2Data {
         const keys = Object.keys(it.monthSessions);
         for (let i = 0; i < keys.length; i++) {
           const k = keys[i];
-          clonedSessions[k] = (it.monthSessions[k] || []).map((s) => ({
+clonedSessions[k] = (it.monthSessions[k] || []).map((s) => ({
             day: s.day || "",
             content: s.content || "",
+            attendees: s.attendees || "",
+            rate: s.rate || "",
+            note: s.note || "",
           }));
         }
       }
@@ -429,16 +466,19 @@ export function syncActualDatesFromRecords(
     const exists = sessions.some(
       (s) => formatEduDayShort(s.day) === parsed.dayText
     );
-    if (!exists) {
+if (!exists) {
+      const syncedAttendees = formatEduAttendeesLabel(row.attendees);
       const emptyIdx = sessions.findIndex((s) => !s.day.trim());
       if (emptyIdx !== -1) {
         sessions[emptyIdx] = {
+          ...sessions[emptyIdx],
           day: parsed.dayText,
           content:
             sessions[emptyIdx].content ||
             item.monthContents?.[mKey] ||
             item.content ||
             "",
+          attendees: sessions[emptyIdx].attendees || syncedAttendees,
         };
       } else {
         sessions.push({
@@ -447,6 +487,9 @@ export function syncActualDatesFromRecords(
             sessions.length === 0
               ? item.monthContents?.[mKey] || item.content || ""
               : item.content || "",
+          attendees: syncedAttendees,
+          rate: "",
+          note: "",
         });
       }
     }
