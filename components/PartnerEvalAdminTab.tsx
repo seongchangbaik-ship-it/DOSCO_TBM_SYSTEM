@@ -1296,6 +1296,11 @@ const docByKey: Record<string, EvalCompanyDocRow> = {};
     docByKey[makeSlotKey(d.partner, d.plant)] = d;
   }
 
+const activeSlots = targetSlots.filter((slot) => {
+    const pin = pinByKey[makeSlotKey(slot.partner, slot.plant)];
+    return pin ? pin.is_active : true;
+  });
+
   const scoreByKey: Record<string, EvalSafetyScoreRow> = {};
   for (const s of safetyScores) {
     scoreByKey[makeSlotKey(s.partner, s.plant)] = s;
@@ -1323,11 +1328,6 @@ const docByKey: Record<string, EvalCompanyDocRow> = {};
           ) / 10
         ).toFixed(1)}점`
       : "-";
-
-  const activeSlots = targetSlots.filter((slot) => {
-    const pin = pinByKey[makeSlotKey(slot.partner, slot.plant)];
-    return pin ? pin.is_active : true;
-  });
 
   const submittedCount = activeSlots.filter((slot) => {
     const doc = docByKey[makeSlotKey(slot.partner, slot.plant)];
