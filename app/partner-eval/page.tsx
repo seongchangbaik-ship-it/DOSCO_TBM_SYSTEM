@@ -3157,6 +3157,73 @@ flexShrink: 0,
                                   />
                                 ) : null}
 
+{item.code === "8.1" && (
+                                  <div
+                                    style={{
+                                      marginTop: 12,
+                                      display: "flex",
+                                      flexDirection: "column",
+                                      gap: 8,
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        fontSize: 12.5,
+                                        fontWeight: 800,
+                                        color: "#0f172a",
+                                      }}
+                                    >
+                                      평가 문항별 개별 증빙 첨부 (9번·10번·11번
+                                      미리보기 연동)
+                                    </div>
+                                    {(
+                                      [
+                                        {
+                                          key: "8.1_participation",
+                                          title: "① 9번 전 사원 참여 증빙",
+                                          desc: "전 공정·전 사원 참여 확인서, 회의록, 서명부 등",
+                                        },
+                                        {
+                                          key: "8.1_findings",
+                                          title: "② 10번 개선사항 도출 증빙",
+                                          desc: "유해·위험요인 발굴 목록 및 개선항목 도출 자료",
+                                        },
+                                        {
+                                          key: "8.1_execution",
+                                          title: "③ 11번 개선실행계획 이행 증빙",
+                                          desc: "개선 완료 사진, 조치 결과서, 이행률 확인 자료",
+                                        },
+                                      ] as const
+                                    ).map((slot) => (
+                                      <ItemPhotoAttachmentBox
+                                        key={slot.key}
+                                        itemLabel={`나-4 ${slot.title}`}
+                                        title={slot.title}
+                                        description={slot.desc}
+                                        attachments={
+                                          docPayloads.itemAttachments?.[
+                                            slot.key
+                                          ] || []
+                                        }
+                                        disabled={isClosed}
+                                        onChange={(nextList) => {
+                                          updateDocPayload("itemAttachments", {
+                                            ...(docPayloads.itemAttachments ||
+                                              {}),
+                                            [slot.key]: nextList,
+                                          });
+                                          if (
+                                            nextList.length > 0 &&
+                                            effectiveStatus === "미작성"
+                                          ) {
+                                            updateCheckStatus(item.code, "보유");
+                                          }
+                                        }}
+                                      />
+                                    ))}
+                                  </div>
+                                )}
+
                                 {item.code !== "6.1" && (
                                   <ItemPhotoAttachmentBox
                                     itemLabel={`${

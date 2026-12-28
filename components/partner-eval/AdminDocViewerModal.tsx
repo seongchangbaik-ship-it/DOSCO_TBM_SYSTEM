@@ -28,10 +28,17 @@ interface AdminDocViewerModalProps {
   onClose: () => void;
 }
 
-const VIEWER_SINGLE_OPTIONS = EVAL_ITEMS.map((it) => ({
-  code: it.code,
-  label: `${it.displayNo} ${it.title}`,
-}));
+const RISK_SUB_VIEWER_OPTIONS = [
+  { code: "8.1_participation", label: "나-4 · 9번 전 사원 참여 증빙" },
+  { code: "8.1_findings", label: "나-4 · 10번 개선사항 도출 증빙" },
+  { code: "8.1_execution", label: "나-4 · 11번 개선실행계획 이행 증빙" },
+];
+
+const VIEWER_SINGLE_OPTIONS = EVAL_ITEMS.flatMap((it) => {
+  const base = [{ code: it.code, label: `${it.displayNo} ${it.title}` }];
+  if (it.code === "8.1") return [...base, ...RISK_SUB_VIEWER_OPTIONS];
+  return base;
+});
 
 export default function AdminDocViewerModal({
   campaign,

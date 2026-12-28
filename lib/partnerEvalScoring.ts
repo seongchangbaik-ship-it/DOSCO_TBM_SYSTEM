@@ -227,7 +227,10 @@ export const SAFETY_SCORE_ITEMS: SafetyScoreItemDef[] = [
     criteriaText:
       "*전공정 실시 및 전 사원 참여 (5), 일부 누락(일부 사원 참여) (3),\n 미실시 (1)",
     options: makeFivePointOptions([5, 3, 1]),
-    relatedDocCodes: [{ code: "8.1", shortLabel: "나-4 위험성평가" }],
+relatedDocCodes: [
+      { code: "8.1_participation", shortLabel: "9번 참여 증빙" },
+      { code: "8.1", shortLabel: "나-4 전체 연동" },
+    ],
   },
   {
     no: 10,
@@ -237,7 +240,10 @@ export const SAFETY_SCORE_ITEMS: SafetyScoreItemDef[] = [
     questionLines: ["위험성평가 결과 개선사항을 도출하였는가?"],
     criteriaText: "*5건 이상(5), 4건 (4), 3건(3), 2건(2), 1건(1), 0건(0)",
     options: makeFivePointOptions([5, 4, 3, 2, 1, 0]),
-    relatedDocCodes: [{ code: "8.1", shortLabel: "나-4 위험성평가" }],
+    relatedDocCodes: [
+      { code: "8.1_findings", shortLabel: "10번 도출 증빙" },
+      { code: "8.1", shortLabel: "나-4 전체 연동" },
+    ],
   },
   {
     no: 11,
@@ -248,7 +254,10 @@ export const SAFETY_SCORE_ITEMS: SafetyScoreItemDef[] = [
     criteriaText:
       "*개선율 100%(5), 80%이상(4), 60%이상(3), 50%이상(2),\n 40%미만(1), 개선사항 無(0)",
     options: makeFivePointOptions([5, 4, 3, 2, 1, 0]),
-    relatedDocCodes: [{ code: "8.1", shortLabel: "나-4 위험성평가" }],
+    relatedDocCodes: [
+      { code: "8.1_execution", shortLabel: "11번 이행 증빙" },
+      { code: "8.1", shortLabel: "나-4 전체 연동" },
+    ],
   },
 
   // ===== 2페이지 (12 ~ 19번) =====

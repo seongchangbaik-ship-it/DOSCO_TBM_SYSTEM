@@ -323,9 +323,17 @@ const effectivePpeBlankRows = Math.max(0, Math.min(20, ppeExtraBlankRows));
     today.getMonth() + 1
   ).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
 
-const CHECK_ONLY_CODES = [
+const RISK_SUB_CODES: Record<string, string> = {
+    "8.1_participation": "나-4 · 9번 전 사원 참여 증빙",
+    "8.1_findings": "나-4 · 10번 개선사항 도출 증빙",
+    "8.1_execution": "나-4 · 11번 개선실행계획 이행 증빙",
+  };
+  const RISK_SUB_CODE_KEYS = Object.keys(RISK_SUB_CODES);
+
+  const CHECK_ONLY_CODES = [
     "3.1",
     "8.1",
+    ...RISK_SUB_CODE_KEYS,
     "12.2",
     "13.1",
     "14.1",
@@ -351,8 +359,10 @@ function showItemPhotos(code: string): boolean {
     const list = getItemPhotos(code);
     if (list.length === 0) return null;
 
-    const itemDef = EVAL_ITEMS.find((it) => it.code === code);
-    const labelText = itemDef
+const itemDef = EVAL_ITEMS.find((it) => it.code === code);
+    const labelText = RISK_SUB_CODES[code]
+      ? RISK_SUB_CODES[code]
+      : itemDef
       ? `${itemDef.displayNo} ${itemDef.title}`
       : code;
 
@@ -525,9 +535,13 @@ const isSingle = group.items.length === 1;
     });
   }
 
-  const hasAnyItemPhotos = EVAL_ITEMS.some(
-    (it) => showItemPhotos(it.code) && getItemPhotos(it.code).length > 0
-  );
+const hasAnyItemPhotos =
+    EVAL_ITEMS.some(
+      (it) => showItemPhotos(it.code) && getItemPhotos(it.code).length > 0
+    ) ||
+    RISK_SUB_CODE_KEYS.some(
+      (k) => showItemPhotos(k) && getItemPhotos(k).length > 0
+    );
 
 if (
     onlyCode === "6.1" &&
