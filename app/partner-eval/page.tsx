@@ -329,13 +329,15 @@ const [showPrintPreview, setShowPrintPreview] = useState<boolean>(false);
 const [printIncludeActivityLog, setPrintIncludeActivityLog] =
     useState<boolean>(true);
 
-// 항목별 저장 완료 피드백 및 변경 항목 부분 저장(Patch) 추적 상태
-  const pendingSaveItemRef = useRef<{ code: string; label: string } | null>(
-    null
-  );
+// 항목별 단독 저장(Patch) 추적 및 피드백 상태
+  const dirtyCheckCodesRef = useRef<Set<string>>(new Set());
   const dirtyPayloadKeysRef = useRef<Set<string>>(new Set());
   const dirtyAttachmentCodesRef = useRef<Set<string>>(new Set());
   const forceFullSaveRef = useRef<boolean>(false);
+  const savedCheckStatusesRef = useRef<Record<string, EvalCheckEntry>>(
+    createInitialCheckStatuses()
+  );
+  const [dirtyItems, setDirtyItems] = useState<Record<string, boolean>>({});
   const [savingItemCode, setSavingItemCode] = useState<string | null>(null);
   const [itemSavedTimes, setItemSavedTimes] = useState<Record<string, string>>(
     {}
@@ -344,29 +346,6 @@ const [printIncludeActivityLog, setPrintIncludeActivityLog] =
     type: "success" | "error";
     text: string;
   } | null>(null);
-
-  useEffect(() => {
-    if (!notice) return;
-    const pending = pendingSaveItemRef.current;
-    if (!pending) return;
-
-    pendingSaveItemRef.current = null;
-    if (notice.type === "success") {
-      const now = new Date();
-      const pad = (n: number) => String(n).padStart(2, "0");
-      const hhmm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-      setItemSavedTimes((prev) => ({ ...prev, [pending.code]: hhmm }));
-      setSaveToast({
-        type: "success",
-        text: `[${pending.label}] 저장되었습니다.`,
-      });
-    } else {
-      setSaveToast({
-        type: "error",
-        text: notice.text || "저장에 실패했습니다.",
-      });
-    }
-  }, [notice]);
 
   useEffect(() => {
     if (!saveToast) return;
@@ -445,6 +424,13 @@ const incomingLinkedRiskFiles = res.linked_risk_files || [];
           updated_at: mergedChecks["8.1"]?.updated_at,
         };
       }
+savedCheckStatusesRef.current = mergedChecks;
+      dirtyCheckCodesRef.current.clear();
+      dirtyPayloadKeysRef.current.clear();
+      dirtyAttachmentCodesRef.current.clear();
+      forceFullSaveRef.current = false;
+      setDirtyItems({});
+      setItemSavedTimes({});
       setCheckStatuses(mergedChecks);
       setDocPayloads(
         mergeDocPayloads(
@@ -827,8 +813,14 @@ setUnlocked(false);
     setLoadingCampaign(false);
   }
 
+function markItemDirty(code: string) {
+    setDirtyItems((prev) => (prev[code] ? prev : { ...prev, [code]: true }));
+    setIsDirty(true);
+  }
+
   function updateCheckStatus(code: string, nextStatus: EvalCheckStatus) {
     if (isClosed) return;
+    dirtyCheckCodesRef.current.add(code);
     setCheckStatuses((prev) => ({
       ...prev,
       [code]: {
@@ -837,11 +829,12 @@ setUnlocked(false);
         updated_at: new Date().toISOString(),
       },
     }));
-    setIsDirty(true);
+    markItemDirty(code);
   }
 
-function updateCheckMemo(code: string, nextMemo: string) {
+  function updateCheckMemo(code: string, nextMemo: string) {
     if (isClosed) return;
+    dirtyCheckCodesRef.current.add(code);
     setCheckStatuses((prev) => {
       const defItem = EVAL_ITEMS.find((it) => it.code === code);
       const currentStatus =
@@ -855,6 +848,49 @@ function updateCheckMemo(code: string, nextMemo: string) {
         },
       };
     });
+    markItemDirty(code);
+  }
+
+  function updateDocPayload<K extends keyof EvalDocPayloads>(
+    key: K,
+    nextValue: EvalDocPayloads[K]
+  ) {
+    if (isClosed) return;
+    const changedCodes: string[] = [];
+    setDocPayloads((prev) => {
+      if (key === "itemAttachments") {
+        const prevMap = prev.itemAttachments || {};
+        const nextMap =
+          (nextValue as EvalDocPayloads["itemAttachments"]) || {};
+        const allCodes = new Set([
+          ...Object.keys(prevMap),
+          ...Object.keys(nextMap),
+        ]);
+        allCodes.forEach((code) => {
+          if (prevMap[code] !== nextMap[code]) {
+            dirtyAttachmentCodesRef.current.add(code);
+            changedCodes.push(code);
+          }
+        });
+      } else {
+        const codeKey = String(key);
+        dirtyPayloadKeysRef.current.add(codeKey);
+        changedCodes.push(codeKey);
+      }
+      return {
+        ...prev,
+        [key]: nextValue,
+      };
+    });
+    if (changedCodes.length > 0) {
+      setDirtyItems((prev) => {
+        const next = { ...prev };
+        changedCodes.forEach((c) => {
+          next[c] = true;
+        });
+        return next;
+      });
+    }
     setIsDirty(true);
   }
 
@@ -927,8 +963,8 @@ forceFullSaveRef.current = true;
     );
   }
 
-  async function handleSave(submitFinal: boolean) {
-    if (!campaign || !token || isClosed || saving) return;
+async function handleSave(submitFinal: boolean) {
+    if (!campaign || !token || isClosed || saving || savingItemCode) return;
 
     const progress = calculateEvalProgress(checkStatuses);
     if (submitFinal) {
@@ -936,17 +972,18 @@ forceFullSaveRef.current = true;
       const msg =
         incompleteCount > 0
           ? `아직 완료(보유/해당없음)되지 않은 항목이 ${incompleteCount}건 있습니다.\n그래도 현재 상태로 최종 제출하시겠습니까?\n(마감 전까지는 수정 후 다시 제출할 수 있습니다.)`
-: `전체 ${EVAL_ITEMS.length}개 항목 확인이 완료되었습니다.\n[${campaign.title}] 서류를 최종 제출하시겠습니까?`;
+          : `전체 ${EVAL_ITEMS.length}개 항목 확인이 완료되었습니다.\n[${campaign.title}] 서류를 최종 제출하시겠습니까?`;
       if (!window.confirm(msg)) return;
     }
 
     const usePatchMode = Boolean(docMeta) && !forceFullSaveRef.current;
+    const rawPayloads = docPayloads as unknown as Record<string, unknown>;
     let payloadToSend: Partial<EvalDocPayloads> = docPayloads;
 
     if (usePatchMode) {
       const patchObj: Record<string, unknown> = {};
       dirtyPayloadKeysRef.current.forEach((k) => {
-        patchObj[k] = (docPayloads as Record<string, unknown>)[k];
+        patchObj[k] = rawPayloads[k];
       });
       if (dirtyAttachmentCodesRef.current.size > 0) {
         const attPatch: Record<string, unknown> = {};
@@ -993,9 +1030,12 @@ forceFullSaveRef.current = true;
       return;
     }
 
+    savedCheckStatusesRef.current = checkStatuses;
+    dirtyCheckCodesRef.current.clear();
     dirtyPayloadKeysRef.current.clear();
     dirtyAttachmentCodesRef.current.clear();
     forceFullSaveRef.current = false;
+    setDirtyItems({});
     setDocMeta(res.doc);
     setIsDirty(false);
     if (submitFinal) {
@@ -1039,12 +1079,90 @@ function handleOpenPrintPreview() {
     }
   }
 
-  async function handleSaveItem(code: string, label: string) {
-    if (isClosed || saving) return;
-    pendingSaveItemRef.current = { code, label };
+async function handleSaveItem(code: string, label: string) {
+    if (!campaign || !token || isClosed || saving || savingItemCode) return;
+
     setSavingItemCode(code);
     try {
-      await handleSave(false);
+      const checksForDb: Record<string, EvalCheckEntry> = {
+        ...savedCheckStatusesRef.current,
+        ...(checkStatuses[code] ? { [code]: checkStatuses[code] } : {}),
+      };
+      const savedProgress = calculateEvalProgress(checksForDb);
+
+      const rawPayloads = docPayloads as unknown as Record<string, unknown>;
+      const itemPatch: Record<string, unknown> = {};
+      if (Object.prototype.hasOwnProperty.call(rawPayloads, code)) {
+        itemPatch[code] = rawPayloads[code];
+      }
+      if (dirtyAttachmentCodesRef.current.has(code) || !docMeta) {
+        const currentAtt = docPayloads.itemAttachments?.[code];
+        if (currentAtt !== undefined) {
+          itemPatch.itemAttachments = { [code]: currentAtt };
+        }
+      }
+
+      const { data, error } = await supabase.rpc("eval_partner_save_doc", {
+        p_token: token,
+        p_pin: activePin,
+        p_campaign_id: campaign.id,
+        p_check_statuses: checksForDb,
+        p_doc_payloads: itemPatch,
+        p_progress_pct: savedProgress.pct,
+        p_submit: false,
+        p_patch_mode: true,
+      });
+
+      if (error) {
+        setSaveToast({
+          type: "error",
+          text: `저장 오류: ${error.message}`,
+        });
+        return;
+      }
+
+      const res = data as EvalSaveDocResponse;
+      if (!res?.ok || !res.doc) {
+        if (res?.code === "CLOSED") {
+          setCampaign((prev) => (prev ? { ...prev, is_closed: true } : prev));
+        } else if (res?.code === "INVALID_PIN") {
+          writeStoredPin(token, "");
+          setUnlocked(false);
+          setPinError(res.message || "PIN 인증을 다시 진행해 주세요.");
+        }
+        setSaveToast({
+          type: "error",
+          text: res?.message || "항목 저장에 실패했습니다.",
+        });
+        return;
+      }
+
+      savedCheckStatusesRef.current = checksForDb;
+      dirtyCheckCodesRef.current.delete(code);
+      dirtyPayloadKeysRef.current.delete(code);
+      dirtyAttachmentCodesRef.current.delete(code);
+      setDirtyItems((prev) => {
+        const next = { ...prev };
+        delete next[code];
+        return next;
+      });
+      setDocMeta(res.doc);
+
+      const stillDirty =
+        forceFullSaveRef.current ||
+        dirtyCheckCodesRef.current.size > 0 ||
+        dirtyPayloadKeysRef.current.size > 0 ||
+        dirtyAttachmentCodesRef.current.size > 0;
+      setIsDirty(stillDirty);
+
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const hhmm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      setItemSavedTimes((prev) => ({ ...prev, [code]: hhmm }));
+      setSaveToast({
+        type: "success",
+        text: `[${label}] 항목만 저장되었습니다.`,
+      });
     } finally {
       setSavingItemCode(null);
     }
@@ -2906,8 +3024,8 @@ partner={
                                         마감된 회차입니다. [미리보기]로 작성
                                         내용을 확인하거나 출력할 수 있습니다.
                                       </span>
-                                    ) : itemSavedTimes[item.code] &&
-                                      !isDirty ? (
+) : itemSavedTimes[item.code] &&
+                                      !dirtyItems[item.code] ? (
                                       <span
                                         style={{
                                           color: "#15803d",
@@ -2969,7 +3087,11 @@ partner={
                                       <button
                                         type="button"
                                         className="btn"
-                                        disabled={isClosed || saving}
+                                        disabled={
+                                          isClosed ||
+                                          saving ||
+                                          Boolean(savingItemCode)
+                                        }
                                         onClick={() =>
                                           handleSaveItem(
                                             item.code,
@@ -2987,7 +3109,7 @@ partner={
                                           minWidth: 136,
                                         }}
                                       >
-                                        {savingItemCode === item.code || saving
+                                        {savingItemCode === item.code
                                           ? "저장 중..."
                                           : "💾 이 항목 저장하기"}
                                       </button>
@@ -3088,10 +3210,10 @@ partner={
                 </button>
               ) : (
                 <>
-                  <button
+<button
                     type="button"
                     className="btn secondary"
-                    disabled={isClosed || saving}
+                    disabled={isClosed || saving || Boolean(savingItemCode)}
                     onClick={() => handleSave(false)}
                     style={{ fontWeight: 800, padding: "8px 16px" }}
                   >
@@ -3100,7 +3222,7 @@ partner={
                   <button
                     type="button"
                     className="btn"
-                    disabled={isClosed || saving}
+                    disabled={isClosed || saving || Boolean(savingItemCode)}
                     onClick={() => handleSave(true)}
                     style={{
                       background: "#6d28d9",
