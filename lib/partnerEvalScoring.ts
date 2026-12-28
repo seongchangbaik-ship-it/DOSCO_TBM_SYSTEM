@@ -156,10 +156,7 @@ export const SAFETY_SCORE_ITEMS: SafetyScoreItemDef[] = [
     ],
     criteriaText: "*분기별 6시간 이상(전원)(5), 일부 인원 누락(3), 미실시(0)",
     options: makeFivePointOptions([5, 3, 0]),
-    relatedDocCodes: [
-      { code: "4.1", shortLabel: "나-1 안전보건교육" },
-      { code: "1.2", shortLabel: "가-2 교육계획" },
-    ],
+relatedDocCodes: [{ code: "1.2", shortLabel: "가-2 교육계획" }],
   },
   {
     no: 5,
@@ -214,7 +211,7 @@ export const SAFETY_SCORE_ITEMS: SafetyScoreItemDef[] = [
     criteriaText:
       "*개선율 100%(5), 80%이상(4), 60%이상(3), 50%이상(2),\n 40%미만(1), 개선사항 無(0)",
     options: makeFivePointOptions([5, 4, 3, 2, 1, 0]),
-    relatedDocCodes: [{ code: "7.2", shortLabel: "나-3 현장 안전점검" }],
+relatedDocCodes: [{ code: "7.2", shortLabel: "나-3 현장 안전점검" }],
   },
   {
     no: 9,
@@ -227,10 +224,7 @@ export const SAFETY_SCORE_ITEMS: SafetyScoreItemDef[] = [
     criteriaText:
       "*전공정 실시 및 전 사원 참여 (5), 일부 누락(일부 사원 참여) (3),\n 미실시 (1)",
     options: makeFivePointOptions([5, 3, 1]),
-relatedDocCodes: [
-      { code: "8.1_participation", shortLabel: "9번 참여 증빙" },
-      { code: "8.1", shortLabel: "나-4 전체 연동" },
-    ],
+    relatedDocCodes: [{ code: "8.1_participation", shortLabel: "9번 참여 증빙" }],
   },
   {
     no: 10,
@@ -240,10 +234,18 @@ relatedDocCodes: [
     questionLines: ["위험성평가 결과 개선사항을 도출하였는가?"],
     criteriaText: "*5건 이상(5), 4건 (4), 3건(3), 2건(2), 1건(1), 0건(0)",
     options: makeFivePointOptions([5, 4, 3, 2, 1, 0]),
-    relatedDocCodes: [
-      { code: "8.1_findings", shortLabel: "10번 도출 증빙" },
-      { code: "8.1", shortLabel: "나-4 전체 연동" },
-    ],
+    relatedDocCodes: [{ code: "8.1_findings", shortLabel: "10번 도출 증빙" }],
+  },
+  {
+    no: 11,
+    page: 1,
+    section: "B",
+    maxPoints: 5,
+    questionLines: ["위험성평가 결과 개선실행계획을 충실히 이행하는가?"],
+    criteriaText:
+      "*개선율 100%(5), 80%이상(4), 60%이상(3), 50%이상(2),\n 40%미만(1), 개선사항 無(0)",
+    options: makeFivePointOptions([5, 4, 3, 2, 1, 0]),
+    relatedDocCodes: [{ code: "8.1_execution", shortLabel: "11번 이행 증빙" }],
   },
   {
     no: 11,
@@ -285,7 +287,7 @@ relatedDocCodes: [
     ],
     criteriaText: "*실시(5), 일부 누락(3), 상당부분 누락(1)",
     options: makeFivePointOptions([5, 3, 1]),
-    relatedDocCodes: [{ code: "7.2", shortLabel: "나-3 현장 안전점검" }],
+relatedDocCodes: [{ code: "13.1_machinery", shortLabel: "13번 기계기구 증빙" }],
   },
   {
     no: 14,
@@ -298,7 +300,7 @@ relatedDocCodes: [
     ],
     criteriaText: "*전원 실시(5), 일부 누락(3), 미실시(0)",
     options: makeFivePointOptions([5, 3, 0]),
-    relatedDocCodes: [{ code: "13.1", shortLabel: "다-4 정기·특수검진" }],
+    relatedDocCodes: [{ code: "13.1", shortLabel: "다-4 검진(신규·첨부)" }],
   },
   {
     no: 15,
@@ -310,10 +312,7 @@ relatedDocCodes: [
     ],
     criteriaText: "*최신본 관리(5) 미해당 업체(5), 일부 누락(3), 미비치(0)",
     options: makeFivePointOptions([5, 3, 0]),
-    relatedDocCodes: [
-      { code: "12.2", shortLabel: "다-3 MSDS" },
-      { code: "14.1", shortLabel: "다-5 현장 MSDS 게시" },
-    ],
+    relatedDocCodes: [{ code: "14.1", shortLabel: "다-5 현장 MSDS 게시" }],
   },
   {
     no: 16,
