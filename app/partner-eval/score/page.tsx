@@ -1247,10 +1247,7 @@ body:not(.eval-admin-printing) .score-page-break {
 <button
               type="button"
               className="btn"
-onClick={() => {
-                      setViewerOnlyCode("");
-                      setShowDocViewer(true);
-                    }}
+onClick={() => openDocViewer("")}
               style={{
                 background: "#0284c7",
                 borderColor: "#0284c7",
