@@ -171,6 +171,31 @@ export function sortMachineryItems(
   });
 }
 
+export function summarizeMachineryCounts(items: EvalMachineryItem[]): {
+  total: number;
+  entries: { name: string; count: number }[];
+  summaryText: string;
+} {
+  const countMap = new Map<string, number>();
+  for (const item of items) {
+    const key = (item.item_name || "").trim() || "기타";
+    countMap.set(key, (countMap.get(key) || 0) + 1);
+  }
+  const entries = Array.from(countMap.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => {
+      const rankDiff =
+        getMachineryItemRank(a.name) - getMachineryItemRank(b.name);
+      if (rankDiff !== 0) return rankDiff;
+      return a.name.localeCompare(b.name, "ko");
+    });
+  const total = items.length;
+  const detail = entries.map((e) => `${e.name} ${e.count}`).join(" · ");
+  const summaryText =
+    entries.length > 0 ? `총 ${total}대 (${detail})` : "총 0대";
+  return { total, entries, summaryText };
+}
+
 function getMachineryRightLabel(
   partner: string,
   plant: EvalPlantKey
@@ -214,23 +239,46 @@ export function MachineryLedgerPrintSheets({
   const sortedItems = sortMachineryItems(items);
   const rightLabel = getMachineryRightLabel(partner, plant);
   const plants = getApplicablePlantsForPartner(partner, plant);
-  const pages: { plant: "1공장" | "2공장"; partNo: number; totalParts: number; rows: EvalMachineryItem[] }[] = [];
+  const pages: {
+    plant: "1공장" | "2공장";
+    partNo: number;
+    totalParts: number;
+    rows: EvalMachineryItem[];
+    summary: {
+      total: number;
+      entries: { name: string; count: number }[];
+      summaryText: string;
+    };
+  }[] = [];
 
   for (const p of plants) {
     const list = sortedItems.filter((it) => it.plant === p);
+    const summary = summarizeMachineryCounts(list);
     if (p === "1공장") {
       // 1공장은 1장 시도하되 48건 초과 시만 분할
       const chunkSize = 48;
       const total = Math.max(1, Math.ceil(list.length / chunkSize));
       for (let i = 0; i < total; i++) {
-        pages.push({ plant: p, partNo: i + 1, totalParts: total, rows: list.slice(i * chunkSize, (i + 1) * chunkSize) });
+        pages.push({
+          plant: p,
+          partNo: i + 1,
+          totalParts: total,
+          rows: list.slice(i * chunkSize, (i + 1) * chunkSize),
+          summary,
+        });
       }
     } else {
       // 2공장은 기본 2장 분할
       const chunkSize = Math.max(1, Math.ceil(list.length / 2));
       const total = list.length === 0 ? 1 : Math.ceil(list.length / chunkSize);
       for (let i = 0; i < total; i++) {
-        pages.push({ plant: p, partNo: i + 1, totalParts: total, rows: list.slice(i * chunkSize, (i + 1) * chunkSize) });
+        pages.push({
+          plant: p,
+          partNo: i + 1,
+          totalParts: total,
+          rows: list.slice(i * chunkSize, (i + 1) * chunkSize),
+          summary,
+        });
       }
     }
   }
@@ -245,12 +293,35 @@ export function MachineryLedgerPrintSheets({
             className={idx > 0 ? `print-sheet ${pageBreakClass}` : "print-sheet"}
             style={{ ...sheetBaseStyle, padding: dense ? "9mm 9mm" : "11mm 10mm" }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", borderBottom: "2px solid #0f172a", paddingBottom: 5, marginBottom: 8 }}>
-              <h2 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>
-                유해·위험 기계기구 보유 현황 ({pg.plant}
-                {pg.totalParts > 1 ? ` · ${pg.partNo}/${pg.totalParts}장` : ""})
-              </h2>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "#334155" }}>{rightLabel}</span>
+            <div style={{ borderBottom: "2px solid #0f172a", paddingBottom: dense ? 4 : 5, marginBottom: dense ? 6 : 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 8 }}>
+                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>
+                  유해·위험 기계기구 보유 현황 ({pg.plant}
+                  {pg.totalParts > 1 ? ` · ${pg.partNo}/${pg.totalParts}장` : ""})
+                </h2>
+                <span style={{ fontSize: 11, fontWeight: 700, color: "#334155", whiteSpace: "nowrap" }}>{rightLabel}</span>
+              </div>
+              <div
+                style={{
+                  marginTop: dense ? 2 : 4,
+                  fontSize: dense ? 9 : 10,
+                  fontWeight: 700,
+                  color: "#334155",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: 4,
+                }}
+              >
+                <span style={{ color: "#0f172a" }}>
+                  {pg.totalParts > 1 ? `${pg.plant} 전체 합계` : "보유 합계"} {pg.summary.total}대
+                </span>
+                {pg.summary.entries.length > 0 && (
+                  <span>
+                    ({pg.summary.entries.map((entry) => `${entry.name} ${entry.count}`).join(" · ")})
+                  </span>
+                )}
+              </div>
             </div>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: dense ? 8.8 : 9.6, lineHeight: dense ? 1.2 : 1.3 }}>
               <thead>
