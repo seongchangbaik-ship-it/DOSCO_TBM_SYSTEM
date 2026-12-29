@@ -3077,7 +3077,7 @@ a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTod
                     <th>변동 수량</th>
                     <th>환산 용량(L)</th>
                     <th>반영 후 재고</th>
-                    <th>사유 / 비고</th>
+<th style={{ minWidth: 160, whiteSpace: "nowrap" }}>사유 / 비고</th>
                     <th>위험물안전관리자</th>
                     <th>담당자</th>
                     <th>관리</th>
@@ -3156,7 +3156,19 @@ a.download = `옥외저장소_공장별_재고현황_${latestAuditDate || getTod
                             {Number(lg.after_liters).toLocaleString()}L)
                           </b>
                         </td>
-                        <td>{cleanMemo || "-"}</td>
+<td
+                          title={cleanMemo || ""}
+                          style={{
+                            minWidth: 160,
+                            maxWidth: 230,
+                            whiteSpace: "normal",
+                            wordBreak: "keep-all",
+                            overflowWrap: "break-word",
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          {cleanMemo || "-"}
+                        </td>
                         <td style={{ whiteSpace: "nowrap" }}>
                           {hazmatManager || "-"}
                         </td>
