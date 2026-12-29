@@ -425,8 +425,8 @@ const filtered = teams.filter((t) => t.company_id === company);
       <div className="mobilehero">
         <div style={{ fontSize: 12, opacity: 0.85 }}>DONG-A STEEL · FIELD TBM</div>
         <h1>작업 전 TBM 안전수칙 체크 · 서명</h1>
-        <div style={{ fontSize: 13, opacity: 0.9 }}>
-          금일 위험요인 확인 · 공정 안전수칙 체크 · 본인 서명
+<div style={{ fontSize: 13, opacity: 0.9 }}>
+          금주 위험요인 확인 · 공정 안전수칙 체크 · 본인 서명
         </div>
       </div>
 
@@ -457,8 +457,8 @@ const filtered = teams.filter((t) => t.company_id === company);
           }}
         >
 <div className="row between" style={{ marginBottom: 6 }}>
-            <b style={{ fontSize: 14, color: "#1e3a8a" }}>
-              📋 오늘의 현장 TBM 브리핑 ({selectedCompanyName} ·{" "}
+<b style={{ fontSize: 14, color: "#1e3a8a" }}>
+              📋 금주 현장 TBM 브리핑 ({selectedCompanyName} ·{" "}
               {formatTeamLabel(selectedTeamObj?.name)})
             </b>
             {briefing ? (
@@ -497,8 +497,8 @@ const filtered = teams.filter((t) => t.company_id === company);
                   color: "#0f172a",
                 }}
               >
-                <div style={{ fontSize: 12, fontWeight: 700, color: "#dc2626", marginBottom: 3 }}>
-                  ⚠️ 금일 주요 작업 및 중점 위험요인·안전대책
+<div style={{ fontSize: 12, fontWeight: 700, color: "#dc2626", marginBottom: 3 }}>
+                  ⚠️ 금주 주요 작업 및 중점 위험요인·안전대책
                 </div>
                 {briefing.daily_hazard || "공정별 중점 안전수칙 준수"}
               </div>
@@ -616,8 +616,8 @@ const filtered = teams.filter((t) => t.company_id === company);
                     {selectedRules.length}개 선택됨 (최소 {minRequired}개)
                   </span>
                 </div>
-                <p style={{ fontSize: 12, color: "#1d4ed8", margin: "0 0 10px 0" }}>
-                  오늘 본인 작업에 해당하는 핵심 안전수칙을 직접 <b>{minRequired}개 이상</b> 체크해 주세요.
+<p style={{ fontSize: 12, color: "#1d4ed8", margin: "0 0 10px 0" }}>
+                  금주 본인 작업에 해당하는 핵심 안전수칙을 직접 <b>{minRequired}개 이상</b> 체크해 주세요.
                 </p>
                 <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
                   {applicableRules.map((rule) => {
@@ -655,8 +655,8 @@ const filtered = teams.filter((t) => t.company_id === company);
           <div className="card section">
             <h3 style={{ marginTop: 0 }}>2. 작업 전 안전·건강 확인 및 서명</h3>
 
-            {[
-              "조장이 안내한 금일 작업 위험요인 및 안전대책을 확인했습니다.",
+{[
+              "조장이 안내한 금주 작업 위험요인 및 안전대책을 확인했습니다.",
               "작업 전 개인보호구 착용 및 건강상태(음주·피로 등)에 이상이 없습니다.",
               "작업 중 위험요인 발견 시 즉시 작업중지 및 보고하겠습니다.",
             ].map((s, i) => (

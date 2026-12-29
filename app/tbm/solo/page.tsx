@@ -352,8 +352,8 @@ function SoloTbmForm() {
         </div>
       ) : (
         <>
-          <div className="card section">
-            <h3 style={{ marginTop: 0 }}>1. 작성자 및 본인 건강상태</h3>
+<div className="card section">
+            <h3 style={{ marginTop: 0 }}>1. 작성자 및 금주 건강·보호구 자가점검</h3>
             <div className="field">
               <label>작성자 성명</label>
               <input
@@ -382,10 +382,10 @@ function SoloTbmForm() {
             </div>
           </div>
 
-          <div className="card section">
-            <h3 style={{ marginTop: 0 }}>2. 오늘 작업 위험요인 및 안전대책 (매주 기본값 자동 반영)</h3>
+<div className="card section">
+            <h3 style={{ marginTop: 0 }}>2. 금주 중점 위험요인 및 안전대책 (매주 기본값 자동 반영)</h3>
             <div className="field">
-              <label>주요 작업 및 위험요인</label>
+              <label>금주 주요 작업 및 위험요인</label>
               <textarea
                 value={hazardText}
                 onChange={(e) => setHazardText(e.target.value)}

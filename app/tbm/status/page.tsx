@@ -152,7 +152,7 @@ export default function TbmStatusPage() {
 
   async function shareRegularToKakaoOrMobile() {
     if (!shareModal) return;
-    const text = `[DOSCO 현장 TBM 서명 요청]\n• 업체/조: ${shareModal.companyName} / ${shareModal.teamName}\n• 일시: ${shareModal.dateTimeText}\n• 금일 위험요인: ${shareModal.hazardText}\n\n아래 링크를 눌러 공정 안전수칙 체크 및 본인 서명을 완료해 주세요.\n${shareModal.shareUrl}`;
+const text = `[DOSCO 현장 TBM 서명 요청]\n• 업체/조: ${shareModal.companyName} / ${shareModal.teamName}\n• 일시: ${shareModal.dateTimeText}\n• 금주 위험요인: ${shareModal.hazardText}\n\n아래 링크를 눌러 공정 안전수칙 체크 및 본인 서명을 완료해 주세요.\n${shareModal.shareUrl}`;
 
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
@@ -1616,9 +1616,9 @@ async function copyMissingTeamsNotice() {
                       <td colSpan={3}>{selectedRegular.topic}</td>
                     </tr>
                   )}
-                  <tr>
+<tr>
                     <th className="tbm-sheet-label" style={{ background: "#f1f5f9" }}>
-                      금일 주요 작업 및
+                      금주 주요 작업 및
                       <br />
                       위험요인·안전대책
                     </th>
