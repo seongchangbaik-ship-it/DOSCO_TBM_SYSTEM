@@ -301,27 +301,29 @@ export function MachineryLedgerPrintSheets({
                 </h2>
                 <span style={{ fontSize: 11, fontWeight: 700, color: "#334155", whiteSpace: "nowrap" }}>{rightLabel}</span>
               </div>
-              <div
-                style={{
-                  marginTop: dense ? 2 : 4,
-                  fontSize: dense ? 9 : 10,
-                  fontWeight: 700,
-                  color: "#334155",
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  gap: 4,
-                }}
-              >
-                <span style={{ color: "#0f172a" }}>
-                  {pg.totalParts > 1 ? `${pg.plant} 전체 합계` : "보유 합계"} {pg.summary.total}대
-                </span>
-                {pg.summary.entries.length > 0 && (
-                  <span>
-                    ({pg.summary.entries.map((entry) => `${entry.name} ${entry.count}`).join(" · ")})
+{pg.partNo === 1 && (
+                <div
+                  style={{
+                    marginTop: dense ? 2 : 4,
+                    fontSize: dense ? 9 : 10,
+                    fontWeight: 700,
+                    color: "#334155",
+                    display: "flex",
+                    flexWrap: "wrap",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  <span style={{ color: "#0f172a" }}>
+                    {pg.plant} 전체 합계 {pg.summary.total}대
                   </span>
-                )}
-              </div>
+                  {pg.summary.entries.length > 0 && (
+                    <span>
+                      ({pg.summary.entries.map((entry) => `${entry.name} ${entry.count}`).join(" · ")})
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: dense ? 8.8 : 9.6, lineHeight: dense ? 1.2 : 1.3 }}>
               <thead>
