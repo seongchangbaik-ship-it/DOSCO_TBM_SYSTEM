@@ -1247,15 +1247,10 @@ body:not(.eval-admin-printing) .score-page-break {
 <button
               type="button"
               className="btn"
-              onClick={() => {
-                if (!docRow) {
-                  alert(
-                    "아직 저장된 업체 평가서류가 없습니다. 협력업체 화면에서 임시저장 또는 제출 후 다시 확인해 주세요."
-                  );
-                  return;
-                }
-                openDocViewer("");
-              }}
+onClick={() => {
+                      setViewerOnlyCode("");
+                      setShowDocViewer(true);
+                    }}
               style={{
                 background: "#0284c7",
                 borderColor: "#0284c7",

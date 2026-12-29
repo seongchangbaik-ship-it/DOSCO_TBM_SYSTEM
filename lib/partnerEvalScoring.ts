@@ -156,7 +156,7 @@ export const SAFETY_SCORE_ITEMS: SafetyScoreItemDef[] = [
     ],
     criteriaText: "*분기별 6시간 이상(전원)(5), 일부 인원 누락(3), 미실시(0)",
     options: makeFivePointOptions([5, 3, 0]),
-relatedDocCodes: [{ code: "1.2", shortLabel: "가-2 교육계획" }],
+relatedDocCodes: [{ code: "4.1", shortLabel: "나-1 교육결과" }],
   },
   {
     no: 5,

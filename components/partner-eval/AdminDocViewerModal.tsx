@@ -414,25 +414,46 @@ const submittedLabel = docRow?.submitted_at
           pageBreakClass="page-break-before"
         />
       ) : (
-        <EvalPrintBundle
-          campaign={campaign}
-          partner={partner}
-          plant={plant}
-          ceoName={ceoName}
-          submittedAt={docRow?.submitted_at || null}
-          checkStatuses={mergedChecks}
-          docPayloads={mergedPayloads}
-          includeCover={onlyCode ? false : includeCover}
-          includeChecklist={onlyCode ? false : includeChecklist}
-          includeDocs={onlyCode ? onlyCode !== "6.1" : includeDocs}
-          ppeExtraBlankRows={ppeExtraBlankRows}
-          includeActivityLog={onlyCode ? onlyCode === "6.1" : includeActivityLog}
-          includePatrolSummary={false}
-          patrolSummary={null}
-          sharedFilesByCode={sharedFilesByCode}
-          onlyCode={onlyCode || undefined}
-          machineryItems={machineryItems}
-        />
+        <>
+          <EvalPrintBundle
+            campaign={campaign}
+            partner={partner}
+            plant={plant}
+            ceoName={ceoName}
+            submittedAt={docRow?.submitted_at || null}
+            checkStatuses={mergedChecks}
+            docPayloads={mergedPayloads}
+            includeCover={onlyCode ? false : includeCover}
+            includeChecklist={onlyCode ? false : includeChecklist}
+            includeDocs={onlyCode ? onlyCode !== "6.1" : includeDocs}
+            ppeExtraBlankRows={ppeExtraBlankRows}
+            includeActivityLog={onlyCode ? onlyCode === "6.1" : includeActivityLog}
+            includePatrolSummary={false}
+            patrolSummary={null}
+            sharedFilesByCode={sharedFilesByCode}
+            onlyCode={onlyCode || undefined}
+            machineryItems={machineryItems}
+          />
+          {!onlyCode && includeDocs && machineryItems.length > 0 && (
+            <MachineryLedgerPrintSheets
+              items={machineryItems}
+              partner={partner}
+              plant={plant}
+              sheetBaseStyle={{
+                background: "#ffffff",
+                color: "#0f172a",
+                width: "210mm",
+                maxWidth: "100%",
+                margin: "0 auto 18px auto",
+                boxSizing: "border-box",
+                borderRadius: 6,
+                border: "1px solid #cbd5e1",
+                boxShadow: "0 4px 16px rgba(15, 23, 42, 0.14)",
+              }}
+              pageBreakClass="page-break-before"
+            />
+          )}
+        </>
       )}
     </div>
   );
