@@ -1682,7 +1682,7 @@ function SafetyScorePageContent() {
                 flexWrap: "wrap",
               }}
             >
-              <label
+<label
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -1691,14 +1691,31 @@ function SafetyScorePageContent() {
                   fontWeight: 800,
                 }}
               >
-                평가일자:
+                평가일자{viewerStep !== 1 ? " (1차 기준 고정)" : ""}:
                 <input
                   type="date"
                   className="input"
-                  disabled={!isFormEditable}
+                  disabled={!isFormEditable || viewerStep !== 1}
+                  readOnly={viewerStep !== 1}
+                  title={
+                    viewerStep !== 1
+                      ? "평가일자는 1차 평가자의 평가일자로 고정됩니다."
+                      : undefined
+                  }
                   value={evalDate}
-                  onChange={(e) => setEvalDate(e.target.value)}
-                  style={{ width: 148, padding: "5px 8px", fontSize: 12.5 }}
+                  onChange={(e) => {
+                    if (viewerStep === 1) {
+                      setEvalDate(e.target.value);
+                    }
+                  }}
+                  style={{
+                    width: 148,
+                    padding: "5px 8px",
+                    fontSize: 12.5,
+                    background: viewerStep !== 1 ? "#f1f5f9" : undefined,
+                    color: viewerStep !== 1 ? "#475569" : undefined,
+                    cursor: viewerStep !== 1 ? "not-allowed" : undefined,
+                  }}
                 />
               </label>
 
