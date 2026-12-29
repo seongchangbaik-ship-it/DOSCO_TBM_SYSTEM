@@ -48,6 +48,12 @@ const STEP_ROLE_LABELS: Record<EvaluatorStep, string> = {
   3: "3차 최종 평가자 (공장장)",
 };
 
+const DEFAULT_EVALUATOR_NAMES: Record<EvaluatorStep, string> = {
+  1: "백승창",
+  2: "박일동",
+  3: "김동주",
+};
+
 function getTodayYmd(): string {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -706,8 +712,8 @@ function SafetyScorePageContent() {
         : step === 2
         ? row.eval2_name
         : row.eval3_name;
-    setDraftScores({ ...(stepScores || {}) });
-    setEvaluatorName(stepName || "");
+setDraftScores({ ...(stepScores || {}) });
+    setEvaluatorName((stepName || "").trim() || DEFAULT_EVALUATOR_NAMES[step]);
     setEvalDate(row.eval_date || getTodayYmd());
   }
 
