@@ -147,10 +147,10 @@ const [mounted, setMounted] = useState(false);
     ...(docRow?.doc_payloads || {}),
   };
 
-  const submittedLabel = docRow?.submitted_at
+const submittedLabel = docRow?.submitted_at
     ? `제출완료 (${docRow.submitted_at.slice(0, 16).replace("T", " ")})`
     : docRow
-    ? "임시저장본 (미제출)"
+    ? "임시저장본 (수정 반영 전 · 재제출 권장)"
     : "미작성 (기본 양식)";
 
   const modalNode = (

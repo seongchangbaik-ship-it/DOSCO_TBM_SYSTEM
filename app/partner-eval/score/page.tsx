@@ -1244,10 +1244,18 @@ body:not(.eval-admin-printing) .score-page-break {
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
+<button
               type="button"
               className="btn"
-              onClick={() => openDocViewer("")}
+              onClick={() => {
+                if (!docRow) {
+                  alert(
+                    "아직 저장된 업체 평가서류가 없습니다. 협력업체 화면에서 임시저장 또는 제출 후 다시 확인해 주세요."
+                  );
+                  return;
+                }
+                openDocViewer("");
+              }}
               style={{
                 background: "#0284c7",
                 borderColor: "#0284c7",
