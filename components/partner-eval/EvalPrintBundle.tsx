@@ -355,7 +355,13 @@ const RISK_SUB_CODES: Record<string, string> = {
   }
 
 function showItemPhotos(code: string): boolean {
-    if (onlyCode) return onlyCode === code;
+    if (onlyCode) {
+      if (onlyCode === code) return true;
+      if (code === "8.1" && RISK_SUB_CODE_KEYS.indexOf(onlyCode) !== -1) {
+        return false;
+      }
+      return false;
+    }
     if (code === "6.1") return includeActivityLog;
     return includeDocs;
   }

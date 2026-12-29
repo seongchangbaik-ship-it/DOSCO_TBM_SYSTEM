@@ -1057,6 +1057,17 @@ function handleOpenPrintPreview() {
     savedScrollYRef.current =
       typeof window !== "undefined" ? window.scrollY : 0;
     setPreviewOnlyItem(null);
+    if (
+      !printIncludeCover &&
+      !printIncludeChecklist &&
+      !printIncludeDocs &&
+      !printIncludeActivityLog
+    ) {
+      setPrintIncludeCover(true);
+      setPrintIncludeChecklist(true);
+      setPrintIncludeDocs(true);
+      setPrintIncludeActivityLog(true);
+    }
     setShowPrintPreview(true);
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3526,7 +3537,7 @@ flexShrink: 0,
             submittedAt={docMeta?.submitted_at || null}
             checkStatuses={checkStatuses}
             docPayloads={docPayloads}
-includeCover={previewOnlyItem ? false : printIncludeCover}
+            includeCover={previewOnlyItem ? false : printIncludeCover}
             includeChecklist={previewOnlyItem ? false : printIncludeChecklist}
             includeDocs={
               previewOnlyItem
@@ -3542,7 +3553,7 @@ includeCover={previewOnlyItem ? false : printIncludeCover}
             includePatrolSummary={false}
             patrolSummary={null}
             onlyCode={previewOnlyItem?.code}
-sharedFilesByCode={(() => {
+            sharedFilesByCode={(() => {
               const slotKey = makeSharedFileKey(
                 pinProfile?.partner || metaInfo?.partner || "",
                 pinProfile?.plant || metaInfo?.plant || "전체"
