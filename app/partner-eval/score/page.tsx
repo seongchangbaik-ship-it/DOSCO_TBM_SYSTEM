@@ -23,12 +23,19 @@ import {
 import AdminDocViewerModal from "@/components/partner-eval/AdminDocViewerModal";
 
 type EvaluatorStep = 1 | 2 | 3;
+type SafetyCommentMap = Record<string, string>;
+
+type EvalSafetyScoreRowWithComments = EvalSafetyScoreRow & {
+  eval1_comments?: SafetyCommentMap | null;
+  eval2_comments?: SafetyCommentMap | null;
+  eval3_comments?: SafetyCommentMap | null;
+};
 
 interface ScoreLoadResponse {
   ok: boolean;
   message?: string;
   viewer_step?: EvaluatorStep;
-  score?: EvalSafetyScoreRow;
+  score?: EvalSafetyScoreRowWithComments;
   campaign?: EvalCampaignRow;
   ceo_name?: string;
   doc?: EvalCompanyDocRow | null;
@@ -39,7 +46,7 @@ interface ScoreSaveResponse {
   ok: boolean;
   message?: string;
   viewer_step?: EvaluatorStep;
-  score?: EvalSafetyScoreRow;
+  score?: EvalSafetyScoreRowWithComments;
 }
 
 const STEP_ROLE_LABELS: Record<EvaluatorStep, string> = {
@@ -60,7 +67,10 @@ function getTodayYmd(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function formatEvalDateDots(ymd: string | null | undefined, fallbackYear: number): string {
+function formatEvalDateDots(
+  ymd: string | null | undefined,
+  fallbackYear: number
+): string {
   if (!ymd) return `${fallbackYear}.   .   .`;
   const parts = ymd.split("-");
   if (parts.length !== 3) return ymd;
@@ -79,6 +89,33 @@ function formatDateTimeKo(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
     d.getHours()
   )}:${pad(d.getMinutes())}`;
+}
+
+function normalizeScoreMap(raw: unknown): SafetyScoreMap {
+  if (!raw || typeof raw !== "object") return {};
+  const out: SafetyScoreMap = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === "number" && Number.isFinite(v)) {
+      out[k] = v;
+    } else if (typeof v === "string" && v.trim() !== "") {
+      const parsed = Number(v);
+      if (Number.isFinite(parsed)) {
+        out[k] = parsed;
+      }
+    }
+  }
+  return out;
+}
+
+function normalizeCommentMap(raw: unknown): SafetyCommentMap {
+  if (!raw || typeof raw !== "object") return {};
+  const out: SafetyCommentMap = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === "string" && v.trim() !== "") {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 async function copyText(text: string): Promise<boolean> {
@@ -113,55 +150,62 @@ function OfficialSheetPages({
   evalYear,
   activeStep,
   draftScores,
+  draftComments,
   isDraftActive,
   showNamesInApproval,
 }: {
-  scoreRow: EvalSafetyScoreRow;
+  scoreRow: EvalSafetyScoreRowWithComments;
   partner: string;
   evalDate: string;
   evalYear: number;
   activeStep: EvaluatorStep;
   draftScores: SafetyScoreMap;
+  draftComments: SafetyCommentMap;
   isDraftActive: boolean;
   showNamesInApproval: boolean;
 }) {
+  const saved1 = normalizeScoreMap(scoreRow.eval1_scores);
+  const saved2 = normalizeScoreMap(scoreRow.eval2_scores);
+  const saved3 = normalizeScoreMap(scoreRow.eval3_scores);
+
   const s1Map =
-    isDraftActive && activeStep === 1
-      ? draftScores
-      : scoreRow.eval1_scores || {};
+    isDraftActive && activeStep === 1 ? { ...saved1, ...draftScores } : saved1;
   const s2Map =
-    isDraftActive && activeStep === 2
-      ? draftScores
-      : scoreRow.eval2_scores || {};
+    isDraftActive && activeStep === 2 ? { ...saved2, ...draftScores } : saved2;
   const s3Map =
+    isDraftActive && activeStep === 3 ? { ...saved3, ...draftScores } : saved3;
+
+  const cm1Map =
+    isDraftActive && activeStep === 1
+      ? draftComments
+      : normalizeCommentMap(scoreRow.eval1_comments);
+  const cm2Map =
+    isDraftActive && activeStep === 2
+      ? draftComments
+      : normalizeCommentMap(scoreRow.eval2_comments);
+  const cm3Map =
     isDraftActive && activeStep === 3
-      ? draftScores
-      : scoreRow.eval3_scores || {};
+      ? draftComments
+      : normalizeCommentMap(scoreRow.eval3_comments);
 
   const c1 = calculateScoreMapTotal(s1Map);
   const c2 = calculateScoreMapTotal(s2Map);
   const c3 = calculateScoreMapTotal(s3Map);
 
-const tot1 =
-    isDraftActive && activeStep === 1
-      ? c1.total
-      : c1.answeredCount > 0
+  const tot1 =
+    c1.answeredCount > 0
       ? c1.total
       : isValidScoreNumber(scoreRow.eval1_total)
       ? scoreRow.eval1_total
       : null;
   const tot2 =
-    isDraftActive && activeStep === 2
-      ? c2.total
-      : c2.answeredCount > 0
+    c2.answeredCount > 0
       ? c2.total
       : isValidScoreNumber(scoreRow.eval2_total)
       ? scoreRow.eval2_total
       : null;
   const tot3 =
-    isDraftActive && activeStep === 3
-      ? c3.total
-      : c3.answeredCount > 0
+    c3.answeredCount > 0
       ? c3.total
       : isValidScoreNumber(scoreRow.eval3_total)
       ? scoreRow.eval3_total
@@ -169,6 +213,19 @@ const tot1 =
 
   const page1Items = SAFETY_SCORE_ITEMS.filter((it) => it.page === 1);
   const page2Items = SAFETY_SCORE_ITEMS.filter((it) => it.page === 2);
+
+  const commentSummaryRows = SAFETY_SCORE_ITEMS.map((it) => {
+    const k = String(it.no);
+    const notes: string[] = [];
+    if (cm1Map[k]?.trim()) notes.push(`1차: ${cm1Map[k].trim()}`);
+    if (cm2Map[k]?.trim()) notes.push(`2차: ${cm2Map[k].trim()}`);
+    if (cm3Map[k]?.trim()) notes.push(`3차: ${cm3Map[k].trim()}`);
+    return {
+      no: it.no,
+      title: it.questionLines[0] || `${it.no}번 문항`,
+      text: notes.join(" / "),
+    };
+  }).filter((r) => r.text.length > 0);
 
   const CELL_BORDER = "1px solid #0f172a";
 
@@ -230,10 +287,10 @@ const tot1 =
             padding: "6px 2px",
             textAlign: "center",
             fontWeight: 700,
-            fontSize: 11,
+            fontSize: 10.5,
           }}
         >
-          평점
+          1차 평점
         </th>
         <th
           style={{
@@ -241,10 +298,10 @@ const tot1 =
             padding: "6px 2px",
             textAlign: "center",
             fontWeight: 700,
-            fontSize: 11,
+            fontSize: 10.5,
           }}
         >
-          평점
+          2차 평점
         </th>
         <th
           style={{
@@ -252,10 +309,10 @@ const tot1 =
             padding: "6px 2px",
             textAlign: "center",
             fontWeight: 700,
-            fontSize: 11,
+            fontSize: 10.5,
           }}
         >
-          평점
+          3차 평점
         </th>
       </tr>
     </thead>
@@ -483,7 +540,7 @@ const tot1 =
                   textAlign: "center",
                 }}
               >
-                평가자
+                1차 평가자
               </th>
               <th
                 style={{
@@ -494,7 +551,7 @@ const tot1 =
                   textAlign: "center",
                 }}
               >
-                평가자
+                2차 평가자
               </th>
               <th
                 style={{
@@ -505,7 +562,7 @@ const tot1 =
                   textAlign: "center",
                 }}
               >
-                평가자
+                3차 평가자
               </th>
             </tr>
             <tr>
@@ -531,7 +588,7 @@ const tot1 =
                   textAlign: "center",
                 }}
               >
-<span
+                <span
                   style={{
                     display: "inline-block",
                     borderBottom: "1.5px solid #0f172a",
@@ -545,15 +602,15 @@ const tot1 =
               </td>
               {renderSignatureCell(
                 scoreRow.eval1_signature,
-                scoreRow.eval1_name
+                (scoreRow.eval1_name || "").trim() || DEFAULT_EVALUATOR_NAMES[1]
               )}
               {renderSignatureCell(
                 scoreRow.eval2_signature,
-                scoreRow.eval2_name
+                (scoreRow.eval2_name || "").trim() || DEFAULT_EVALUATOR_NAMES[2]
               )}
               {renderSignatureCell(
                 scoreRow.eval3_signature,
-                scoreRow.eval3_name
+                (scoreRow.eval3_name || "").trim() || DEFAULT_EVALUATOR_NAMES[3]
               )}
             </tr>
           </tbody>
@@ -574,7 +631,7 @@ const tot1 =
         </table>
       </section>
 
-      {/* ========== 2페이지 (12~19번 + 합계) ========== */}
+      {/* ========== 2페이지 (12~19번 + 합계 + 감점 사유 비고 요약) ========== */}
       <section className="score-a4-sheet score-page-break">
         <table
           style={{
@@ -650,6 +707,28 @@ const tot1 =
             </tr>
           </tbody>
         </table>
+
+        {commentSummaryRows.length > 0 && (
+          <div
+            style={{
+              marginTop: 8,
+              border: "1px solid #0f172a",
+              padding: "6px 8px",
+              fontSize: 9.8,
+              lineHeight: 1.4,
+              color: "#0f172a",
+            }}
+          >
+            <div style={{ fontWeight: 900, marginBottom: 3 }}>
+              ■ 감점 사유 및 평가자 비고 요약
+            </div>
+            {commentSummaryRows.map((row) => (
+              <div key={`cm_sum_${row.no}`} style={{ marginBottom: 2 }}>
+                <b>[{row.no}번]</b> {row.text}
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -663,7 +742,8 @@ function SafetyScorePageContent() {
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string>("");
   const [viewerStep, setViewerStep] = useState<EvaluatorStep>(1);
-  const [scoreRow, setScoreRow] = useState<EvalSafetyScoreRow | null>(null);
+  const [scoreRow, setScoreRow] =
+    useState<EvalSafetyScoreRowWithComments | null>(null);
   const [campaign, setCampaign] = useState<EvalCampaignRow | null>(null);
   const [ceoName, setCeoName] = useState<string>("");
   const [docRow, setDocRow] = useState<EvalCompanyDocRow | null>(null);
@@ -671,8 +751,9 @@ function SafetyScorePageContent() {
     []
   );
 
-  // 현재 차수 입력 상태
+  // 현재 차수 입력 상태 (점수 + 감점 비고 코멘트)
   const [draftScores, setDraftScores] = useState<SafetyScoreMap>({});
+  const [draftComments, setDraftComments] = useState<SafetyCommentMap>({});
   const [evaluatorName, setEvaluatorName] = useState<string>("");
   const [evalDate, setEvalDate] = useState<string>(getTodayYmd());
   const [isEditing, setIsEditing] = useState<boolean>(false);
@@ -705,20 +786,31 @@ function SafetyScorePageContent() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  function syncDraftFromRow(row: EvalSafetyScoreRow, step: EvaluatorStep) {
+  function syncDraftFromRow(
+    row: EvalSafetyScoreRowWithComments,
+    step: EvaluatorStep
+  ) {
     const stepScores =
       step === 1
         ? row.eval1_scores
         : step === 2
         ? row.eval2_scores
         : row.eval3_scores;
+    const stepComments =
+      step === 1
+        ? row.eval1_comments
+        : step === 2
+        ? row.eval2_comments
+        : row.eval3_comments;
     const stepName =
       step === 1
         ? row.eval1_name
         : step === 2
         ? row.eval2_name
         : row.eval3_name;
-setDraftScores({ ...(stepScores || {}) });
+
+    setDraftScores(normalizeScoreMap(stepScores));
+    setDraftComments(normalizeCommentMap(stepComments));
     setEvaluatorName((stepName || "").trim() || DEFAULT_EVALUATOR_NAMES[step]);
     setEvalDate(row.eval_date || getTodayYmd());
   }
@@ -898,6 +990,11 @@ setDraftScores({ ...(stepScores || {}) });
     calculateScoreMapTotal(draftScores);
   const summary = summarizeSafetyScoreRow(scoreRow);
 
+  const prev1Scores = normalizeScoreMap(scoreRow.eval1_scores);
+  const prev2Scores = normalizeScoreMap(scoreRow.eval2_scores);
+  const prev1Comments = normalizeCommentMap(scoreRow.eval1_comments);
+  const prev2Comments = normalizeCommentMap(scoreRow.eval2_comments);
+
   const linkedRiskFiles = buildLinkedRiskFilesForSlot(
     riskCampaigns,
     campaign,
@@ -905,11 +1002,73 @@ setDraftScores({ ...(stepScores || {}) });
     scoreRow.plant
   );
 
+  function buildCleanedCommentsForSave(): SafetyCommentMap {
+    const cleaned: SafetyCommentMap = {};
+    for (const item of SAFETY_SCORE_ITEMS) {
+      const k = String(item.no);
+      const val = draftScores[k];
+      const text = (draftComments[k] || "").trim();
+      if (!text) continue;
+      if (!isValidScoreNumber(val) || val < item.maxPoints || val <= 0) {
+        cleaned[k] = text;
+      }
+    }
+    return cleaned;
+  }
+
+  async function callSaveRpc(params: {
+    scores: SafetyScoreMap;
+    comments: SafetyCommentMap;
+    total: number | null;
+    signature: string;
+    submit: boolean;
+  }) {
+    const resolvedName =
+      evaluatorName.trim() || DEFAULT_EVALUATOR_NAMES[viewerStep];
+
+    const firstTry = await supabase.rpc("eval_score_save_by_token", {
+      p_token: token,
+      p_name: resolvedName,
+      p_scores: params.scores,
+      p_total: params.total,
+      p_signature: params.signature,
+      p_eval_date: evalDate || null,
+      p_submit: params.submit,
+      p_comments: params.comments,
+    });
+
+    if (
+      firstTry.error &&
+      (firstTry.error.message.includes("p_comments") ||
+        firstTry.error.message.includes("function public.eval_score_save_by_token"))
+    ) {
+      return supabase.rpc("eval_score_save_by_token", {
+        p_token: token,
+        p_name: resolvedName,
+        p_scores: params.scores,
+        p_total: params.total,
+        p_signature: params.signature,
+        p_eval_date: evalDate || null,
+        p_submit: params.submit,
+      });
+    }
+
+    return firstTry;
+  }
+
   function handleSelectScore(itemNo: number, val: number) {
     if (!isFormEditable) return;
     setDraftScores((prev) => ({
       ...prev,
       [String(itemNo)]: val,
+    }));
+  }
+
+  function handleChangeComment(itemNo: number, text: string) {
+    if (!isFormEditable) return;
+    setDraftComments((prev) => ({
+      ...prev,
+      [String(itemNo)]: text,
     }));
   }
 
@@ -920,15 +1079,14 @@ setDraftScores({ ...(stepScores || {}) });
 
   async function handleSaveDraft() {
     if (saving || !scoreRow) return;
+    const cleanedComments = buildCleanedCommentsForSave();
     setSaving(true);
-    const { data, error } = await supabase.rpc("eval_score_save_by_token", {
-      p_token: token,
-      p_name: evaluatorName.trim(),
-      p_scores: draftScores,
-      p_total: answeredCount > 0 ? draftTotal : null,
-      p_signature: "",
-      p_eval_date: evalDate || null,
-      p_submit: false,
+    const { data, error } = await callSaveRpc({
+      scores: draftScores,
+      comments: cleanedComments,
+      total: answeredCount > 0 ? draftTotal : null,
+      signature: "",
+      submit: false,
     });
     setSaving(false);
 
@@ -944,10 +1102,19 @@ setDraftScores({ ...(stepScores || {}) });
       });
       return;
     }
-    setScoreRow(res.score);
+
+    const updatedRow: EvalSafetyScoreRowWithComments = {
+      ...res.score,
+      ...(viewerStep === 1
+        ? { eval1_comments: res.score.eval1_comments ?? cleanedComments }
+        : viewerStep === 2
+        ? { eval2_comments: res.score.eval2_comments ?? cleanedComments }
+        : { eval3_comments: res.score.eval3_comments ?? cleanedComments }),
+    };
+    setScoreRow(updatedRow);
     setToast({
       type: "success",
-      text: `임시저장 완료 (${answeredCount} / ${SAFETY_SCORE_ITEMS.length}문항)`,
+      text: `임시저장 완료 (${answeredCount} / ${SAFETY_SCORE_ITEMS.length}문항 · 현재 ${draftTotal}점)`,
     });
   }
 
@@ -985,15 +1152,14 @@ setDraftScores({ ...(stepScores || {}) });
       sigDataUrl = canvasRef.current.toDataURL("image/png");
     }
 
+    const cleanedComments = buildCleanedCommentsForSave();
     setSaving(true);
-    const { data, error } = await supabase.rpc("eval_score_save_by_token", {
-      p_token: token,
-      p_name: evaluatorName.trim(),
-      p_scores: draftScores,
-      p_total: draftTotal,
-      p_signature: sigDataUrl,
-      p_eval_date: evalDate || null,
-      p_submit: true,
+    const { data, error } = await callSaveRpc({
+      scores: draftScores,
+      comments: cleanedComments,
+      total: draftTotal,
+      signature: sigDataUrl,
+      submit: true,
     });
     setSaving(false);
 
@@ -1007,7 +1173,15 @@ setDraftScores({ ...(stepScores || {}) });
       return;
     }
 
-    setScoreRow(res.score);
+    const updatedRow: EvalSafetyScoreRowWithComments = {
+      ...res.score,
+      ...(viewerStep === 1
+        ? { eval1_comments: res.score.eval1_comments ?? cleanedComments }
+        : viewerStep === 2
+        ? { eval2_comments: res.score.eval2_comments ?? cleanedComments }
+        : { eval3_comments: res.score.eval3_comments ?? cleanedComments }),
+    };
+    setScoreRow(updatedRow);
     setSignModalOpen(false);
     setIsEditing(false);
     setPrintPreviewMode(false);
@@ -1018,7 +1192,10 @@ setDraftScores({ ...(stepScores || {}) });
     });
   }
 
-  async function handleCopyNextStepLink(targetStep: 2 | 3, withMessage: boolean) {
+  async function handleCopyNextStepLink(
+    targetStep: 2 | 3,
+    withMessage: boolean
+  ) {
     if (!scoreRow || !campaign) return;
     const origin =
       typeof window !== "undefined"
@@ -1035,7 +1212,7 @@ setDraftScores({ ...(stepScores || {}) });
           `평가 단계: ${roleTitle}`,
           `평가 링크: ${url}`,
           "",
-          "※ 위 링크에서 [제출된 평가서류 보기]로 서류를 확인하신 뒤 평점 입력 및 서명 제출을 부탁드립니다.",
+          "※ 위 링크에서 [제출된 평가서류 전체 보기]로 서류와 이전 평가자의 감점 비고를 확인하신 뒤 평점 입력 및 서명 제출을 부탁드립니다.",
         ].join("\n")
       : url;
 
@@ -1057,7 +1234,7 @@ setDraftScores({ ...(stepScores || {}) });
     try {
       window.close();
     } catch {
-      // 브라우저 정책으로 창 닫기가 제한된 경우 종료 완료 화면 표시
+      // ignore
     }
   }
 
@@ -1112,7 +1289,7 @@ setDraftScores({ ...(stepScores || {}) });
       }}
     >
       <style>{`
-.score-a4-sheet {
+        .score-a4-sheet {
           background: #ffffff;
           color: #0f172a;
           width: 210mm;
@@ -1157,18 +1334,9 @@ setDraftScores({ ...(stepScores || {}) });
             border-radius: 0 !important;
             box-shadow: none !important;
           }
-body:not(.eval-admin-printing) .score-page-break {
+          body:not(.eval-admin-printing) .score-page-break {
             page-break-before: always !important;
             break-before: page !important;
-          }
-          body:not(.eval-admin-printing) .score-a4-sheet table {
-            font-size: 9.2px !important;
-            line-height: 1.24 !important;
-          }
-          body:not(.eval-admin-printing) .score-a4-sheet th,
-          body:not(.eval-admin-printing) .score-a4-sheet td {
-            padding-top: 3px !important;
-            padding-bottom: 3px !important;
           }
           body:not(.eval-admin-printing) .score-a4-sheet table {
             font-size: 9.2px !important;
@@ -1249,17 +1417,23 @@ body:not(.eval-admin-printing) .score-page-break {
             </div>
             <div style={{ fontSize: 11.5, color: "#94a3b8", marginTop: 2 }}>
               {campaign.title} · 업체 서류 상태:{" "}
-              <b style={{ color: docRow?.submitted_at ? "#4ade80" : "#fbbf24" }}>
-                {docRow?.submitted_at ? "제출완료" : docRow ? "임시저장본" : "미제출"}
+              <b
+                style={{ color: docRow?.submitted_at ? "#4ade80" : "#fbbf24" }}
+              >
+                {docRow?.submitted_at
+                  ? "제출완료"
+                  : docRow
+                  ? "임시저장본"
+                  : "미제출"}
               </b>
             </div>
           </div>
 
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-<button
+            <button
               type="button"
               className="btn"
-onClick={() => openDocViewer("")}
+              onClick={() => openDocViewer("")}
               style={{
                 background: "#0284c7",
                 borderColor: "#0284c7",
@@ -1310,7 +1484,7 @@ onClick={() => openDocViewer("")}
         className="shell no-print"
         style={{ maxWidth: 1120, paddingTop: 18 }}
       >
-        {/* 평가 완료 상태 배너 (재접속 시 & 제출 직후 표시 — 종료하기 / 수정하기 지원) */}
+        {/* 평가 완료 상태 배너 */}
         {isStepCompleted && !isEditing && (
           <div
             className="card"
@@ -1392,7 +1566,6 @@ onClick={() => openDocViewer("")}
               </div>
             </div>
 
-            {/* 다음 평가자 릴레이 링크 전달 박스 */}
             {(viewerStep === 1 || viewerStep === 2) && (
               <div
                 style={{
@@ -1413,7 +1586,8 @@ onClick={() => openDocViewer("")}
                     color: "#166534",
                   }}
                 >
-                  👉 다음 단계 평가자에게 아래 전용 링크를 전달해 평가를 이어가세요:
+                  👉 다음 단계 평가자에게 아래 전용 링크를 전달해 평가를
+                  이어가세요:
                 </span>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {viewerStep === 1 && (
@@ -1541,7 +1715,7 @@ onClick={() => openDocViewer("")}
                 <input
                   className="input"
                   disabled={!isFormEditable}
-                  placeholder="성명 입력 (선택)"
+                  placeholder="성명 입력"
                   value={evaluatorName}
                   onChange={(e) => setEvaluatorName(e.target.value)}
                   style={{ width: 130, padding: "5px 8px", fontSize: 12.5 }}
@@ -1582,43 +1756,94 @@ onClick={() => openDocViewer("")}
                 style={{
                   padding: "4px 10px",
                   borderRadius: 8,
-                  background: summary.done1 ? "#dcfce7" : "#f1f5f9",
-                  color: summary.done1 ? "#15803d" : "#64748b",
+                  background:
+                    viewerStep === 1
+                      ? "#dbeafe"
+                      : summary.done1
+                      ? "#dcfce7"
+                      : "#f1f5f9",
+                  color:
+                    viewerStep === 1
+                      ? "#1d4ed8"
+                      : summary.done1
+                      ? "#15803d"
+                      : "#64748b",
                   fontWeight: 800,
                 }}
               >
-                1차{scoreRow.eval1_name ? `(${scoreRow.eval1_name})` : ""}:{" "}
-                {summary.total1 !== null ? `${summary.total1}점` : "대기"}
+                1차(
+                {(scoreRow.eval1_name || "").trim() ||
+                  DEFAULT_EVALUATOR_NAMES[1]}
+                ):{" "}
+                {viewerStep === 1 && isFormEditable
+                  ? `${draftTotal}점(작성중)`
+                  : summary.total1 !== null
+                  ? `${summary.total1}점`
+                  : "대기"}
               </span>
               <span
                 style={{
                   padding: "4px 10px",
                   borderRadius: 8,
-                  background: summary.done2 ? "#dcfce7" : "#f1f5f9",
-                  color: summary.done2 ? "#15803d" : "#64748b",
+                  background:
+                    viewerStep === 2
+                      ? "#dbeafe"
+                      : summary.done2
+                      ? "#dcfce7"
+                      : "#f1f5f9",
+                  color:
+                    viewerStep === 2
+                      ? "#1d4ed8"
+                      : summary.done2
+                      ? "#15803d"
+                      : "#64748b",
                   fontWeight: 800,
                 }}
               >
-                2차{scoreRow.eval2_name ? `(${scoreRow.eval2_name})` : ""}:{" "}
-                {summary.total2 !== null ? `${summary.total2}점` : "대기"}
+                2차(
+                {(scoreRow.eval2_name || "").trim() ||
+                  DEFAULT_EVALUATOR_NAMES[2]}
+                ):{" "}
+                {viewerStep === 2 && isFormEditable
+                  ? `${draftTotal}점(작성중)`
+                  : summary.total2 !== null
+                  ? `${summary.total2}점`
+                  : "대기"}
               </span>
               <span
                 style={{
                   padding: "4px 10px",
                   borderRadius: 8,
-                  background: summary.done3 ? "#dcfce7" : "#f1f5f9",
-                  color: summary.done3 ? "#15803d" : "#64748b",
+                  background:
+                    viewerStep === 3
+                      ? "#dbeafe"
+                      : summary.done3
+                      ? "#dcfce7"
+                      : "#f1f5f9",
+                  color:
+                    viewerStep === 3
+                      ? "#1d4ed8"
+                      : summary.done3
+                      ? "#15803d"
+                      : "#64748b",
                   fontWeight: 800,
                 }}
               >
-                3차{scoreRow.eval3_name ? `(${scoreRow.eval3_name})` : ""}:{" "}
-                {summary.total3 !== null ? `${summary.total3}점` : "대기"}
+                3차(
+                {(scoreRow.eval3_name || "").trim() ||
+                  DEFAULT_EVALUATOR_NAMES[3]}
+                ):{" "}
+                {viewerStep === 3 && isFormEditable
+                  ? `${draftTotal}점(작성중)`
+                  : summary.total3 !== null
+                  ? `${summary.total3}점`
+                  : "대기"}
               </span>
             </div>
           </div>
         </div>
 
-        {/* 채점 입력 화면 (미제출 또는 수정하기 상태일 때) */}
+        {/* 채점 입력 화면 */}
         {isFormEditable && (
           <div className="card" style={{ padding: 0, overflow: "hidden" }}>
             <div
@@ -1641,8 +1866,8 @@ onClick={() => openDocViewer("")}
                   className="muted"
                   style={{ fontSize: 12, marginLeft: 8 }}
                 >
-                  각 문항의 관련 서류 버튼을 누르면 제출 서류를 바로 확인할 수
-                  있습니다.
+                  만점 미만 점수를 선택하면 하단에 감점 사유(비고)를 한 줄로
+                  남겨 다음 평가자에게 전달할 수 있습니다.
                 </span>
               </div>
               {isEditing && (
@@ -1665,7 +1890,7 @@ onClick={() => openDocViewer("")}
                 style={{
                   width: "100%",
                   borderCollapse: "collapse",
-                  minWidth: 780,
+                  minWidth: 800,
                   fontSize: 13,
                 }}
               >
@@ -1712,7 +1937,7 @@ onClick={() => openDocViewer("")}
                         textAlign: "center",
                       }}
                     >
-                      배점
+                      만점
                     </th>
                     {viewerStep >= 2 && (
                       <th
@@ -1748,13 +1973,13 @@ onClick={() => openDocViewer("")}
                       style={{
                         borderBottom: "1.5px solid #cbd5e1",
                         padding: "9px 10px",
-                        width: 265,
+                        width: 290,
                         textAlign: "center",
                         background: "#eff6ff",
                         color: "#1d4ed8",
                       }}
                     >
-                      {viewerStep}차 평점 선택 (본인)
+                      {viewerStep}차 평점 선택 및 감점 비고
                     </th>
                   </tr>
                 </thead>
@@ -1773,8 +1998,17 @@ onClick={() => openDocViewer("")}
                     const k = String(item.no);
                     const selectedVal = draftScores[k];
                     const hasSelected = isValidScoreNumber(selectedVal);
-                    const prev1Val = scoreRow.eval1_scores?.[k];
-                    const prev2Val = scoreRow.eval2_scores?.[k];
+                    const isBelowMax =
+                      hasSelected &&
+                      (selectedVal < item.maxPoints || selectedVal <= 0);
+
+                    const prev1Val = prev1Scores[k];
+                    const prev2Val = prev2Scores[k];
+                    const prev1Note =
+                      viewerStep >= 2 ? (prev1Comments[k] || "").trim() : "";
+                    const prev2Note =
+                      viewerStep === 3 ? (prev2Comments[k] || "").trim() : "";
+                    const myComment = draftComments[k] || "";
 
                     return (
                       <tr
@@ -1891,6 +2125,59 @@ onClick={() => openDocViewer("")}
                               ))}
                             </div>
                           )}
+
+                          {/* 이전 평가자가 남긴 감점 사유 표시 */}
+                          {(prev1Note || prev2Note) && (
+                            <div
+                              style={{
+                                marginTop: 8,
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 4,
+                              }}
+                            >
+                              {prev1Note && (
+                                <div
+                                  style={{
+                                    fontSize: 11.5,
+                                    color: "#9a3412",
+                                    background: "#fff7ed",
+                                    border: "1px solid #fed7aa",
+                                    borderRadius: 6,
+                                    padding: "4px 8px",
+                                  }}
+                                >
+                                  <b>
+                                    💬 1차(
+                                    {(scoreRow.eval1_name || "").trim() ||
+                                      DEFAULT_EVALUATOR_NAMES[1]}
+                                    ) 비고:
+                                  </b>{" "}
+                                  {prev1Note}
+                                </div>
+                              )}
+                              {prev2Note && (
+                                <div
+                                  style={{
+                                    fontSize: 11.5,
+                                    color: "#1e3a8a",
+                                    background: "#eff6ff",
+                                    border: "1px solid #bfdbfe",
+                                    borderRadius: 6,
+                                    padding: "4px 8px",
+                                  }}
+                                >
+                                  <b>
+                                    💬 2차(
+                                    {(scoreRow.eval2_name || "").trim() ||
+                                      DEFAULT_EVALUATOR_NAMES[2]}
+                                    ) 비고:
+                                  </b>{" "}
+                                  {prev2Note}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </td>
 
                         <td
@@ -1900,6 +2187,7 @@ onClick={() => openDocViewer("")}
                             textAlign: "center",
                             fontWeight: 900,
                             fontSize: 14,
+                            color: "#475569",
                           }}
                         >
                           {item.maxPoints}
@@ -1940,8 +2228,9 @@ onClick={() => openDocViewer("")}
                         <td
                           style={{
                             borderBottom: "1px solid #e2e8f0",
-                            padding: "8px 8px",
+                            padding: "8px 10px",
                             background: hasSelected ? "#f8fafc" : "#fffbeb",
+                            verticalAlign: "middle",
                           }}
                         >
                           <div
@@ -1972,16 +2261,15 @@ onClick={() => openDocViewer("")}
                                       : opt.isRubric
                                       ? "1px solid #94a3b8"
                                       : "1px dashed #cbd5e1",
-                                    background: active
-                                      ? "#1d4ed8"
-                                      : "#ffffff",
+                                    background: active ? "#1d4ed8" : "#ffffff",
                                     color: active
                                       ? "#ffffff"
                                       : opt.isRubric
                                       ? "#0f172a"
                                       : "#64748b",
                                     fontSize: item.no === 17 ? 11.5 : 13,
-                                    fontWeight: active || opt.isRubric ? 800 : 600,
+                                    fontWeight:
+                                      active || opt.isRubric ? 800 : 600,
                                     cursor: "pointer",
                                   }}
                                 >
@@ -1990,6 +2278,50 @@ onClick={() => openDocViewer("")}
                               );
                             })}
                           </div>
+
+                          {/* 현재 선택된 평점 실시간 확인 줄 */}
+                          <div
+                            style={{
+                              marginTop: 5,
+                              textAlign: "center",
+                              fontSize: 11.5,
+                              fontWeight: 800,
+                              color: !hasSelected
+                                ? "#b45309"
+                                : isBelowMax
+                                ? "#c2410c"
+                                : "#15803d",
+                            }}
+                          >
+                            {hasSelected
+                              ? `선택 평점: ${selectedVal}점 / 만점 ${item.maxPoints}점`
+                              : "점수를 선택해 주세요"}
+                          </div>
+
+                          {/* 만점 미만 선택 시에만 하단에 비고(감점 사유) 입력칸 표시 */}
+                          {isBelowMax && (
+                            <div style={{ marginTop: 6 }}>
+                              <input
+                                type="text"
+                                className="input"
+                                value={myComment}
+                                onChange={(e) =>
+                                  handleChangeComment(item.no, e.target.value)
+                                }
+                                placeholder="감점 사유 / 비고 한 줄 입력 (선택)"
+                                style={{
+                                  width: "100%",
+                                  padding: "5px 8px",
+                                  fontSize: 12,
+                                  background: "#fff7ed",
+                                  borderColor: myComment.trim()
+                                    ? "#fb923c"
+                                    : "#fdba74",
+                                  color: "#0f172a",
+                                }}
+                              />
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -2064,21 +2396,20 @@ onClick={() => openDocViewer("")}
         )}
       </main>
 
-      {/* A4 공식 양식 뷰 (완료 후 화면 표시 + 인쇄 시 항상 출력) */}
+      {/* A4 공식 양식 뷰 (미리보기 모드·완료 후·인쇄 시 모두 현재 draftScores 즉시 반영) */}
       <div
-        className={
-          showSheetOnScreen ? undefined : "score-print-hidden-stage"
-        }
+        className={showSheetOnScreen ? undefined : "score-print-hidden-stage"}
         style={showSheetOnScreen ? { padding: "4px 12px 32px" } : undefined}
       >
-<OfficialSheetPages
+        <OfficialSheetPages
           scoreRow={scoreRow}
           partner={scoreRow.partner}
           evalDate={evalDate}
           evalYear={campaign.eval_year}
           activeStep={viewerStep}
           draftScores={draftScores}
-          isDraftActive={isFormEditable || printPreviewMode}
+          draftComments={buildCleanedCommentsForSave()}
+          isDraftActive={!isStepCompleted || isEditing || printPreviewMode}
           showNamesInApproval={showNamesInApproval}
         />
       </div>
@@ -2214,7 +2545,7 @@ onClick={() => openDocViewer("")}
             </div>
 
             <div className="field" style={{ marginBottom: 12 }}>
-              <label style={{ fontSize: 12.5 }}>평가자 성명 (선택)</label>
+              <label style={{ fontSize: 12.5 }}>평가자 성명</label>
               <input
                 className="input"
                 placeholder="평가자 성명 입력"
