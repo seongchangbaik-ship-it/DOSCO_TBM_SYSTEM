@@ -236,18 +236,7 @@ relatedDocCodes: [{ code: "7.2", shortLabel: "나-3 현장 안전점검" }],
     options: makeFivePointOptions([5, 4, 3, 2, 1, 0]),
     relatedDocCodes: [{ code: "8.1_findings", shortLabel: "10번 도출 증빙" }],
   },
-  {
-    no: 11,
-    page: 1,
-    section: "B",
-    maxPoints: 5,
-    questionLines: ["위험성평가 결과 개선실행계획을 충실히 이행하는가?"],
-    criteriaText:
-      "*개선율 100%(5), 80%이상(4), 60%이상(3), 50%이상(2),\n 40%미만(1), 개선사항 無(0)",
-    options: makeFivePointOptions([5, 4, 3, 2, 1, 0]),
-    relatedDocCodes: [{ code: "8.1_execution", shortLabel: "11번 이행 증빙" }],
-  },
-  {
+{
     no: 11,
     page: 1,
     section: "B",
