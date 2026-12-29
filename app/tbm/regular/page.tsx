@@ -511,16 +511,11 @@ const isDongASolo =
                                   textDecoration: "none",
                                   textAlign: "center",
                                   whiteSpace: "nowrap",
-                                  ...(daySub
+...(daySub
                                     ? {
                                         background: "#eff6ff",
                                         borderColor: "#93c5fd",
                                         color: "#1d4ed8",
-                                      }
-                                    : isDongASolo
-                                    ? {
-                                        background: "#0f766e",
-                                        borderColor: "#0f766e",
                                       }
                                     : {}),
                                 }}

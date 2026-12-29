@@ -324,15 +324,15 @@ function SoloTbmForm() {
         </Link>
       </div>
 
-      <div className="mobilehero" style={{ background: "linear-gradient(135deg, #0f766e, #1e3a8a)" }}>
+<div className="mobilehero">
         <div style={{ fontSize: 12, opacity: 0.85 }}>
-          {companyName} · 1인 전용 TBM (사진·조장 공유 생략)
+          DONG-A STEEL · FIELD TBM
         </div>
         <h1>
           {teamName} {shiftLabel} 1인 TBM 등록
         </h1>
-        <div style={{ fontSize: 13, opacity: 0.92 }}>
-          대상: {weekLabel} · 64주 순환 #{slotNo}
+        <div style={{ fontSize: 13, opacity: 0.9 }}>
+          {companyName} · {weekLabel} · 64주 순환 #{slotNo}
         </div>
       </div>
 
@@ -363,7 +363,7 @@ function SoloTbmForm() {
                 placeholder="본인 이름 입력"
               />
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {["이상없음", "주의필요(휴식·보고 후 작업)"].map((opt) => (
                 <button
                   key={opt}
@@ -371,9 +371,10 @@ function SoloTbmForm() {
                   className="btn secondary"
                   onClick={() => setHealthStatus(opt)}
                   style={{
-                    background: healthStatus === opt ? "#0f766e" : "#fff",
+                    background: healthStatus === opt ? "#2563eb" : "#fff",
                     color: healthStatus === opt ? "#fff" : "#0f172a",
-                    borderColor: healthStatus === opt ? "#0f766e" : "#cbd5e1",
+                    borderColor: healthStatus === opt ? "#2563eb" : "#cbd5e1",
+                    fontWeight: 700,
                   }}
                 >
                   {opt}
@@ -402,32 +403,64 @@ function SoloTbmForm() {
             </div>
           </div>
 
-          <div className="card section">
-            <h3 style={{ marginTop: 0 }}>3. 중점 안전수칙 체크 (1개 이상)</h3>
-            <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
-              {rules.map((rule) => {
-                const checked = selectedRules.includes(rule);
-                return (
-                  <label
-                    key={rule}
-                    className="checkrow"
-                    style={{
-                      margin: 0,
-                      padding: "9px 10px",
-                      borderRadius: 8,
-                      border: checked ? "1.5px solid #0f766e" : "1px solid #cbd5e1",
-                      background: checked ? "#f0fdfa" : "#fff",
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleRule(rule)}
-                    />
-                    <span>{rule}</span>
-                  </label>
-                );
-              })}
+<div className="card section">
+            <h3 style={{ marginTop: 0 }}>3. 공정 중점 안전수칙 체크</h3>
+            <div
+              style={{
+                background: "#eff6ff",
+                border: "1.5px solid #93c5fd",
+                borderRadius: 10,
+                padding: 12,
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 6,
+                  marginBottom: 8,
+                }}
+              >
+                <b style={{ fontSize: 13.5, color: "#1e3a8a" }}>
+                  [{isQa ? "품질" : "전기"} 공정] 중점 안전수칙
+                </b>
+                <span
+                  className={`pill ${selectedRules.length >= 1 ? "ok" : "wait"}`}
+                  style={{ fontSize: 11.5 }}
+                >
+                  {selectedRules.length}개 선택됨 (최소 1개)
+                </span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                {rules.map((rule) => {
+                  const checked = selectedRules.includes(rule);
+                  return (
+                    <label
+                      key={rule}
+                      className="checkrow"
+                      style={{
+                        margin: 0,
+                        padding: "9px 10px",
+                        borderRadius: 8,
+                        border: checked ? "1.5px solid #2563eb" : "1px solid #cbd5e1",
+                        background: checked ? "#dbeafe" : "#fff",
+                        fontSize: 13,
+                        lineHeight: 1.45,
+                        alignItems: "flex-start",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleRule(rule)}
+                        style={{ marginTop: 3 }}
+                      />
+                      <span>{rule}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -460,10 +493,10 @@ function SoloTbmForm() {
               </div>
             </div>
 
-            <button
+<button
               type="button"
               className="btn"
-              style={{ width: "100%", marginTop: 14, padding: 14, background: "#0f766e", borderColor: "#0f766e" }}
+              style={{ width: "100%", marginTop: 16, padding: "14px", fontSize: 15, fontWeight: 800 }}
               onClick={handleSubmit}
               disabled={saving}
             >
@@ -478,6 +511,8 @@ function SoloTbmForm() {
           </div>
         </>
       )}
+
+      <div className="footer">동아스틸(주) 안전보건 관리</div>
     </main>
   );
 }
