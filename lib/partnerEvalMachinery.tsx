@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import type { EvalPlantKey } from "@/lib/partnerEvalConfig";
 
 export interface EvalMachineryItem {
@@ -236,6 +236,7 @@ export function MachineryLedgerPrintSheets({
   sheetBaseStyle: React.CSSProperties;
   pageBreakClass?: string;
 }) {
+  const sheetsRef = useRef<HTMLDivElement>(null);
   const sortedItems = sortMachineryItems(items);
   const rightLabel = getMachineryRightLabel(partner, plant);
   const plants = getApplicablePlantsForPartner(partner, plant);
@@ -283,77 +284,230 @@ export function MachineryLedgerPrintSheets({
     }
   }
 
+  function handlePrintPdf() {
+    const container = sheetsRef.current;
+    if (!container || typeof window === "undefined") return;
+
+    const prevFrame = document.getElementById("machinery-print-iframe");
+    if (prevFrame) prevFrame.remove();
+
+    const safeLabel = rightLabel
+      .replace(/[\\/:*?"<>|&]/g, "_")
+      .replace(/\s+/g, "_");
+    const docTitle = `유해위험_기계기구_보유현황_${safeLabel}`;
+
+    const iframe = document.createElement("iframe");
+    iframe.id = "machinery-print-iframe";
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "210mm";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    iframe.style.opacity = "0";
+    iframe.style.pointerEvents = "none";
+    document.body.appendChild(iframe);
+
+    const iframeDoc = iframe.contentWindow?.document;
+    if (!iframeDoc) {
+      iframe.remove();
+      window.print();
+      return;
+    }
+
+    iframeDoc.open();
+    iframeDoc.write(`<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <title>${docTitle}</title>
+  <style>
+    @page { size: A4 portrait; margin: 0; }
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    }
+    .print-sheet {
+      width: 210mm !important;
+      max-width: 210mm !important;
+      margin: 0 auto !important;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      background: #ffffff !important;
+    }
+    .page-break-before {
+      break-before: page !important;
+      page-break-before: always !important;
+    }
+    table {
+      border-collapse: collapse;
+    }
+    tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+  </style>
+</head>
+<body>${container.innerHTML}</body>
+</html>`);
+    iframeDoc.close();
+
+    const prevTitle = document.title;
+    document.title = docTitle;
+
+    const cleanup = () => {
+      document.title = prevTitle;
+      window.setTimeout(() => {
+        iframe.remove();
+      }, 1000);
+    };
+
+    const win = iframe.contentWindow;
+    if (!win) {
+      cleanup();
+      return;
+    }
+
+    win.addEventListener("afterprint", cleanup, { once: true });
+    window.setTimeout(() => {
+      try {
+        win.focus();
+        win.print();
+      } catch {
+        window.print();
+        cleanup();
+      }
+    }, 150);
+
+    window.setTimeout(() => {
+      if (document.title === docTitle) {
+        document.title = prevTitle;
+      }
+    }, 60000);
+  }
+
   return (
     <div>
-      {pages.map((pg, idx) => {
-        const dense = pg.plant === "1공장";
-        return (
-          <section
-            key={`mach_${pg.plant}_${pg.partNo}`}
-            className={idx > 0 ? `print-sheet ${pageBreakClass}` : "print-sheet"}
-            style={{ ...sheetBaseStyle, padding: dense ? "9mm 9mm" : "11mm 10mm" }}
-          >
-            <div style={{ borderBottom: "2px solid #0f172a", paddingBottom: dense ? 4 : 5, marginBottom: dense ? 6 : 8 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 8 }}>
-                <h2 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>
-                  유해·위험 기계기구 보유 현황 ({pg.plant}
-                  {pg.totalParts > 1 ? ` · ${pg.partNo}/${pg.totalParts}장` : ""})
-                </h2>
-                <span style={{ fontSize: 11, fontWeight: 700, color: "#334155", whiteSpace: "nowrap" }}>{rightLabel}</span>
-              </div>
-{pg.partNo === 1 && (
-                <div
-                  style={{
-                    marginTop: dense ? 2 : 4,
-                    fontSize: dense ? 9 : 10,
-                    fontWeight: 700,
-                    color: "#334155",
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    gap: 4,
-                  }}
-                >
-                  <span style={{ color: "#0f172a" }}>
-                    {pg.plant} 전체 합계 {pg.summary.total}대
-                  </span>
-                  {pg.summary.entries.length > 0 && (
-                    <span>
-                      ({pg.summary.entries.map((entry) => `${entry.name} ${entry.count}`).join(" · ")})
-                    </span>
-                  )}
+      <div
+        className="no-print"
+        style={{
+          width: "210mm",
+          maxWidth: "100%",
+          margin: "0 auto 10px auto",
+          padding: "8px 12px",
+          borderRadius: 8,
+          border: "1px solid #cbd5e1",
+          background: "#f8fafc",
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          flexWrap: "wrap",
+          gap: 8,
+          boxSizing: "border-box",
+        }}
+      >
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: "#334155" }}>
+          총 <b style={{ color: "#0f172a" }}>{pages.length}장</b> ({rightLabel}) · 인쇄 창에서 대상을{" "}
+          <b style={{ color: "#1d4ed8" }}>[PDF로 저장]</b>으로 선택하세요.
+        </div>
+        <button
+          type="button"
+          className="btn"
+          onClick={handlePrintPdf}
+          style={{
+            padding: "6px 14px",
+            fontSize: 12.5,
+            fontWeight: 800,
+            background: "#1e3a8a",
+            borderColor: "#1e3a8a",
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+        >
+          🖨️ A4 인쇄 / PDF 저장
+        </button>
+      </div>
+
+      <div ref={sheetsRef}>
+        {pages.map((pg, idx) => {
+          const dense = pg.plant === "1공장";
+          return (
+            <section
+              key={`mach_${pg.plant}_${pg.partNo}`}
+              className={idx > 0 ? `print-sheet ${pageBreakClass}` : "print-sheet"}
+              style={{ ...sheetBaseStyle, padding: dense ? "9mm 9mm" : "11mm 10mm" }}
+            >
+              <div style={{ borderBottom: "2px solid #0f172a", paddingBottom: dense ? 4 : 5, marginBottom: dense ? 6 : 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 8 }}>
+                  <h2 style={{ margin: 0, fontSize: 16, fontWeight: 900 }}>
+                    유해·위험 기계기구 보유 현황 ({pg.plant}
+                    {pg.totalParts > 1 ? ` · ${pg.partNo}/${pg.totalParts}장` : ""})
+                  </h2>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "#334155", whiteSpace: "nowrap" }}>{rightLabel}</span>
                 </div>
-              )}
-            </div>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: dense ? 8.8 : 9.6, lineHeight: dense ? 1.2 : 1.3 }}>
-              <thead>
-                <tr style={{ background: "#f1f5f9" }}>
-                  <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 3px" : "4px", width: "5%" }}>No</th>
-                  <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "16%" }}>대상품</th>
-                  <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "17%" }}>형식번호</th>
-                  <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 3px" : "4px", width: "8%" }}>용량</th>
-                  <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "17%" }}>최근합격번호</th>
-                  <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "12%" }}>유효기간</th>
-                  <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "25%" }}>위치</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pg.rows.map((r, rIdx) => (
-                  <tr key={`${pg.plant}_${r.cert_no}_${rIdx}`}>
-                    <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 3px" : "3px 4px", textAlign: "center" }}>{rIdx + 1}</td>
-                    <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px" }}>{r.item_name}</td>
-                    <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px" }}>{r.model_no}</td>
-                    <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 3px" : "3px 4px", textAlign: "center" }}>{r.capacity}</td>
-                    <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px" }}>{r.cert_no}</td>
-                    <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px", textAlign: "center", fontWeight: 700 }}>{r.valid_until}</td>
-                    <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px" }}>{r.location}</td>
+                {pg.partNo === 1 && (
+                  <div
+                    style={{
+                      marginTop: dense ? 2 : 4,
+                      fontSize: dense ? 9 : 10,
+                      fontWeight: 700,
+                      color: "#334155",
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      gap: 4,
+                    }}
+                  >
+                    <span style={{ color: "#0f172a" }}>
+                      {pg.plant} 전체 합계 {pg.summary.total}대
+                    </span>
+                    {pg.summary.entries.length > 0 && (
+                      <span>
+                        ({pg.summary.entries.map((entry) => `${entry.name} ${entry.count}`).join(" · ")})
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: dense ? 8.8 : 9.6, lineHeight: dense ? 1.2 : 1.3 }}>
+                <thead>
+                  <tr style={{ background: "#f1f5f9" }}>
+                    <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 3px" : "4px", width: "5%" }}>No</th>
+                    <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "16%" }}>대상품</th>
+                    <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "17%" }}>형식번호</th>
+                    <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 3px" : "4px", width: "8%" }}>용량</th>
+                    <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "17%" }}>최근합격번호</th>
+                    <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "12%" }}>유효기간</th>
+                    <th style={{ border: "1px solid #0f172a", padding: dense ? "2px 4px" : "4px", width: "25%" }}>위치</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        );
-      })}
+                </thead>
+                <tbody>
+                  {pg.rows.map((r, rIdx) => (
+                    <tr key={`${pg.plant}_${r.cert_no}_${rIdx}`}>
+                      <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 3px" : "3px 4px", textAlign: "center" }}>{rIdx + 1}</td>
+                      <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px" }}>{r.item_name}</td>
+                      <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px" }}>{r.model_no}</td>
+                      <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 3px" : "3px 4px", textAlign: "center" }}>{r.capacity}</td>
+                      <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px" }}>{r.cert_no}</td>
+                      <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px", textAlign: "center", fontWeight: 700 }}>{r.valid_until}</td>
+                      <td style={{ border: "1px solid #0f172a", padding: dense ? "1.5px 4px" : "3px 5px" }}>{r.location}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }
