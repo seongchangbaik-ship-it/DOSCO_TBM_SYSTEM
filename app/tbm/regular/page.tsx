@@ -207,6 +207,7 @@ const NIGHT_SHIFT_LINES = [
     "2공무",
     "1품질",
     "2품질",
+    "전기파트",
   ];
 
   const companyOrder = ["동아스틸", "다인스틸", "나로스틸", "세현스틸", "에스로지스"];
@@ -386,7 +387,13 @@ const NIGHT_SHIFT_LINES = [
                           (a) => a.company_id === comp.id && a.team_id === t.id
                         ).length;
 
-                        const hasNight = NIGHT_SHIFT_LINES.includes(t.name);
+const isDongASolo =
+                          comp.name === "동아스틸" &&
+                          (t.name === "전기파트" || t.name === "품질파트");
+                        const hasNight =
+                          comp.name === "동아스틸" && t.name === "품질파트"
+                            ? false
+                            : NIGHT_SHIFT_LINES.includes(t.name);
                         const nightTeam = hasNight
                           ? teams.find(
                               (nt) => nt.company_id === comp.id && nt.name === `${t.name}(야간)`
@@ -403,22 +410,27 @@ const NIGHT_SHIFT_LINES = [
                             ).length
                           : 0;
 
+                        const dayBase = isDongASolo ? "/tbm/solo" : "/leader";
                         const dayHref = selectedWeek?.id
-                          ? `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
+                          ? `${dayBase}?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
                               t.id
-                            )}&w=${encodeURIComponent(selectedWeek.id)}`
-                          : `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
+                            )}&w=${encodeURIComponent(selectedWeek.id)}${
+                              isDongASolo ? "&shift=day" : ""
+                            }`
+                          : `${dayBase}?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
                               t.id
-                            )}`;
+                            )}${isDongASolo ? "&shift=day" : ""}`;
 
                         const nightTargetId = nightTeam ? nightTeam.id : t.id;
                         const nightHref = selectedWeek?.id
-                          ? `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
+                          ? `${dayBase}?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
                               nightTargetId
-                            )}&w=${encodeURIComponent(selectedWeek.id)}`
-                          : `/leader?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
+                            )}&w=${encodeURIComponent(selectedWeek.id)}${
+                              isDongASolo ? "&shift=night" : ""
+                            }`
+                          : `${dayBase}?c=${encodeURIComponent(comp.id)}&t=${encodeURIComponent(
                               nightTargetId
-                            )}`;
+                            )}${isDongASolo ? "&shift=night" : ""}`;
 
                         return (
                           <div
@@ -505,10 +517,21 @@ const NIGHT_SHIFT_LINES = [
                                         borderColor: "#93c5fd",
                                         color: "#1d4ed8",
                                       }
+                                    : isDongASolo
+                                    ? {
+                                        background: "#0f766e",
+                                        borderColor: "#0f766e",
+                                      }
                                     : {}),
                                 }}
                               >
-                                {daySub ? "제출완료(수정하기)" : "주간조 실시하기(조장용)"}
+                                {isDongASolo
+                                  ? daySub
+                                    ? "제출완료(1인 수정)"
+                                    : "주간조 1인 TBM"
+                                  : daySub
+                                  ? "제출완료(수정하기)"
+                                  : "주간조 실시하기(조장용)"}
                               </Link>
 
                               {hasNight && (
@@ -534,7 +557,13 @@ const NIGHT_SHIFT_LINES = [
                                         }),
                                   }}
                                 >
-                                  {nightSub ? "제출완료(수정하기)" : "야간조 실시하기(조장용)"}
+                                  {isDongASolo
+                                    ? nightSub
+                                      ? "제출완료(1인 수정)"
+                                      : "야간조 1인 TBM"
+                                    : nightSub
+                                    ? "제출완료(수정하기)"
+                                    : "야간조 실시하기(조장용)"}
                                 </Link>
                               )}
                             </div>
