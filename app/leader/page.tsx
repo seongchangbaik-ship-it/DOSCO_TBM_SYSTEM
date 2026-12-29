@@ -820,8 +820,8 @@ const cName = companies.find((c) => c.id === params.companyId)?.name || "";
       setNotice("소속 회사, 소속 조, 조장 성명을 입력해 주세요.", true);
       return;
     }
-    if (!dailyHazard.trim()) {
-      setNotice("금일 주요 작업 및 중점 위험요인·안전대책을 입력해 주세요.", true);
+if (!dailyHazard.trim()) {
+      setNotice("금주 주요 작업 및 중점 위험요인·안전대책을 입력해 주세요.", true);
       return;
     }
 
@@ -982,7 +982,7 @@ let insertedAckIds: string[] = [];
 
   async function shareToKakaoOrMobile() {
     if (!shareModal) return;
-    const text = `[DOSCO 현장 TBM 서명 요청]\n• 소속/조: ${shareModal.companyName} / ${shareModal.teamName}\n• 일시: ${shareModal.dateTimeText}\n• 금일 위험요인: ${shareModal.hazardText}\n\n아래 링크를 눌러 공정 안전수칙 체크 및 본인 서명을 완료해 주세요.\n${shareModal.shareUrl}`;
+const text = `[DOSCO 현장 TBM 서명 요청]\n• 소속/조: ${shareModal.companyName} / ${shareModal.teamName}\n• 일시: ${shareModal.dateTimeText}\n• 금주 위험요인: ${shareModal.hazardText}\n\n아래 링크를 눌러 공정 안전수칙 체크 및 본인 서명을 완료해 주세요.\n${shareModal.shareUrl}`;
 
     if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
       try {
@@ -1205,8 +1205,8 @@ let insertedAckIds: string[] = [];
           </select>
         </div>
 
-        <div className="field">
-          <label>6. 금일 주요 작업 및 중점 위험요인·안전대책</label>
+<div className="field">
+          <label>6. 금주 주요 작업 및 중점 위험요인·안전대책</label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 8 }}>
             {QUICK_HAZARD_CHIPS.map((chip) => (
               <button
@@ -1232,11 +1232,11 @@ let insertedAckIds: string[] = [];
               </button>
             ))}
           </div>
-          <textarea
+<textarea
             value={dailyHazard}
             onChange={(e) => setDailyHazard(e.target.value)}
             rows={3}
-            placeholder="금일 작업 내용과 핵심 위험요인·안전대책을 입력하거나 위 버튼을 눌러 추가하세요."
+            placeholder="금주 작업 내용과 핵심 위험요인·안전대책을 입력하거나 위 버튼을 눌러 추가하세요."
           />
         </div>
 
