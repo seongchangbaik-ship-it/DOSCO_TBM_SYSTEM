@@ -142,20 +142,26 @@ function OfficialSheetPages({
   const c2 = calculateScoreMapTotal(s2Map);
   const c3 = calculateScoreMapTotal(s3Map);
 
-  const tot1 =
-    c1.answeredCount > 0
+const tot1 =
+    isDraftActive && activeStep === 1
+      ? c1.total
+      : c1.answeredCount > 0
       ? c1.total
       : isValidScoreNumber(scoreRow.eval1_total)
       ? scoreRow.eval1_total
       : null;
   const tot2 =
-    c2.answeredCount > 0
+    isDraftActive && activeStep === 2
+      ? c2.total
+      : c2.answeredCount > 0
       ? c2.total
       : isValidScoreNumber(scoreRow.eval2_total)
       ? scoreRow.eval2_total
       : null;
   const tot3 =
-    c3.answeredCount > 0
+    isDraftActive && activeStep === 3
+      ? c3.total
+      : c3.answeredCount > 0
       ? c3.total
       : isValidScoreNumber(scoreRow.eval3_total)
       ? scoreRow.eval3_total
@@ -2065,14 +2071,14 @@ onClick={() => openDocViewer("")}
         }
         style={showSheetOnScreen ? { padding: "4px 12px 32px" } : undefined}
       >
-        <OfficialSheetPages
+<OfficialSheetPages
           scoreRow={scoreRow}
           partner={scoreRow.partner}
           evalDate={evalDate}
           evalYear={campaign.eval_year}
           activeStep={viewerStep}
           draftScores={draftScores}
-          isDraftActive={isFormEditable}
+          isDraftActive={isFormEditable || printPreviewMode}
           showNamesInApproval={showNamesInApproval}
         />
       </div>
