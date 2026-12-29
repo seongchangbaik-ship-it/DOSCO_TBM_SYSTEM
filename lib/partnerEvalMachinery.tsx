@@ -136,6 +136,58 @@ export const INITIAL_MACHINERY_SEED: EvalMachineryItem[] = [
   { plant: "2공장", item_name: "압력용기", model_no: "DH-AT2.0-01", capacity: "2", cert_no: "신규설치", valid_until: "", location: "P1컴프레셔실", note: "", sort_order: 68 },
 ];
 
+function getMachineryPlantRank(plant?: string): number {
+  if (plant === "1공장") return 1;
+  if (plant === "2공장") return 2;
+  return 99;
+}
+
+function getMachineryItemRank(itemName?: string): number {
+  const name = (itemName || "").replace(/\s+/g, "").trim();
+  if (name.includes("천장주행크레인")) return 1;
+  if (name.includes("갠트리크레인")) return 2;
+  if (name.includes("크레인")) return 3;
+  if (name.includes("압력용기")) return 4;
+  if (name.includes("컨베이어")) return 5;
+  return 99;
+}
+
+export function sortMachineryItems(
+  items: EvalMachineryItem[]
+): EvalMachineryItem[] {
+  return [...items].sort((a, b) => {
+    const plantDiff =
+      getMachineryPlantRank(a.plant) - getMachineryPlantRank(b.plant);
+    if (plantDiff !== 0) return plantDiff;
+
+    const itemDiff =
+      getMachineryItemRank(a.item_name) - getMachineryItemRank(b.item_name);
+    if (itemDiff !== 0) return itemDiff;
+
+    const orderDiff = (a.sort_order ?? 9999) - (b.sort_order ?? 9999);
+    if (orderDiff !== 0) return orderDiff;
+
+    return (a.model_no || "").localeCompare(b.model_no || "", "ko");
+  });
+}
+
+function getMachineryRightLabel(
+  partner: string,
+  plant: EvalPlantKey
+): string {
+  const trimmed = (partner || "").trim();
+  const isAdminLabel =
+    !trimmed || trimmed.includes("전체") || trimmed.includes("공장");
+  if (isAdminLabel) {
+    if (plant === "광양 공장") return "1공장";
+    if (plant === "광양 제2공장") return "2공장";
+    if (trimmed.includes("2공장") && !trimmed.includes("1")) return "2공장";
+    if (trimmed.includes("1공장") && !trimmed.includes("2")) return "1공장";
+    return trimmed || "전체 (1·2공장)";
+  }
+  return trimmed;
+}
+
 export function getApplicablePlantsForPartner(
   partner: string,
   plant: EvalPlantKey
@@ -159,11 +211,13 @@ export function MachineryLedgerPrintSheets({
   sheetBaseStyle: React.CSSProperties;
   pageBreakClass?: string;
 }) {
+  const sortedItems = sortMachineryItems(items);
+  const rightLabel = getMachineryRightLabel(partner, plant);
   const plants = getApplicablePlantsForPartner(partner, plant);
   const pages: { plant: "1공장" | "2공장"; partNo: number; totalParts: number; rows: EvalMachineryItem[] }[] = [];
 
   for (const p of plants) {
-    const list = items.filter((it) => it.plant === p);
+    const list = sortedItems.filter((it) => it.plant === p);
     if (p === "1공장") {
       // 1공장은 1장 시도하되 48건 초과 시만 분할
       const chunkSize = 48;
@@ -196,7 +250,7 @@ export function MachineryLedgerPrintSheets({
                 유해·위험 기계기구 보유 현황 ({pg.plant}
                 {pg.totalParts > 1 ? ` · ${pg.partNo}/${pg.totalParts}장` : ""})
               </h2>
-              <span style={{ fontSize: 11, fontWeight: 700, color: "#334155" }}>{partner || "협력업체"}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color: "#334155" }}>{rightLabel}</span>
             </div>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: dense ? 8.8 : 9.6, lineHeight: dense ? 1.2 : 1.3 }}>
               <thead>
