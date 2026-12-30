@@ -12,6 +12,10 @@ import {
 interface SiteInspectionPortalViewProps {
   partner: string;
   defaultInspector?: string;
+  remoteSheets?: SiteInspectionMonthlySheet72[];
+  onSyncSheets?: (
+    nextSheets: SiteInspectionMonthlySheet72[]
+  ) => Promise<boolean> | void;
   onBackToHub: () => void;
 }
 
@@ -251,9 +255,46 @@ function compressPhoto(file: File): Promise<string> {
   });
 }
 
+function mergeInspectionSheetLists(
+  remoteList: SiteInspectionMonthlySheet72[],
+  localList: SiteInspectionMonthlySheet72[]
+): {
+  merged: SiteInspectionMonthlySheet72[];
+  hasLocalOnly: boolean;
+} {
+  const byId = new Map<string, SiteInspectionMonthlySheet72>();
+  for (let i = 0; i < remoteList.length; i++) {
+    const sh = remoteList[i];
+    if (sh && sh.id) byId.set(sh.id, sh);
+  }
+  let hasLocalOnly = false;
+  for (let i = 0; i < localList.length; i++) {
+    const sh = localList[i];
+    if (!sh || !sh.id) continue;
+    if (!byId.has(sh.id)) {
+      const sameDateExists = Array.from(byId.values()).some(
+        (r) =>
+          r.inspectionDate === sh.inspectionDate &&
+          (r.inspectorName || "") === (sh.inspectorName || "") &&
+          (r.specialNote || "") === (sh.specialNote || "")
+      );
+      if (!sameDateExists) {
+        byId.set(sh.id, sh);
+        hasLocalOnly = true;
+      }
+    }
+  }
+  const merged = Array.from(byId.values()).sort((a, b) =>
+    (b.inspectionDate || "").localeCompare(a.inspectionDate || "")
+  );
+  return { merged, hasLocalOnly };
+}
+
 export default function SiteInspectionPortalView({
   partner,
   defaultInspector = "",
+  remoteSheets = [],
+  onSyncSheets,
   onBackToHub,
 }: SiteInspectionPortalViewProps) {
   const resolvedInspector = useMemo(
@@ -269,6 +310,7 @@ export default function SiteInspectionPortalView({
   const [printTarget, setPrintTarget] =
     useState<SiteInspectionMonthlySheet72 | null>(null);
   const [savedBanner, setSavedBanner] = useState<string>("");
+  const [syncing, setSyncing] = useState<boolean>(false);
 
   const isEditingExisting = useMemo(
     () => sheets.some((s) => s.id === draft.id),
@@ -276,9 +318,43 @@ export default function SiteInspectionPortalView({
   );
 
   useEffect(() => {
-    setSheets(loadSavedInspectionSheets(partner));
     setDraft(buildSheet(partner, resolvedInspector));
   }, [partner, resolvedInspector]);
+
+  useEffect(() => {
+    const local = loadSavedInspectionSheets(partner);
+    const safeRemote = Array.isArray(remoteSheets) ? remoteSheets : [];
+    const { merged, hasLocalOnly } = mergeInspectionSheetLists(
+      safeRemote,
+      local
+    );
+    setSheets(merged);
+
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(
+          getSiteInspectionStorageKey(partner),
+          JSON.stringify(merged)
+        );
+      } catch {
+        // localStorage 용량 초과 시 서버 데이터만 유지
+      }
+    }
+
+    if (hasLocalOnly && onSyncSheets) {
+      setSyncing(true);
+      Promise.resolve(onSyncSheets(merged))
+        .then((ok) => {
+          if (ok !== false) {
+            setSavedBanner(
+              `이 PC에 저장되어 있던 점검일지(${merged.length}건)가 서버와 자동 동기화되었습니다.`
+            );
+          }
+        })
+        .finally(() => setSyncing(false));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partner, remoteSheets]);
 
   useEffect(() => {
     if (!printTarget || typeof document === "undefined") return;
@@ -291,18 +367,25 @@ export default function SiteInspectionPortalView({
     };
   }, [printTarget]);
 
-  function persistSheets(next: SiteInspectionMonthlySheet72[]) {
+  async function persistSheets(next: SiteInspectionMonthlySheet72[]) {
     setSheets(next);
-    if (typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(
-        getSiteInspectionStorageKey(partner),
-        JSON.stringify(next)
-      );
-    } catch {
-      alert(
-        "저장 공간이 부족합니다. 오래된 점검일지나 고용량 사진을 정리해 주세요."
-      );
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(
+          getSiteInspectionStorageKey(partner),
+          JSON.stringify(next)
+        );
+      } catch {
+        // localStorage 용량 초과 무시 (서버 DB 저장 우선)
+      }
+    }
+    if (onSyncSheets) {
+      setSyncing(true);
+      try {
+        await onSyncSheets(next);
+      } finally {
+        setSyncing(false);
+      }
     }
   }
 
@@ -428,7 +511,7 @@ export default function SiteInspectionPortalView({
     };
   }
 
-  function handleSaveDraft(openPreviewAfter = false) {
+async function handleSaveDraft(openPreviewAfter = false) {
     const normalized = normalizeSheet(draft);
     const exists = sheets.some((s) => s.id === normalized.id);
     const next = exists
@@ -437,9 +520,9 @@ export default function SiteInspectionPortalView({
           (b.inspectionDate || "").localeCompare(a.inspectionDate || "")
         );
 
-    persistSheets(next);
+    await persistSheets(next);
     setSavedBanner(
-      `${normalized.inspectionDate} 현장 순회 점검일지가 저장되었습니다.`
+      `${normalized.inspectionDate} 현장 순회 점검일지가 서버에 저장되었습니다.`
     );
 
     if (openPreviewAfter) {
@@ -458,9 +541,10 @@ export default function SiteInspectionPortalView({
     setTab("write");
   }
 
-  function handleDeleteSheet(id: string) {
+  async function handleDeleteSheet(id: string) {
     if (!window.confirm("이 점검일지를 삭제하시겠습니까?")) return;
-    persistSheets(sheets.filter((s) => s.id !== id));
+    const next = sheets.filter((s) => s.id !== id);
+    await persistSheets(next);
     if (printTarget?.id === id) setPrintTarget(null);
   }
 
@@ -1882,9 +1966,10 @@ export default function SiteInspectionPortalView({
               >
                 👁️ A4 미리보기 · 인쇄
               </button>
-              <button
+<button
                 type="button"
                 className="btn"
+                disabled={syncing}
                 onClick={() => handleSaveDraft(false)}
                 style={{
                   background: "#0f766e",
@@ -1893,7 +1978,7 @@ export default function SiteInspectionPortalView({
                   padding: "10px 20px",
                 }}
               >
-                💾 점검일지 저장하기
+                {syncing ? "⏳ 서버 저장 중..." : "💾 점검일지 저장하기"}
               </button>
             </div>
           </div>

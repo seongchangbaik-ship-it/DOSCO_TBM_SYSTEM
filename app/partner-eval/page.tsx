@@ -17,12 +17,14 @@ EvalCompanyDocRow,
   EvalDocPayloads,
   EvalDocSubmitMode,
   EvalItemDef,
-  EvalPlantKey,
+EvalPlantKey,
   EvalSectionKey,
   EvalSharedFileEntry,
   PpeRow151,
+  SiteInspectionMonthlySheet72,
   calculateEvalProgress,
   carryOverPrevHalfData,
+  createDefaultSiteInspectionDoc,
   createEvalRowId,
   createInitialCheckStatuses,
   createInitialDocPayloads,
@@ -1208,6 +1210,108 @@ savedCheckStatusesRef.current = checksForDb;
     }
   }
 
+async function handleSyncSiteInspectionSheets(
+    nextSheets: SiteInspectionMonthlySheet72[]
+  ): Promise<boolean> {
+    const prev72 = docPayloads["7.2"] || createDefaultSiteInspectionDoc();
+    const next72 = {
+      ...prev72,
+      monthlySheets: nextSheets,
+    };
+
+    setDocPayloads((prev) => ({
+      ...prev,
+      "7.2": next72,
+    }));
+
+    if (!campaign || !token) return false;
+
+    const prevEntry = checkStatuses["7.2"];
+    const nextChecks: Record<string, EvalCheckEntry> = {
+      ...savedCheckStatusesRef.current,
+      ...checkStatuses,
+    };
+    if (
+      nextSheets.length > 0 &&
+      (!prevEntry || prevEntry.status === "미작성")
+    ) {
+      nextChecks["7.2"] = {
+        status: "보유",
+        memo: prevEntry?.memo || "",
+        updated_at: new Date().toISOString(),
+      };
+      setCheckStatuses(nextChecks);
+    }
+
+    const nextProgress = calculateEvalProgress(nextChecks);
+
+    if (docMeta) {
+      const { data, error } = await supabase.rpc("eval_partner_save_doc", {
+        p_token: token,
+        p_pin: activePin,
+        p_campaign_id: campaign.id,
+        p_check_statuses: nextChecks,
+        p_doc_payloads: { "7.2": next72 },
+        p_progress_pct: nextProgress.pct,
+        p_submit: false,
+        p_patch_mode: true,
+      });
+
+      if (error) {
+        setSaveToast({
+          type: "error",
+          text: `순회점검 서버 동기화 실패: ${error.message}`,
+        });
+        return false;
+      }
+      const res = data as EvalSaveDocResponse;
+      if (!res?.ok || !res.doc) {
+        setSaveToast({
+          type: "error",
+          text: res?.message || "순회점검 서버 저장에 실패했습니다.",
+        });
+        return false;
+      }
+      savedCheckStatusesRef.current = nextChecks;
+      setDocMeta(res.doc);
+      return true;
+    }
+
+    const fullPayloads: EvalDocPayloads = {
+      ...docPayloads,
+      "7.2": next72,
+    };
+    const { data, error } = await supabase.rpc("eval_partner_save_doc", {
+      p_token: token,
+      p_pin: activePin,
+      p_campaign_id: campaign.id,
+      p_check_statuses: nextChecks,
+      p_doc_payloads: fullPayloads,
+      p_progress_pct: nextProgress.pct,
+      p_submit: false,
+      p_patch_mode: false,
+    });
+
+    if (error) {
+      setSaveToast({
+        type: "error",
+        text: `순회점검 서버 저장 실패: ${error.message}`,
+      });
+      return false;
+    }
+    const res = data as EvalSaveDocResponse;
+    if (!res?.ok || !res.doc) {
+      setSaveToast({
+        type: "error",
+        text: res?.message || "순회점검 서버 저장에 실패했습니다.",
+      });
+      return false;
+    }
+    savedCheckStatusesRef.current = nextChecks;
+    setDocMeta(res.doc);
+    return true;
+  }
+
   function handleExecutePrint() {
     if (typeof window !== "undefined") {
       window.print();
@@ -2196,6 +2300,8 @@ disabled={
           <SiteInspectionPortalView
             partner={pinProfile?.partner || metaInfo?.partner || ""}
             defaultInspector={pinProfile?.ceo_name || ""}
+            remoteSheets={docPayloads["7.2"]?.monthlySheets || []}
+            onSyncSheets={isClosed ? undefined : handleSyncSiteInspectionSheets}
             onBackToHub={() => setHubSelected(false)}
           />
         ) : !campaign ? (
