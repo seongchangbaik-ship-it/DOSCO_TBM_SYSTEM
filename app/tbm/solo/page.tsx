@@ -51,9 +51,11 @@ function SoloTbmForm() {
   const [resolvedWeekId, setResolvedWeekId] = useState(weekIdParam);
   const [slotNo, setSlotNo] = useState<number>(1);
 
-  const isQa = teamName.includes("품질");
+const isQa = teamName.includes("품질");
   const partKey: "elec" | "qa" = isQa ? "qa" : "elec";
-  const shiftLabel = isQa ? "주간조" : shiftParam === "night" ? "야간조" : "주간조";
+  const isNightShift = !isQa && (shiftParam === "night" || teamName.endsWith("(야간)"));
+  const shiftLabel = isQa ? "주간조" : isNightShift ? "야간조" : "주간조";
+  const cleanTeamName = teamName.replace(/\(야간\)$/, "").trim();
 
   const [workerName, setWorkerName] = useState("");
   const [healthStatus, setHealthStatus] = useState("이상없음");
@@ -329,7 +331,7 @@ function SoloTbmForm() {
           DONG-A STEEL · FIELD TBM
         </div>
         <h1>
-          {teamName} {shiftLabel} 1인 TBM 등록
+          {cleanTeamName} {shiftLabel} 1인 TBM 등록
         </h1>
         <div style={{ fontSize: 13, opacity: 0.9 }}>
           {companyName} · {weekLabel} · 64주 순환 #{slotNo}
@@ -339,7 +341,7 @@ function SoloTbmForm() {
       {done ? (
         <div className="card section" style={{ textAlign: "center" }}>
           <div className="pill ok">등록 완료</div>
-          <h2>{teamName} ({shiftLabel}) 1인 TBM이 저장되었습니다.</h2>
+          <h2>{cleanTeamName} ({shiftLabel}) 1인 TBM이 저장되었습니다.</h2>
           <p className="muted">현황판에 실시완료로 반영되었습니다.</p>
           <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
             <Link href="/tbm/regular" className="btn" style={{ flex: 1, textAlign: "center", textDecoration: "none" }}>
